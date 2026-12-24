@@ -488,6 +488,8 @@ class RealManifestTest(unittest.TestCase):
             expect.insert(expect.index("%s/40-trunks-numbers.%s" % (kind, ext)) + 1, "%s/41-did.%s" % (kind, ext))
             expect.insert(expect.index("%s/60-call-handling.%s" % (kind, ext)) + 1, "%s/61-paging.%s" % (kind, ext))
             expect.insert(expect.index("%s/85-maintenance.%s" % (kind, ext)) + 1, "%s/86-wifi.%s" % (kind, ext))
+        # the setup checklist, split out of 10-overview; its markup lives in the overview fragment
+        expect.insert(expect.index("app/10-overview.js") + 1, "app/15-commission.js")
         self.assertEqual(entries, expect)
 
     def test_the_guards_are_the_wifi_paging_and_sbc_profile_files_and_nothing_else(self):

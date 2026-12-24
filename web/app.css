@@ -372,7 +372,7 @@ td.row-actions{display:table-cell;white-space:nowrap}
 .comm-row[hidden]{display:none}
 .comm-row .kv{max-width:560px;margin:4px 0}
 .comm-row.done{color:var(--dim)}
-.comm-row.done .comm-d{display:none}
+.comm-row summary{cursor:pointer}
 .comm-row.next .st{color:#ffffff}
 @media (max-width:480px){.comm-row{grid-template-columns:minmax(0,1fr)}}
 .intro{padding:4px 6px;max-width:80ch}

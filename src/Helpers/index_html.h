@@ -357,7 +357,7 @@ td.row-actions{display:table-cell;white-space:nowrap}
 .comm-row[hidden]{display:none}
 .comm-row .kv{max-width:560px;margin:4px 0}
 .comm-row.done{color:var(--dim)}
-.comm-row.done .comm-d{display:none}
+.comm-row summary{cursor:pointer}
 .comm-row.next .st{color:#ffffff}
 @media (max-width:480px){.comm-row{grid-template-columns:minmax(0,1fr)}
 }
@@ -434,20 +434,20 @@ td.row-actions{display:table-cell;white-space:nowrap}
 <legend>Commissioning &middot; <span id="comm-count"></span></legend>
 <ol class="comm">
 <li class="comm-row" id="comm-phone"><span class="st" id="comm-phone-st"></span><div>
-<strong>Connect a phone.</strong> <div class="comm-d">In the phone or softphone app, add a SIP account with these settings:
+<strong>Connect a phone.</strong> <details id="comm-set" open><summary>Phone settings</summary>In the phone or softphone app, add a SIP account with these settings:
 <dl class="kv">
 <dt>SIP server</dt><dd id="comm-ip"></dd>
 <dt>Port</dt><dd><span id="comm-port"></span> UDP</dd>
 <dt>Username</dt><dd>the extension you want, for example 1001</dd>
 <dt>Password</dt><dd id="comm-pass"></dd>
-<dt>Codecs</dt><dd>PCMU, PCMA, G.722</dd>
-</dl>
 )html1";
 
 static const char PD_HTML_2[] =
-R"html2(<span class="unit" id="comm-wait" hidden>SIP is still starting. Phones can register in a few seconds.</span>
+R"html2(<dt>Codecs</dt><dd>PCMU, PCMA, G.722</dd>
+</dl>
+<span class="unit" id="comm-wait" hidden>The phone engine is not running yet, so no phone can connect.</span>
 Desk phones can load these settings by themselves: see <a href="#devices">Devices</a>.
-</div></div></li>
+</details></div></li>
 <li class="comm-row" id="comm-phone2"><span class="st" id="comm-phone2-st"></span><div><strong>Connect a second phone</strong> with a different extension, for example 1002.</div></li>
 <li class="comm-row" id="comm-echo"><span class="st" id="comm-echo-st"></span><div><strong>Dial 777</strong> and speak. You should hear yourself. If you do not, check the phone&rsquo;s codecs and network.</div></li>
 <li class="comm-row" id="comm-call"><span class="st" id="comm-call-st"></span><div><strong>Call one phone from the other</strong> and answer it. Check that both sides can hear.</div></li>
@@ -539,7 +539,7 @@ Desk phones can load these settings by themselves: see <a href="#devices">Device
 <p class="hint">Extensions come from Learn or zero-touch. This page does not create, rename or delete them.</p>
 <div class="callout" id="ext-gate" hidden><span class="st">· VIEW ONLY</span> Log in to change extension settings.</div>
 <div class="cards as-list" id="ext-cards"></div>
-<div class="gempty" id="ext-empty"><p><span id="ext-empty-text">Loading extensions.</span> <a href="#overview">Phone settings are on Overview</a></p></div>
+<div class="gempty" id="ext-empty"><p><span id="ext-empty-text">Loading extensions.</span> <a href="#overview" id="comm-link">Phone settings are on Overview</a></p></div>
 <div class="msg" id="ext-msg"></div>
 <h2>Registration and Learn</h2>
 <div class="callout"><p>
@@ -1688,10 +1688,17 @@ var b=$("e911-route-banner");
 if(!b||!d||typeof d.emergencyRoute==="undefined")return;
 b.style.display=d.emergencyRoute==="none"?"":"none";
 }
-function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute===undefined||d.emergencyRoute==="none")?"none":"";
+function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
 var t=$("e911-banner-text");
 if(!t)return;
 if(t._def===undefined)t._def=t.textContent;
+var off=d.emergencyRoute===undefined;
+b.querySelector("a").hidden=off;
+if(off){
+b.style.display=adminState.needsSetup?"none":"";
+t.textContent="The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the board in Maintenance.";
+return;
+ }
 t.textContent=d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. This board's on-site notify list is empty.":t._def;
 }
 /* #167: wifiCapable is read from sig.status (applyApCapable in 80-security.js). Absent means capable. */
@@ -1889,22 +1896,22 @@ return fetchAdminStatus();
 }).catch(e=>{ui.toast("Log out failed: "+e.message,"err");});
 }
 function adminCompleteSetup(){
-var user=$("setup-user").value.trim(),pass=$("setup-pass").value,pass2=$("setup-pass2").value,pin=$("setup-pin").value.trim();
-if(!user||pass.length<8){setMsg("setup-msg","A username and a password of 8 or more characters are required.","");return;}
-if(pass!==pass2){setMsg("setup-msg","The two passwords differ.","");return;}
 )html19";
 
 static const char PD_HTML_20[] =
-R"html20(if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The keypad PIN must be 4 to 16 digits.","");return;}
+R"html20(var user=$("setup-user").value.trim(),pass=$("setup-pass").value,pass2=$("setup-pass2").value,pin=$("setup-pin").value.trim();
+if(!user||pass.length<8){setMsg("setup-msg","A username and a password of 8 or more characters are required.","");return;}
+if(pass!==pass2){setMsg("setup-msg","The two passwords differ.","");return;}
+if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The keypad PIN must be 4 to 16 digits.","");return;}
 if(/^(11|60|69|72|73|80)/.test(pin)){setMsg("setup-msg","The keypad PIN must not start with 11, 60, 69, 72, 73 or 80.","");return;}
-var b={username:user,password:pass},save=$("setup-save");
+var b={username:user,password:pass},save=$("setup-save"),saved=false;
 if(pin)b.dtmfPin=pin;
 save.disabled=true;
 setMsg("setup-msg","Saving…","");
 (adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","The factory login was refused. Reload this page: the login may already be set.")).then(ok=>{
 if(!ok)return null;
-return post("/api/admin/set-credential",b).then(fetchAdminStatus).then(()=>{
-if(adminState.needsSetup)throw new Error("the board still reports the factory login");
+return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
+if(adminState.needsSetup)throw new Error("its status could not be read. Reload this page and log in with the new login.");
 ["setup-pass","setup-pass2","setup-pin"].forEach(i=>{$(i).value="";});
 setMsg("setup-msg","","");
 nav.show("overview",true);
@@ -1912,7 +1919,10 @@ return adminState.loggedIn||adminSignIn(user,pass,"login-msg","Log in with the n
 }).then(on=>{
 if(on)ui.toast("Login saved. Phones can connect in a few seconds.","ok");
 else openLogin("Login saved. Log in with it to continue.");});
-}).catch(e=>{setMsg("setup-msg","Could not save the login: "+e.message,msgCls(e));fetchAdminStatus();}).then(()=>{save.disabled=false;});
+}).catch(e=>{
+setMsg("setup-msg",(saved?"The board saved the login, but ":"Could not save the login: ")+e.message,msgCls(e));
+return saved?null:fetchAdminStatus().then(()=>{if(!adminState.needsSetup)ui.toast("The login was changed, but: "+e.message,"bad");});
+}).then(()=>{save.disabled=false;});
 }
 var nav={current:""};
 nav.render=()=>{
@@ -2322,9 +2332,9 @@ store.effect(()=>{if(sig.nav.get()==="overview")fetchOverview();});
 var COMM_KEY="pd-commission";
 var commMem={};
 var commMode="";
-var commApSecure=null;
+var commApSecure;
 var COMM_STEPS=["phone","phone2","echo","call","route","notify","wifi"];
-var COMM_BUILTIN=/^(440|555|777|796|888|997|999|70\d|98\d|911|933)$/;
+var commApTry=0;
 function commLoad(){
 try{return JSON.parse(localStorage.getItem(COMM_KEY)||"{}")||{};}catch(e){return commMem;}
 }
@@ -2336,27 +2346,30 @@ function commNow(d,cdr){
 var recs=(cdr&&cdr.recs)||[];
 var answered=recs.filter(r=>{return String(r.result||"").toLowerCase()==="answered";});
 var n=d.clientCount||0;
+var phones=(d.clients||[]).map(c=>{return String(c.number);});
+var isPhone=x=>{return phones.indexOf(String(x))>=0;};
 return {
 phone:n>=1,
 phone2:n>=2,
 echo:answered.some(r=>{return String(r.callee)==="777";}),
-call:answered.some(r=>{return /^\d{2,6}$/.test(String(r.callee))&&!COMM_BUILTIN.test(String(r.callee));}),
-route:typeof d.emergencyRoute==="string"?d.emergencyRoute==="anchor":null,
-notify:typeof d.e911Configured==="boolean"?d.e911Configured:null,
-wifi:d.wifiCapable===true?commApSecure:null
+call:answered.some(r=>{return isPhone(r.caller)&&isPhone(r.callee)&&String(r.caller)!==String(r.callee);}),
+route:typeof d.emergencyRoute==="string"?d.emergencyRoute==="anchor":undefined,
+notify:typeof d.e911Configured==="boolean"?d.e911Configured:undefined,
+wifi:d.wifiCapable===false?null:commApSecure
 };
 }
 function commRender(){
 var a=sig.admin.get(),d=sig.status.get(),cdr=sig.cdr.get();
 var box=$("commission"),show=$("comm-show");
 if(!box||!show)return;
-if(a.needsSetup){commSave({});commMode="";commApSecure=null;}
+if(a.needsSetup){commSave({});commMode="";commApSecure=undefined;}
 if(!d||!a.loggedIn||a.needsSetup){box.hidden=true;show.hidden=true;return;}
 var s=commLoad(),now=commNow(d,cdr),changed=false;
 ["phone","phone2","echo","call"].forEach(k=>{
 if(now[k]&&!s[k]){s[k]=1;changed=true;}
 now[k]=!!s[k];
 });
+if(now.phone&&now.phone2&&!s.set){s.set=1;changed=true;$("comm-set").open=false;}
 if(changed)commSave(s);
 var done=0,total=0,next="";
 COMM_STEPS.forEach(k=>{
@@ -2365,8 +2378,8 @@ row.hidden=v===null;
 if(v===null)return;
 total++;
 if(v)done++;
-else if(!next)next=k;
-var st=$("comm-"+k+"-st"),txt=v?"· DONE":next===k?"▲ NEXT":"■ TO DO";
+else if(v===false&&!next)next=k;
+var st=$("comm-"+k+"-st"),txt=v?"· DONE":v===undefined?"■ NOT KNOWN":next===k?"▲ NEXT":"■ TO DO";
 if(st.textContent!==txt)st.textContent=txt;
 row.className="comm-row"+(v?" done":next===k?" next":"");
 });
@@ -2384,9 +2397,14 @@ $("comm-wait").hidden=typeof d.emergencyRoute==="string";
 }
 function commFetch(){
 if(!canWrite())return;
-getJson("/api/registrar").then(r=>{commMode=String(r.mode||"");commRender();}).catch(()=>{});
+getJson("/api/registrar").then(r=>{commMode=String(r.mode||"");commRender();}).catch(()=>{commMode="";commRender();});
+commFetchAp();
+}
+function commFetchAp(){
 var d=sig.status.peek();
-if(d&&d.wifiCapable===true)getJson("/api/ap-security").then(r=>{commApSecure=r.secure===true;commRender();}).catch(()=>{});
+if(!canWrite()||!d||d.wifiCapable===false)return;
+commApTry=Date.now();
+getJson("/api/ap-security").then(r=>{commApSecure=typeof r.secure==="boolean"?r.secure:undefined;commRender();}).catch(()=>{commApSecure=undefined;commRender();});
 }
 function commSetHidden(hide){
 var s=commLoad();
@@ -2398,7 +2416,19 @@ commRender();
 }
 $("comm-hide").addEventListener("click",()=>{commSetHidden(true);});
 $("comm-show").addEventListener("click",()=>{commSetHidden(false);});
+$("comm-link").addEventListener("click",()=>{
+var s=commLoad();
+s.hide=0;
+s.open=1;
+commSave(s);
+$("comm-set").open=true;
+commRender();
+});
 store.effect(()=>{commRender();});
+store.effect(()=>{
+sig.status.get();
+if(sig.nav.get()==="overview"&&commApSecure===undefined&&Date.now()-commApTry>15000)commFetchAp();
+});
 store.effect(()=>{sig.admin.get();if(sig.nav.get()==="overview")commFetch();});
 var extUi={cards:Object.create(null)};
 function extNumSort(a,b){
@@ -2447,7 +2477,10 @@ var tog=mk("div");tog.className="row";
 var dnd=extMakeCheck(k,"dnd","DND");
 var vm=extMakeCheck(k,"vm","Voicemail");
 tog.appendChild(dnd.label);tog.appendChild(vm.label);
-var fwdBox=mk("div");fwdBox.className="rep";
+)html22";
+
+static const char PD_HTML_23[] =
+R"html23(var fwdBox=mk("div");fwdBox.className="rep";
 var fwd={};
 [["always","Always"],["busy","Busy"],["noanswer","No answer"],["timeout","Ring time (s)"]].forEach(p=>{
 var row=mk("div");row.className="rep-row";
@@ -2457,10 +2490,7 @@ var inp=mk("input");inp.type="text";inp.setAttribute("inputmode","numeric");
 inp.placeholder=p[0]==="timeout"?"20":"target ext";inp.setAttribute("data-needs","login");
 inp.setAttribute("aria-label",(p[0]==="timeout"?"Ring time in seconds for ":p[1]+" forward target for ")+k);inp.setAttribute("data-fwd",p[0]);
 var b=mk("button");b.type="button";b.className="btn";b.textContent="Set";
-)html22";
-
-static const char PD_HTML_23[] =
-R"html23(b.setAttribute("data-needs","login");
+b.setAttribute("data-needs","login");
 b.setAttribute("data-act","fwd");b.setAttribute("data-trigger",p[0]);
 f.appendChild(l);f.appendChild(inp);row.appendChild(f);row.appendChild(b);
 fwdBox.appendChild(row);
@@ -2915,7 +2945,10 @@ var acts=tnEl("div",0,"row-btns");
 acts.append(tnBtn("btn","Edit","Edit slot "+(i+1),canWrite(),()=>tnEditSlot(i)));
 if(!s.active)acts.append(tnBtn("btn","Activate","Activate slot "+(i+1),canWrite(),()=>tnActivate(i)));
 var tr=tnEl("tr");
-tr.append(tnEl("td","Slot "+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
+)html23";
+
+static const char PD_HTML_24[] =
+R"html24(tr.append(tnEl("td","Slot "+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
 body.append(tr);
 });
 $("tn-tapi-active").textContent=lbl;
@@ -2932,10 +2965,7 @@ el.textContent="";
 el.append(set?tnStatusEl("ok","·","Secret stored. Leave blank to keep it."):tnStatusEl("standby","·","No secret stored."));
 }
 function tnSelectSlot(i){
-)html23";
-
-static const char PD_HTML_24[] =
-R"html24(if(!tnSlots.length)return;
+if(!tnSlots.length)return;
 tnSelected=Math.min(Math.max(0,i),tnSlots.length-1);
 var s=tnSlots[tnSelected]||{};
 $("tn-tapi-baseurl").value=s.baseUrl||"";

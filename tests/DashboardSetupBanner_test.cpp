@@ -53,9 +53,9 @@ TEST(DashboardSetupBanner, NoClaimThat911WorksWhileSipIsOff)
 {
 	const std::string p = page();
 	const std::string e911 = body(p, "function applyE911(d){");
-	ASSERT_NE(e911.find("b.style.display="), std::string::npos);
-	EXPECT_NE(e911.find("d.emergencyRoute===undefined"), std::string::npos)
-		<< "the 911 banner shows while SIP is not running";
+	ASSERT_NE(e911.find("d.emergencyRoute===undefined"), std::string::npos)
+		<< "the 911 banner does not tell a stopped SIP engine from a missing notify list";
+	EXPECT_NE(e911.find("No call works, including 911."), std::string::npos);
 	EXPECT_NE(body(p, "function fetchAdminStatus(){").find("No call works until then, including 911."),
 		std::string::npos);
 }
@@ -84,4 +84,6 @@ TEST(DashboardSetupBanner, ChecklistNeverPresentsA911RouteAsATestedCall)
 	const std::string now = body(p, "function commNow(d,cdr){");
 	EXPECT_NE(now.find("d.emergencyRoute===\"anchor\""), std::string::npos)
 		<< "the 911 step must read the live route";
+	EXPECT_NE(now.find("isPhone(r.caller)&&isPhone(r.callee)"), std::string::npos)
+		<< "an inbound trunk call must not count as a call between two phones";
 }

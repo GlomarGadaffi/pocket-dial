@@ -9,7 +9,7 @@
   <legend>Commissioning &middot; <span id="comm-count"></span></legend>
   <ol class="comm">
     <li class="comm-row" id="comm-phone"><span class="st" id="comm-phone-st"></span><div>
-      <strong>Connect a phone.</strong> <div class="comm-d">In the phone or softphone app, add a SIP account with these settings:
+      <strong>Connect a phone.</strong> <details id="comm-set" open><summary>Phone settings</summary>In the phone or softphone app, add a SIP account with these settings:
       <dl class="kv">
         <dt>SIP server</dt><dd id="comm-ip"></dd>
         <dt>Port</dt><dd><span id="comm-port"></span> UDP</dd>
@@ -17,9 +17,9 @@
         <dt>Password</dt><dd id="comm-pass"></dd>
         <dt>Codecs</dt><dd>PCMU, PCMA, G.722</dd>
       </dl>
-      <span class="unit" id="comm-wait" hidden>SIP is still starting. Phones can register in a few seconds.</span>
+      <span class="unit" id="comm-wait" hidden>The phone engine is not running yet, so no phone can connect.</span>
       Desk phones can load these settings by themselves: see <a href="#devices">Devices</a>.
-    </div></div></li>
+    </details></div></li>
     <li class="comm-row" id="comm-phone2"><span class="st" id="comm-phone2-st"></span><div><strong>Connect a second phone</strong> with a different extension, for example 1002.</div></li>
     <li class="comm-row" id="comm-echo"><span class="st" id="comm-echo-st"></span><div><strong>Dial 777</strong> and speak. You should hear yourself. If you do not, check the phone&rsquo;s codecs and network.</div></li>
     <li class="comm-row" id="comm-call"><span class="st" id="comm-call-st"></span><div><strong>Call one phone from the other</strong> and answer it. Check that both sides can hear.</div></li>

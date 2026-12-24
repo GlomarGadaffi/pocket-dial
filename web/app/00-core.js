@@ -393,12 +393,20 @@ function applyEmergencyRoute(d){
  b.style.display=d.emergencyRoute==="none"?"":"none";
 }
 /* #450: an absent field shows nothing; hidden while emergencyRoute is "none" (the route banner covers it).
-   No emergencyRoute at all means SIP is not running, so "a 911 call still routes out" would be false. */
-function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute===undefined||d.emergencyRoute==="none")?"none":"";
+   No emergencyRoute at all means the SIP engine is not running: say so, except during setup, where the
+   setup banner does. */
+function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
  /* #792: anchor route names 3CX; other routes restore the default sentence. */
  var t=$("e911-banner-text");
  if(!t)return;
  if(t._def===undefined)t._def=t.textContent;
+ var off=d.emergencyRoute===undefined;
+ b.querySelector("a").hidden=off;
+ if(off){
+  b.style.display=adminState.needsSetup?"none":"";
+  t.textContent="The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the board in Maintenance.";
+  return;
+ }
  t.textContent=d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. This board's on-site notify list is empty.":t._def;
 }
 /* #167: wifiCapable is read from sig.status (applyApCapable in 80-security.js). Absent means capable. */
@@ -609,14 +617,14 @@ function adminCompleteSetup(){
  if(pass!==pass2){setMsg("setup-msg","The two passwords differ.","");return;}
  if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The keypad PIN must be 4 to 16 digits.","");return;}
  if(/^(11|60|69|72|73|80)/.test(pin)){setMsg("setup-msg","The keypad PIN must not start with 11, 60, 69, 72, 73 or 80.","");return;}
- var b={username:user,password:pass},save=$("setup-save");
+ var b={username:user,password:pass},save=$("setup-save"),saved=false;
  if(pin)b.dtmfPin=pin;
  save.disabled=true;
  setMsg("setup-msg","Saving…","");
  (adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","The factory login was refused. Reload this page: the login may already be set.")).then(ok=>{
   if(!ok)return null;
-  return post("/api/admin/set-credential",b).then(fetchAdminStatus).then(()=>{
-   if(adminState.needsSetup)throw new Error("the board still reports the factory login");
+  return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
+   if(adminState.needsSetup)throw new Error("its status could not be read. Reload this page and log in with the new login.");
    ["setup-pass","setup-pass2","setup-pin"].forEach(i=>{$(i).value="";});
    setMsg("setup-msg","","");
    nav.show("overview",true);
@@ -624,7 +632,11 @@ function adminCompleteSetup(){
   }).then(on=>{
    if(on)ui.toast("Login saved. Phones can connect in a few seconds.","ok");
    else openLogin("Login saved. Log in with it to continue.");});
- }).catch(e=>{setMsg("setup-msg","Could not save the login: "+e.message,msgCls(e));fetchAdminStatus();}).then(()=>{save.disabled=false;});
+ }).catch(e=>{
+  setMsg("setup-msg",(saved?"The board saved the login, but ":"Could not save the login: ")+e.message,msgCls(e));
+  /* The login can be saved and the PIN refused. The form is then gone, so say it in a toast too. */
+  return saved?null:fetchAdminStatus().then(()=>{if(!adminState.needsSetup)ui.toast("The login was changed, but: "+e.message,"bad");});
+ }).then(()=>{save.disabled=false;});
 }
 /* ---- navigation ---- */
 var nav={current:""};
