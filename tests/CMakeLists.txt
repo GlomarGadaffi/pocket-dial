@@ -103,6 +103,8 @@ add_executable(sip_parser_tests
     # Issue #410 phase 2: every response goes out in place via one scatter-gather
     # sendmsg() (byte-identical, short writes resumed, zero allocation).
     HttpSendPath_test.cpp
+    # D-5: refused and early-return requests end in a real close (EOF).
+    HttpScopedSocket_test.cpp
     HttpStatusAlloc_test.cpp
     # Issue #986 slice 0: RequestsHandler::_mutex hold histogram, max hold + site, 20 ms witness.
     TimedMutex_test.cpp
@@ -114,7 +116,6 @@ add_executable(sip_parser_tests
     HttpReadBuf_test.cpp
     # Issues #410/#328: 3 concurrent connections, 2 per source, the 4th gets 503.
     HttpConnCap_test.cpp
-    HttpScopedSocket_test.cpp
     # Issue #410/#328: the bench-only HTTP internal-DRAM accounting (counter
     # arithmetic always; the HttpServer wiring only with the guard on).
     HttpDramAccount_test.cpp

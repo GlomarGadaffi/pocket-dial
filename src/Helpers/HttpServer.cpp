@@ -675,13 +675,11 @@ void HttpServer::acceptLoop()
 			std::thread([this, clientSock, connIdx]() {
 				// #405: which route this thread served, for the stack minimum.
 				char route[kRouteLabelBytes] = "unparsed";
-				{
-					// D-5: owned by the caller frame so handleClient() keeps its
-					// pre-existing stack budget while every exit (normal, early
-					// return, or exception) closes clientSock at most once.
-					ScopedClientSocket clientGuard(*this, clientSock);
-					handleClient(clientSock, _readBuf[connIdx], route);
-				}
+				handleClient(clientSock, _readBuf[connIdx], route);
+				// D-5: the one close. handleClient() never closes, so no return
+				// path in it can leak the socket. A plain call, not a guard object:
+				// this frame is on http_conn's deepest chain (#457).
+				closeSocket(clientSock);
 				recordConnStackHwm(route);
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
 				if (_afterCloseHookForTest) _afterCloseHookForTest();
@@ -1210,14 +1208,9 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 		// about a read endpoint that had been ungated by analogy rather than by
 		// analysis -- so this takes the conservative side deliberately.
 		//
-		// Written as the fall-through form deliberately: `if (!requireAdmin(...))
-		// return;` (both this route and the POST one just below, until this fix)
-		// jumps straight over handleClient()'s single closeSocket() at the bottom
-		// of the route chain and leaks a socket on every rejected request -- the
-		// exact #207/#215 pattern, reintroduced here by 9356d2d after #215 had
-		// already fixed it on /api/moh's three routes. See
-		// docs/THREAT_MODEL.md D-5. (Independently caught and fixed the same way
-		// by both #227 and #230 -- this comment is whichever landed second.)
+		// The fall-through form is house style. An early return here used to leak
+		// the socket (#207/#215, #227, #230); the caller of handleClient() now
+		// closes it on every path. See docs/THREAT_MODEL.md D-5.
 		if (requireAdmin(clientSock, req, false))
 		{
 			sendApiSyslogStatus(clientSock);

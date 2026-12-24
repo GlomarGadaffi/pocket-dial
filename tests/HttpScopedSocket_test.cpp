@@ -1,5 +1,7 @@
-// HttpScopedSocket_test.cpp -- D-5: ScopedClientSocket guarantees single-close
-// on every exit path from HttpServer::handleClient().
+// HttpScopedSocket_test.cpp -- D-5: the connection thread closes the client
+// socket after HttpServer::handleClient() returns, whatever path it returned by.
+// The proof is EOF: a leaked descriptor leaves the client waiting for its
+// receive timeout, which sendRaw() reports as a failure.
 
 #include <gtest/gtest.h>
 
@@ -70,8 +72,7 @@ namespace
 		}
 		else
 		{
-			closeFd(s);
-			return "";
+			::shutdown(s, 1);   // SHUT_WR / SD_SEND: the server reads 0 bytes, then must close
 		}
 		std::string got;
 		char buf[2048];
@@ -82,6 +83,7 @@ namespace
 #else
 			ssize_t n = ::recv(s, buf, sizeof(buf), 0);
 #endif
+			EXPECT_GE(n, 0) << "no EOF: the server never closed this connection";
 			if (n <= 0) break;
 			got.append(buf, static_cast<size_t>(n));
 		}
