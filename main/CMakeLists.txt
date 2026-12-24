@@ -315,6 +315,9 @@ if(SIP_CONSTRAINED)
         # #398: no inbound carrier calls here; the slot is full. An INVITE from
         # the SBC is refused 403 as before.
         POCKETDIAL_TRUNK_INBOUND=0
+        # The OTA health gate's internal-DRAM floor (OtaHealth.hpp). Lower here:
+        # no PSRAM, so everything is internal. Not measured on this image.
+        POCKETDIAL_OTA_MIN_FREE_INTERNAL=8192
         # MWI (RFC 3842) compiled out: the slot is tight; message-summary 489s.
         POCKETDIAL_MWI=0)
     # #416: the pcap ring is fixed storage (ring x ~2.1 KB), and a constrained build

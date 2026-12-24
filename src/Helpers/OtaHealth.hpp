@@ -1,65 +1,83 @@
 #ifndef OTA_HEALTH_HPP
 #define OTA_HEALTH_HPP
 
-// Pure, host-testable OTA boot-confirmation policy (T-5 / docs/OTA.md).
+// Pure, host-testable OTA boot-confirmation policy (T-5 / docs/OTA.md §4).
 //
-// On a board booted in ESP_OTA_IMG_PENDING_VERIFY state, all four ESP entry
-// points used to call OtaUpdater::markValid() after a blind 5-second timer.
-// This helper gates confirmation on real liveness signals: SIP task ticks
-// advancing (when SIP is expected up), the HTTP dashboard running with an
-// attached handler, and internal DRAM above the soak floor.
+// An image booted ESP_OTA_IMG_PENDING_VERIFY is confirmed only once it is seen
+// healthy: SIP passes completing (when SIP is expected up), the dashboard
+// attached, and internal DRAM above a floor. If that has not happened by
+// kMaxConfirmWaitSeconds the board restarts, and the bootloader rolls back to
+// the previous slot. A live 911/933 holds the restart until it ends.
 //
-// If the board never meets those conditions within kMaxConfirmWaitSeconds, it
-// returns TimedOutUnhealthy and leaves pendingVerify set so the next reset
-// rolls back to the previous slot.
+// The caller asks once a second (main/ota_gate.hpp is the ESP side).
 
 #include <cstdint>
 
+// The constrained profile sets this lower: main/CMakeLists.txt.
+#ifndef POCKETDIAL_OTA_MIN_FREE_INTERNAL
+#define POCKETDIAL_OTA_MIN_FREE_INTERNAL 16384
+#endif
+
 namespace otahealth
 {
-#if defined(SIP_CONSTRAINED)
-	constexpr uint32_t kMinConfirmFreeInternalBytes = 8192u;
-#else
-	constexpr uint32_t kMinConfirmFreeInternalBytes = 16384u;
-#endif
+	constexpr uint32_t kMinConfirmFreeInternalBytes = POCKETDIAL_OTA_MIN_FREE_INTERNAL;
 	constexpr uint32_t kMinSettleSeconds      = 5u;
 	constexpr uint64_t kMinSipTicks           = 3u;
 	constexpr uint32_t kMaxConfirmWaitSeconds = 60u;
-
-	enum class Verdict : uint8_t
-	{
-		Wait              = 0,
-		ConfirmValid      = 1,
-		TimedOutUnhealthy = 2,
-	};
+	// The engine lock busy at this many checks in a row, a second apart: the
+	// engine is stuck, not serving a call, so it no longer holds the restart.
+	constexpr uint32_t kMaxLockBusyChecks     = 10u;
 
 	struct Snapshot
 	{
-		uint32_t settleSec         = 0;
 		bool     sipExpected       = true;
 		bool     sipAttached       = false;
-		uint64_t sipTicks          = 0;
+		uint64_t sipTicks          = 0;      // tick() passes COMPLETED
 		uint32_t freeInternalBytes = 0;
 	};
 
-	inline Verdict evaluate(const Snapshot& s) noexcept
+	enum class Emergency : uint8_t { None, Live, LockBusy };
+
+	enum class Action : uint8_t { Wait, Confirm, HoldForEmergency, Restart };
+
+	inline bool healthy(const Snapshot& s) noexcept
 	{
-		if (s.settleSec < kMinSettleSeconds)
-		{
-			return Verdict::Wait;
-		}
-		const bool heapOk = s.freeInternalBytes >= kMinConfirmFreeInternalBytes;
-		const bool sipOk  = !s.sipExpected || (s.sipAttached && s.sipTicks >= kMinSipTicks);
-		if (heapOk && sipOk)
-		{
-			return Verdict::ConfirmValid;
-		}
-		if (s.settleSec >= kMaxConfirmWaitSeconds)
-		{
-			return Verdict::TimedOutUnhealthy;
-		}
-		return Verdict::Wait;
+		return s.freeInternalBytes >= kMinConfirmFreeInternalBytes
+			&& (!s.sipExpected || (s.sipAttached && s.sipTicks >= kMinSipTicks));
 	}
+
+	class Gate
+	{
+	public:
+		// One call a second. `emergency` is asked only when a restart is due, and
+		// must not block: the engine lock may be held by the task that is stuck.
+		// Health is asked first, so an image that recovers late is still confirmed.
+		template <class EmergencyFn>
+		Action step(const Snapshot& s, EmergencyFn&& emergency)
+		{
+			++_seconds;
+			if (_seconds < kMinSettleSeconds) return Action::Wait;
+			if (healthy(s)) return Action::Confirm;
+			if (_seconds < kMaxConfirmWaitSeconds) return Action::Wait;
+			switch (emergency())
+			{
+				case Emergency::Live:
+					_lockBusy = 0;
+					return Action::HoldForEmergency;
+				case Emergency::LockBusy:
+					return ++_lockBusy < kMaxLockBusyChecks ? Action::Wait : Action::Restart;
+				case Emergency::None:
+					break;
+			}
+			return Action::Restart;
+		}
+
+		uint32_t seconds() const noexcept { return _seconds; }
+
+	private:
+		uint32_t _seconds  = 0;
+		uint32_t _lockBusy = 0;
+	};
 }
 
 #endif // OTA_HEALTH_HPP

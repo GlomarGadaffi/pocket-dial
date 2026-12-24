@@ -247,9 +247,9 @@ sequenceDiagram
     Note over R: holds the restart while a 911 or 933 call is live
     R->>BL: esp_restart
     BL->>N: boots the new slot as PENDING_VERIFY
-    alt 5 s of uptime reached
+    alt healthy within 60 s
         N->>N: isPendingVerify then markValid, slot VALID
-    else crash or boot loop before that
+    else crash, boot loop, or not healthy by 60 s (restarts itself)
         BL->>BL: next reset rolls back to the previous slot
     end
 ```

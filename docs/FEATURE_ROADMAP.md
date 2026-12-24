@@ -251,7 +251,7 @@ Iteration B  ── Close the default-posture gap
 Iteration C  ── Ops primitives the config surface has outgrown        (mostly DONE)
   DONE Config import/export (#186) · NVS schema versioning (#181) · /metrics · syslog
   DONE Task watchdog (#185, #235)
-  P1   Make OTA mark-valid wait on a health signal, not a 5 s timer
+  DONE OTA mark-valid waits on a health signal, not a 5 s timer (#1167)
 
 Iteration D  ── Dialling that survives contact with the real world
   P1  Outbound E.164 normalization .. trunk strip/prepend is not a dial plan

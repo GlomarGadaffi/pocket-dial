@@ -64,7 +64,7 @@
 #include "HttpServer.hpp"
 #include "FirmwareInfo.hpp"
 #include "OtaUpdater.hpp"
-#include "OtaHealth.hpp"
+#include "ota_gate.hpp"
 #include "AdminAuth.hpp"
 #include "DeviceConfig.hpp"
 #include "LogQueue.hpp"
@@ -495,11 +495,15 @@ static void http_server_task(void* pvParameters)
     ESP_LOGI(TAG, "CGA CRT Dashboard RUNNING at http://%s:%d/",
              s_ip_addr.c_str(), HTTP_DASHBOARD_PORT);
 
-    // OTA rollback confirmation (see docs/OTA.md): after a few seconds of healthy
-    // operation, confirm this image so the bootloader won't roll it back on the
-    // next reset. No-op unless the running image is pending verify.
+    // OTA rollback confirmation (see docs/OTA.md): once this image is seen
+    // healthy, confirm it; if it is not within 60 s, restart so the bootloader
+    // rolls back. No-op unless the running image is pending verify.
+#if defined(POCKETDIAL_OTA_ROLLBACK_PROBE)
     int otaSettleSec = 0;
     bool otaConfirmed = false;
+#else
+    OtaGate otaGate;
+#endif
     bool handlerAttached = false;
     while (true)
     {
@@ -549,40 +553,8 @@ static void http_server_task(void* pvParameters)
             }
         }
 #else
-        if (!otaConfirmed)
-        {
-            ++otaSettleSec;
-            if (!OtaUpdater::isPendingVerify())
-            {
-                otaConfirmed = true;
-            }
-            else
-            {
-                const otahealth::Snapshot snap{
-                    static_cast<uint32_t>(otaSettleSec),
-                    !(srv == nullptr && AdminAuth::needsInitialSetup()),
-                    handlerAttached,
-                    srv ? srv->getHandler().tickPassCount() : 0,
-                    static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))
-                };
-                const auto v = otahealth::evaluate(snap);
-                if (v == otahealth::Verdict::ConfirmValid)
-                {
-                    otaConfirmed = true;
-                    OtaUpdater::markValid();
-                    ESP_LOGI(TAG, "OTA: new image confirmed valid (ticks=%llu freeInt=%u)",
-                             static_cast<unsigned long long>(snap.sipTicks), snap.freeInternalBytes);
-                }
-                else if (v == otahealth::Verdict::TimedOutUnhealthy)
-                {
-                    otaConfirmed = true;
-                    ESP_LOGE(TAG, "OTA: health gate timed out; keeping pendingVerify for rollback "
-                             "(attached=%d ticks=%llu freeInt=%u)",
-                             snap.sipAttached ? 1 : 0,
-                             static_cast<unsigned long long>(snap.sipTicks), snap.freeInternalBytes);
-                }
-            }
-        }
+        otaGate.poll(TAG, srv ? &srv->getHandler() : nullptr,
+                     !(srv == nullptr && AdminAuth::needsInitialSetup()), handlerAttached);
 #endif
     }
 

@@ -401,12 +401,12 @@ is what `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` is built for.
    calls `esp_ota_set_boot_partition()`. The slot is now the boot choice, but it
    is marked `PENDING_VERIFY`.
 2. `POST /api/ota/reboot` restarts the device into that slot.
-3. On the next boot the bootloader sees `PENDING_VERIFY`. After about 5 seconds of
-   stable operation (§4.1), the application calls
+3. On the next boot the bootloader sees `PENDING_VERIFY`. Once the image is seen
+   healthy, 5 seconds after boot at the earliest (§4.1), the application calls
    `esp_ota_mark_app_valid_cancel_rollback()` (exposed as
    `OtaUpdater::markValid()`), which flips the slot to `VALID`.
-4. If the new image crashes or boot-loops before it calls `markValid()`, the
-   bootloader rolls back to the previously valid slot on the next reset. The
+4. If the new image crashes or boot-loops before it calls `markValid()`, or restarts
+   itself because it was not healthy within 60 seconds, the bootloader rolls back to the previously valid slot on the next reset. The
    device is not bricked.
 
 ```mermaid
@@ -421,31 +421,36 @@ flowchart TD
     HOLD2 --> HOLD
     HOLD -->|no| RS["esp_restart"]
     RS --> D["Bootloader: CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y, new image is PENDING_VERIFY (sdkconfig.defaults:106)"]
-    D --> E{"http_server_task loop, 1 s tick: 5 s elapsed and isPendingVerify? (esp_main.cpp:345)"}
+    D --> E{"http_server_task loop, 1 s tick: healthy within 60 s? (ota_gate.hpp)"}
     E -->|yes| F["OtaUpdater::markValid: esp_ota_mark_app_valid_cancel_rollback, slot VALID"]
-    E -->|"no: crash or boot loop first"| G["Next reset: bootloader rolls back to the previous valid slot"]
+    E -->|"no: crash, boot loop, or the gate restarts the board"| G["Next reset: bootloader rolls back to the previous valid slot"]
 ```
 
 ### 4.1 Where the firmware calls markValid()
 
-Each of the four firmware entry points confirms a healthy boot from its
-`http_server_task`: `main/esp_main.cpp`, `main/esp_main_eth.cpp`,
-`main/esp_main_eth_lan8720.cpp` and `main/esp_main_display.cpp`. After the SIP
-engine and HTTP dashboard are up, the task waits **5 seconds** of stable operation
-(`otaSettleSec >= 5` in each file), then confirms the image:
+Each of the four firmware entry points polls the health gate once a second from
+its `http_server_task`. The policy is `otahealth::Gate` in `src/Helpers/OtaHealth.hpp`
+(host-tested); `main/ota_gate.hpp` feeds it and acts on the answer. On a normal boot
+`isPendingVerify()` is `false` and the gate does nothing.
 
-```cpp
-#include "OtaUpdater.hpp"
-// ... in the dashboard task's steady-state loop, after the servers are up:
-if (OtaUpdater::isPendingVerify()) {
-    OtaUpdater::markValid();   // confirm this image; cancel the pending rollback
-}
-```
+The image is confirmed at the first check, from 5 seconds on, where all of these hold:
 
-The 5-second gate means an image that crashes or boot-loops during startup never
-reaches `markValid()`, so the bootloader rolls it back to the previous slot on the
-next reset. The check is cheap and idempotent. `isPendingVerify()` is `false` on a
-normal boot, so the check does nothing except immediately after an OTA.
+- the SIP engine is attached to the dashboard and has completed 3 `tick()` passes
+  (not required while an unprovisioned board is holding SIP down for setup);
+- free internal DRAM is at least 16 KB (8 KB on the constrained profile).
+
+If that has not happened by 60 seconds the board **restarts itself**, and the
+bootloader rolls back to the previous slot. Two things delay that restart:
+
+- **A live 911 or 933 call** holds it for as long as the call lasts.
+- **A busy engine lock** delays it by up to 10 checks. The gate never waits on that lock,
+  because the task holding it may be the one that is stuck.
+
+Health is checked first every time, so an image that recovers during a delay is confirmed.
+While the image is pending, `POST /api/ota/upload` is refused (`ESP_ERR_OTA_ROLLBACK_INVALID_STATE`).
+
+The heap floors are not measured on every image. The T-ETH-Elite had about 121 KB free
+at 15 seconds; the WiFi and constrained images have no figure yet.
 
 A bench-only build flag, `POCKETDIAL_OTA_ROLLBACK_PROBE`, replaces the confirmation
 in `esp_main_eth.cpp`. After 60 seconds, if the image is still pending, it restarts
@@ -455,9 +460,8 @@ nobody can reset, and it must not ship.
 **Health-gate scope:** the confirmation runs in the normal operating path, the one
 a configured device follows after an OTA reboot. The display build's first-run
 captive-onboarding path does not confirm, because that path is not reachable as a
-post-OTA boot of a configured device. A stricter health signal, such as
-confirming only after the first successful SIP REGISTER, is a possible future
-refinement.
+post-OTA boot of a configured device. Nor does an Ethernet board with no IP address,
+which never starts the dashboard task. A reset in either state rolls back.
 
 ### 4.2 Other failure modes
 
