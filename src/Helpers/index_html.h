@@ -121,6 +121,7 @@ body{padding:60px 0 32px}
 fieldset{padding:4px 6px}
 .annunciator{grid-template-columns:repeat(4,minmax(0,1fr))}
 .alarm-bar>.st,.alarm-bar>.btn{flex:none}
+.alarm-bar>.st{line-height:29px}
 .alarm-bar>.alarm-text{flex:1 1 auto;min-width:0;overflow:hidden}
 .alarm-bar .alarm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .alarm-bar .alarm+.alarm{margin-left:6px}
@@ -175,7 +176,7 @@ footer.status-strip{position:fixed;left:0;right:0;bottom:0;z-index:10;height:32p
 .tree ul{display:block;overflow:visible}
 .tn kbd{display:inline-block}
 }
-.sec-head,.ov-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:0 6px 0 0;background:var(--chassis);border-bottom:1px solid var(--grid)}
+.sec-head,.ov-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:0 6px;background:var(--chassis);border-bottom:1px solid var(--grid)}
 h2,h3{margin:0;padding:3px 6px;background:var(--chassis);color:var(--dim);border-top:1px solid var(--grid);border-bottom:1px solid var(--grid);font:400 10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
 h2{color:var(--text)}
 #main>section>:first-child,#view-setup>:first-child{border-top:0}
@@ -351,6 +352,18 @@ td.row-actions{display:table-cell;white-space:nowrap}
 .toasts .toast .lnk{min-height:16px;height:16px;color:inherit}
 @media (forced-colors:active){[aria-pressed='true'],[aria-current],.tn[aria-current='page']{outline:2px solid CanvasText;outline-offset:-2px}
 }
+.comm{margin:0;padding:0;list-style:none;border-top:1px solid var(--grid)}
+.comm-row{display:grid;grid-template-columns:9em minmax(0,1fr);gap:0 6px;padding:4px 6px;border-bottom:1px solid var(--grid)}
+.comm-row[hidden]{display:none}
+.comm-row .kv{max-width:560px;margin:4px 0}
+.comm-row.done{color:var(--dim)}
+.comm-row.done .comm-d{display:none}
+.comm-row.next .st{color:#ffffff}
+@media (max-width:480px){.comm-row{grid-template-columns:minmax(0,1fr)}
+}
+.intro{padding:4px 6px;max-width:80ch}
+@media (max-width:600px){#nav{display:none}
+}
 </style>
 </head>
 <body>
@@ -396,24 +409,17 @@ td.row-actions{display:table-cell;white-space:nowrap}
 <main id="main" tabindex="-1">
 <div id="view-setup" hidden>
 <h2>First-time setup</h2>
-<p class="hint">Phones cannot register and SIP stays off until a real admin login is set. Step 1 signs in with the factory default login (<span class="mono">admin</span> / <span class="mono">admin</span>). Step 2 replaces it.</p>
-<form id="setup-login-form" class="form grp" autocomplete="on">
+<p class="intro">Choose the login for this dashboard. It replaces the factory login, and phones can connect once it is saved. Write it down: the only way back in without it is to erase the board.</p>
+<form id="setup-form" class="form grp" autocomplete="on">
 <fieldset>
-<legend>Step 1 of 2: sign in with the factory login</legend>
-<div class="field"><label for="setup-login-user">Username</label><input id="setup-login-user" name="username" autocomplete="username" value="admin"></div>
-<div class="field"><label for="setup-login-pass">Password</label><input id="setup-login-pass" name="password" type="password" autocomplete="current-password"></div>
-<div class="btns"><button type="submit" class="btn btn-primary">Sign in</button></div>
-<p class="msg" id="setup-login-msg"></p>
-</fieldset>
-</form>
-<form id="setup-form" class="form grp" autocomplete="off" hidden>
-<fieldset>
-<legend>Step 2 of 2: set the admin login</legend>
+<legend>Admin login</legend>
 <div class="field"><label for="setup-user">Username <span class="req" aria-hidden="true">*</span></label><input id="setup-user" name="username" autocomplete="username" value="admin" required></div>
 <div class="field"><label for="setup-pass">Password, 8 or more characters <span class="req" aria-hidden="true">*</span></label><input id="setup-pass" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
 <div class="field"><label for="setup-pass2">Repeat password <span class="req" aria-hidden="true">*</span></label><input id="setup-pass2" type="password" autocomplete="new-password" required></div>
-<div class="field"><label for="setup-pin">DTMF PIN, 4 to 16 digits (optional; must not start with 11, 60, 69, 72, 73 or 80, the star codes that would fire first)</label><input id="setup-pin" name="dtmfPin" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,16}"></div>
-<div class="btns"><button type="submit" class="btn btn-primary">Save login</button></div>
+<label class="opt"><input type="checkbox" id="setup-show"> Show passwords</label>
+<div class="field"><label for="setup-pin">Phone keypad PIN (optional)</label><input id="setup-pin" name="dtmfPin" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,16}" aria-describedby="setup-pin-h"></div>
+<p class="hint" id="setup-pin-h">For admin codes dialled from a phone. 4 to 16 digits, not starting with 11, 60, 69, 72, 73 or 80. You can set it later in Security.</p>
+<div class="btns"><button type="submit" class="btn btn-primary" id="setup-save">Save and start</button></div>
 <p class="msg" id="setup-msg"></p>
 </fieldset>
 </form>
@@ -421,8 +427,36 @@ td.row-actions{display:table-cell;white-space:nowrap}
 <section id="sec-overview" hidden tabindex="-1" aria-label="Overview">
 <div class="sec-head">
 <span class="unit" style="margin:0">MAIN &middot; overview</span>
+<button type="button" class="rbtn" id="comm-show" title="Show the setup checklist" hidden>SETUP</button>
 <button type="button" class="rbtn" onclick="refreshNow()" title="Refresh now">REFRESH</button>
 </div>
+<fieldset id="commission" hidden>
+<legend>Commissioning &middot; <span id="comm-count"></span></legend>
+<ol class="comm">
+<li class="comm-row" id="comm-phone"><span class="st" id="comm-phone-st"></span><div>
+<strong>Connect a phone.</strong> <div class="comm-d">In the phone or softphone app, add a SIP account with these settings:
+<dl class="kv">
+<dt>SIP server</dt><dd id="comm-ip"></dd>
+<dt>Port</dt><dd><span id="comm-port"></span> UDP</dd>
+<dt>Username</dt><dd>the extension you want, for example 1001</dd>
+<dt>Password</dt><dd id="comm-pass"></dd>
+<dt>Codecs</dt><dd>PCMU, PCMA, G.722</dd>
+</dl>
+)html1";
+
+static const char PD_HTML_2[] =
+R"html2(<span class="unit" id="comm-wait" hidden>SIP is still starting. Phones can register in a few seconds.</span>
+Desk phones can load these settings by themselves: see <a href="#devices">Devices</a>.
+</div></div></li>
+<li class="comm-row" id="comm-phone2"><span class="st" id="comm-phone2-st"></span><div><strong>Connect a second phone</strong> with a different extension, for example 1002.</div></li>
+<li class="comm-row" id="comm-echo"><span class="st" id="comm-echo-st"></span><div><strong>Dial 777</strong> and speak. You should hear yourself. If you do not, check the phone&rsquo;s codecs and network.</div></li>
+<li class="comm-row" id="comm-call"><span class="st" id="comm-call-st"></span><div><strong>Call one phone from the other</strong> and answer it. Check that both sides can hear.</div></li>
+<li class="comm-row" id="comm-route"><span class="st" id="comm-route-st"></span><div><strong>Set up the 911 route.</strong> 911 and 933 calls are refused until a telephony provider is set in <a href="#trunks-numbers">Trunks &amp; numbers</a>. Done here means a route is set, not that a 911 call was tested.</div></li>
+<li class="comm-row" id="comm-notify"><span class="st" id="comm-notify-st"></span><div><strong>Choose who is alerted on site</strong> when someone dials 911, in <a href="#security">Security</a>.</div></li>
+<li class="comm-row" id="comm-wifi"><span class="st" id="comm-wifi-st"></span><div><strong>Put a password on the board&rsquo;s own Wi-Fi</strong> in <a href="#security">Security</a>. Without one, anyone in range can join and calls are not encrypted. Phones already on it must join again.</div></li>
+</ol>
+<div class="btns"><button type="button" class="btn" id="comm-hide">Hide checklist</button></div>
+</fieldset>
 <fieldset>
 <legend>Annunciator</legend>
 <div class="annunciator" role="group" aria-label="Annunciator">
@@ -435,10 +469,7 @@ td.row-actions{display:table-cell;white-space:nowrap}
 <div class="tile" id="tile-nvs"><div>NVS</div><div class="st" id="st-nvs">· WAIT</div></div>
 </div>
 </fieldset>
-)html1";
-
-static const char PD_HTML_2[] =
-R"html2(<fieldset role="group" aria-label="Signal path">
+<fieldset role="group" aria-label="Signal path">
 <legend>Signal path</legend>
 <div class="sigpath">
 <div class="pane">
@@ -508,7 +539,7 @@ R"html2(<fieldset role="group" aria-label="Signal path">
 <p class="hint">Extensions come from Learn or zero-touch. This page does not create, rename or delete them.</p>
 <div class="callout" id="ext-gate" hidden><span class="st">· VIEW ONLY</span> Log in to change extension settings.</div>
 <div class="cards as-list" id="ext-cards"></div>
-<div class="gempty" id="ext-empty"><p id="ext-empty-text">Loading extensions.</p></div>
+<div class="gempty" id="ext-empty"><p><span id="ext-empty-text">Loading extensions.</span> <a href="#overview">Phone settings are on Overview</a></p></div>
 <div class="msg" id="ext-msg"></div>
 <h2>Registration and Learn</h2>
 <div class="callout"><p>
@@ -1657,7 +1688,7 @@ var b=$("e911-route-banner");
 if(!b||!d||typeof d.emergencyRoute==="undefined")return;
 b.style.display=d.emergencyRoute==="none"?"":"none";
 }
-function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
+function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute===undefined||d.emergencyRoute==="none")?"none":"";
 var t=$("e911-banner-text");
 if(!t)return;
 if(t._def===undefined)t._def=t.textContent;
@@ -1774,12 +1805,13 @@ adminState.ownerProvisioned=!!d.ownerProvisioned;
 adminState.remain=d.sessionRemainingSec||0;
 if(adminState.loggedIn)adminState.expired=false;
 adminChanged();
-setupBanner(adminState.needsSetup?"Set the admin login first. Phones cannot register until you do: SIP stays off until a real admin login is set.":"");
+setupBanner(adminState.needsSetup?"Set the admin login first. Phones cannot register until you do: SIP stays off until a real admin login is set. No call works until then, including 911.":"");
 }).catch(e=>{setupBanner("Could not read admin status: "+e.message);});
 }
 function renderAdminBar(){
 var a=adminState;
 $("auth-btn").textContent=a.loggedIn?"Log out":"Log in";
+$("auth-btn").hidden=a.needsSetup&&!a.loggedIn;
 $("role").hidden=!(a.loggedIn&&a.role);
 $("role").textContent=a.role||"";
 $("sess").textContent=a.loggedIn?(a.remain>0?"SESSION: "+fmtClock(a.remain):"SESSION: ACTIVE"):(a.expired?"SESSION: EXPIRED":"SESSION: LOGGED OUT");
@@ -1818,11 +1850,14 @@ $("login-user").focus();
 function adminLogin(userId,passId,msgId){
 var user=$(userId).value,pass=$(passId).value;
 if(!user||!pass){setMsg(msgId,"Enter your username and password.","");return Promise.resolve(false);}
-return fetch("/api/admin/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:formBody({username:user,password:pass})}).then(r=>{
 $(passId).value="";
+return adminSignIn(user,pass,msgId,"Incorrect username or password.");
+}
+function adminSignIn(user,pass,msgId,refused){
+return fetch("/api/admin/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:formBody({username:user,password:pass})}).then(r=>{
 return r.text().then(t=>{
 var d=parseJsonOr(t);
-if(r.status===401){setMsg(msgId,"Incorrect username or password.","");return false;}
+if(r.status===401){setMsg(msgId,refused,"");return false;}
 if(r.status===429){setMsg(msgId,d.error||STATUS_TXT[429],"");return false;}
 if(!r.ok){setMsg(msgId,"Login failed (HTTP "+r.status+").","");return false;}
 if(d.csrf){PD_CSRF=d.csrf;adminState.csrf=d.csrf;}
@@ -1857,19 +1892,27 @@ function adminCompleteSetup(){
 var user=$("setup-user").value.trim(),pass=$("setup-pass").value,pass2=$("setup-pass2").value,pin=$("setup-pin").value.trim();
 if(!user||pass.length<8){setMsg("setup-msg","A username and a password of 8 or more characters are required.","");return;}
 if(pass!==pass2){setMsg("setup-msg","The two passwords differ.","");return;}
-if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The DTMF PIN must be 4 to 16 digits.","");return;}
-var b={username:user,password:pass};
-if(pin)b.dtmfPin=pin;
-post("/api/admin/set-credential",b).then(()=>{
 )html19";
 
 static const char PD_HTML_20[] =
-R"html20(["setup-pass","setup-pass2","setup-pin"].forEach(i=>{$(i).value="";});
-setMsg("setup-msg","Login saved. The factory login is retired.","ok");
-return fetchAdminStatus();
-}).then(()=>{
-if(!adminState.loggedIn&&!adminState.needsSetup)openLogin("Login saved. Log in with the new credentials.");
-}).catch(e=>{setMsg("setup-msg","Could not save the login: "+e.message,msgCls(e));});
+R"html20(if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The keypad PIN must be 4 to 16 digits.","");return;}
+if(/^(11|60|69|72|73|80)/.test(pin)){setMsg("setup-msg","The keypad PIN must not start with 11, 60, 69, 72, 73 or 80.","");return;}
+var b={username:user,password:pass},save=$("setup-save");
+if(pin)b.dtmfPin=pin;
+save.disabled=true;
+setMsg("setup-msg","Saving…","");
+(adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","The factory login was refused. Reload this page: the login may already be set.")).then(ok=>{
+if(!ok)return null;
+return post("/api/admin/set-credential",b).then(fetchAdminStatus).then(()=>{
+if(adminState.needsSetup)throw new Error("the board still reports the factory login");
+["setup-pass","setup-pass2","setup-pin"].forEach(i=>{$(i).value="";});
+setMsg("setup-msg","","");
+nav.show("overview",true);
+return adminState.loggedIn||adminSignIn(user,pass,"login-msg","Log in with the new login.");
+}).then(on=>{
+if(on)ui.toast("Login saved. Phones can connect in a few seconds.","ok");
+else openLogin("Login saved. Log in with it to continue.");});
+}).catch(e=>{setMsg("setup-msg","Could not save the login: "+e.message,msgCls(e));fetchAdminStatus();}).then(()=>{save.disabled=false;});
 }
 var nav={current:""};
 nav.render=()=>{
@@ -1878,8 +1921,6 @@ $("app").className="app"+(setup?" setup":"");
 $("nav").hidden=setup;
 $("fkey-bar").hidden=setup;
 $("view-setup").hidden=!setup;
-$("setup-login-form").hidden=adminState.loggedIn;
-$("setup-form").hidden=!adminState.loggedIn;
 SECS.forEach(name=>{var el=$("sec-"+name);if(el)el.hidden=setup||name!==nav.current;});
 document.querySelectorAll("[data-sec]").forEach(a=>{
 if(a.getAttribute("data-sec")===nav.current)a.setAttribute("aria-current","page");
@@ -1948,9 +1989,8 @@ $("login-form").addEventListener("submit",e=>{
 e.preventDefault();
 adminLogin("login-user","login-pass","login-msg").then(ok=>{if(ok){$("login-dlg").close();ui.toast("Logged in.","ok");}});});
 $("login-cancel").addEventListener("click",()=>{$("login-dlg").close();});
-$("setup-login-form").addEventListener("submit",e=>{
-e.preventDefault();
-adminLogin("setup-login-user","setup-login-pass","setup-login-msg");});
+$("setup-show").addEventListener("change",e=>{
+["setup-pass","setup-pass2"].forEach(i=>{$(i).type=e.target.checked?"text":"password";});});
 $("setup-form").addEventListener("submit",e=>{
 e.preventDefault();
 adminCompleteSetup();});
@@ -2279,6 +2319,87 @@ store.effect(()=>{ovRenderCdr(sig.cdr.get());});
 store.effect(()=>{ovRenderOta(sig.ota.get());});
 store.effect(()=>{sig.admin.get();fetchOverview();});
 store.effect(()=>{if(sig.nav.get()==="overview")fetchOverview();});
+var COMM_KEY="pd-commission";
+var commMem={};
+var commMode="";
+var commApSecure=null;
+var COMM_STEPS=["phone","phone2","echo","call","route","notify","wifi"];
+var COMM_BUILTIN=/^(440|555|777|796|888|997|999|70\d|98\d|911|933)$/;
+function commLoad(){
+try{return JSON.parse(localStorage.getItem(COMM_KEY)||"{}")||{};}catch(e){return commMem;}
+}
+function commSave(s){
+commMem=s;
+try{localStorage.setItem(COMM_KEY,JSON.stringify(s));}catch(e){}
+}
+function commNow(d,cdr){
+var recs=(cdr&&cdr.recs)||[];
+var answered=recs.filter(r=>{return String(r.result||"").toLowerCase()==="answered";});
+var n=d.clientCount||0;
+return {
+phone:n>=1,
+phone2:n>=2,
+echo:answered.some(r=>{return String(r.callee)==="777";}),
+call:answered.some(r=>{return /^\d{2,6}$/.test(String(r.callee))&&!COMM_BUILTIN.test(String(r.callee));}),
+route:typeof d.emergencyRoute==="string"?d.emergencyRoute==="anchor":null,
+notify:typeof d.e911Configured==="boolean"?d.e911Configured:null,
+wifi:d.wifiCapable===true?commApSecure:null
+};
+}
+function commRender(){
+var a=sig.admin.get(),d=sig.status.get(),cdr=sig.cdr.get();
+var box=$("commission"),show=$("comm-show");
+if(!box||!show)return;
+if(a.needsSetup){commSave({});commMode="";commApSecure=null;}
+if(!d||!a.loggedIn||a.needsSetup){box.hidden=true;show.hidden=true;return;}
+var s=commLoad(),now=commNow(d,cdr),changed=false;
+["phone","phone2","echo","call"].forEach(k=>{
+if(now[k]&&!s[k]){s[k]=1;changed=true;}
+now[k]=!!s[k];
+});
+if(changed)commSave(s);
+var done=0,total=0,next="";
+COMM_STEPS.forEach(k=>{
+var row=$("comm-"+k),v=now[k];
+row.hidden=v===null;
+if(v===null)return;
+total++;
+if(v)done++;
+else if(!next)next=k;
+var st=$("comm-"+k+"-st"),txt=v?"· DONE":next===k?"▲ NEXT":"■ TO DO";
+if(st.textContent!==txt)st.textContent=txt;
+row.className="comm-row"+(v?" done":next===k?" next":"");
+});
+var all=total>0&&done===total;
+var count=done+" of "+total+" done";
+if($("comm-count").textContent!==count)$("comm-count").textContent=count;
+box.hidden=!!s.hide||(all&&!s.open);
+show.hidden=!box.hidden;
+show.textContent="SETUP "+done+"/"+total;
+var ip=d.ip&&d.ip!=="0.0.0.0"?d.ip:location.hostname;
+if($("comm-ip").textContent!==ip)$("comm-ip").textContent=ip;
+$("comm-port").textContent=String(d.port||5060);
+$("comm-pass").textContent=commMode==="secure"?"the secret stored for that extension (Secure mode is on)":commMode==="learn"?"anything, or blank: a new phone is not asked for one":"checking…";
+$("comm-wait").hidden=typeof d.emergencyRoute==="string";
+}
+function commFetch(){
+if(!canWrite())return;
+getJson("/api/registrar").then(r=>{commMode=String(r.mode||"");commRender();}).catch(()=>{});
+var d=sig.status.peek();
+if(d&&d.wifiCapable===true)getJson("/api/ap-security").then(r=>{commApSecure=r.secure===true;commRender();}).catch(()=>{});
+}
+function commSetHidden(hide){
+var s=commLoad();
+s.hide=hide?1:0;
+s.open=hide?0:1;
+commSave(s);
+commRender();
+(hide?$("comm-show"):$("comm-hide")).focus();
+}
+$("comm-hide").addEventListener("click",()=>{commSetHidden(true);});
+$("comm-show").addEventListener("click",()=>{commSetHidden(false);});
+store.effect(()=>{commRender();});
+store.effect(()=>{sig.admin.get();if(sig.nav.get()==="overview")commFetch();});
 var extUi={cards:Object.create(null)};
 function extNumSort(a,b){
 return (parseInt(a,10)||0)-(parseInt(b,10)||0);
@@ -2336,7 +2457,10 @@ var inp=mk("input");inp.type="text";inp.setAttribute("inputmode","numeric");
 inp.placeholder=p[0]==="timeout"?"20":"target ext";inp.setAttribute("data-needs","login");
 inp.setAttribute("aria-label",(p[0]==="timeout"?"Ring time in seconds for ":p[1]+" forward target for ")+k);inp.setAttribute("data-fwd",p[0]);
 var b=mk("button");b.type="button";b.className="btn";b.textContent="Set";
-b.setAttribute("data-needs","login");
+)html22";
+
+static const char PD_HTML_23[] =
+R"html23(b.setAttribute("data-needs","login");
 b.setAttribute("data-act","fwd");b.setAttribute("data-trigger",p[0]);
 f.appendChild(l);f.appendChild(inp);row.appendChild(f);row.appendChild(b);
 fwdBox.appendChild(row);
@@ -2412,10 +2536,7 @@ post("/api/kill","extension="+encodeURIComponent(ext))
 });
 }
 function extOnChange(ev){
-)html22";
-
-static const char PD_HTML_23[] =
-R"html23(var t=ev.target;
+var t=ev.target;
 var act=t.getAttribute?t.getAttribute("data-act"):null;
 if(act!=="dnd"&&act!=="vm")return;
 extSetFlag(t.closest(".card").getAttribute("data-ext"),act,t);
@@ -2811,7 +2932,10 @@ el.textContent="";
 el.append(set?tnStatusEl("ok","·","Secret stored. Leave blank to keep it."):tnStatusEl("standby","·","No secret stored."));
 }
 function tnSelectSlot(i){
-if(!tnSlots.length)return;
+)html23";
+
+static const char PD_HTML_24[] =
+R"html24(if(!tnSlots.length)return;
 tnSelected=Math.min(Math.max(0,i),tnSlots.length-1);
 var s=tnSlots[tnSelected]||{};
 $("tn-tapi-baseurl").value=s.baseUrl||"";
@@ -2895,10 +3019,7 @@ var i=tnSelected;
 ui.arm($("tn-tapi-clear"),"Clear slot",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Slot "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
 }
 function tnFetchTrunk(){
-)html23";
-
-static const char PD_HTML_24[] =
-R"html24(return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
+return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
 }
 function tnKvRow(dl,label,valueEl){
 var row=tnEl("div",0,"kvrow");

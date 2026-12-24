@@ -392,8 +392,9 @@ function applyEmergencyRoute(d){
  if(!b||!d||typeof d.emergencyRoute==="undefined")return;
  b.style.display=d.emergencyRoute==="none"?"":"none";
 }
-/* #450: an absent field shows nothing; hidden while emergencyRoute is "none" (the route banner covers it). */
-function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
+/* #450: an absent field shows nothing; hidden while emergencyRoute is "none" (the route banner covers it).
+   No emergencyRoute at all means SIP is not running, so "a 911 call still routes out" would be false. */
+function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute===undefined||d.emergencyRoute==="none")?"none":"";
  /* #792: anchor route names 3CX; other routes restore the default sentence. */
  var t=$("e911-banner-text");
  if(!t)return;
@@ -517,12 +518,13 @@ function fetchAdminStatus(){
   adminState.remain=d.sessionRemainingSec||0;
   if(adminState.loggedIn)adminState.expired=false;
   adminChanged();
-  setupBanner(adminState.needsSetup?"Set the admin login first. Phones cannot register until you do: SIP stays off until a real admin login is set.":"");
+  setupBanner(adminState.needsSetup?"Set the admin login first. Phones cannot register until you do: SIP stays off until a real admin login is set. No call works until then, including 911.":"");
  }).catch(e=>{setupBanner("Could not read admin status: "+e.message);});
 }
 function renderAdminBar(){
  var a=adminState;
  $("auth-btn").textContent=a.loggedIn?"Log out":"Log in";
+ $("auth-btn").hidden=a.needsSetup&&!a.loggedIn;
  $("role").hidden=!(a.loggedIn&&a.role);
  $("role").textContent=a.role||"";
  $("sess").textContent=a.loggedIn?(a.remain>0?"SESSION: "+fmtClock(a.remain):"SESSION: ACTIVE"):(a.expired?"SESSION: EXPIRED":"SESSION: LOGGED OUT");
@@ -561,11 +563,14 @@ function openLogin(note){
 function adminLogin(userId,passId,msgId){
  var user=$(userId).value,pass=$(passId).value;
  if(!user||!pass){setMsg(msgId,"Enter your username and password.","");return Promise.resolve(false);}
+ $(passId).value="";
+ return adminSignIn(user,pass,msgId,"Incorrect username or password.");
+}
+function adminSignIn(user,pass,msgId,refused){
  return fetch("/api/admin/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:formBody({username:user,password:pass})}).then(r=>{
-  $(passId).value="";
   return r.text().then(t=>{
    var d=parseJsonOr(t);
-   if(r.status===401){setMsg(msgId,"Incorrect username or password.","");return false;}
+   if(r.status===401){setMsg(msgId,refused,"");return false;}
    if(r.status===429){setMsg(msgId,d.error||STATUS_TXT[429],"");return false;}
    if(!r.ok){setMsg(msgId,"Login failed (HTTP "+r.status+").","");return false;}
    if(d.csrf){PD_CSRF=d.csrf;adminState.csrf=d.csrf;}
@@ -596,20 +601,30 @@ function adminLogout(){
   return fetchAdminStatus();
  }).catch(e=>{ui.toast("Log out failed: "+e.message,"err");});
 }
+/* The board accepts only set-credential until the factory login is replaced, and that call needs a
+   session, so this signs in with the published factory login first. */
 function adminCompleteSetup(){
  var user=$("setup-user").value.trim(),pass=$("setup-pass").value,pass2=$("setup-pass2").value,pin=$("setup-pin").value.trim();
  if(!user||pass.length<8){setMsg("setup-msg","A username and a password of 8 or more characters are required.","");return;}
  if(pass!==pass2){setMsg("setup-msg","The two passwords differ.","");return;}
- if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The DTMF PIN must be 4 to 16 digits.","");return;}
- var b={username:user,password:pass};
+ if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The keypad PIN must be 4 to 16 digits.","");return;}
+ if(/^(11|60|69|72|73|80)/.test(pin)){setMsg("setup-msg","The keypad PIN must not start with 11, 60, 69, 72, 73 or 80.","");return;}
+ var b={username:user,password:pass},save=$("setup-save");
  if(pin)b.dtmfPin=pin;
- post("/api/admin/set-credential",b).then(()=>{
-  ["setup-pass","setup-pass2","setup-pin"].forEach(i=>{$(i).value="";});
-  setMsg("setup-msg","Login saved. The factory login is retired.","ok");
-  return fetchAdminStatus();
- }).then(()=>{
-  if(!adminState.loggedIn&&!adminState.needsSetup)openLogin("Login saved. Log in with the new credentials.");
- }).catch(e=>{setMsg("setup-msg","Could not save the login: "+e.message,msgCls(e));});
+ save.disabled=true;
+ setMsg("setup-msg","Saving…","");
+ (adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","The factory login was refused. Reload this page: the login may already be set.")).then(ok=>{
+  if(!ok)return null;
+  return post("/api/admin/set-credential",b).then(fetchAdminStatus).then(()=>{
+   if(adminState.needsSetup)throw new Error("the board still reports the factory login");
+   ["setup-pass","setup-pass2","setup-pin"].forEach(i=>{$(i).value="";});
+   setMsg("setup-msg","","");
+   nav.show("overview",true);
+   return adminState.loggedIn||adminSignIn(user,pass,"login-msg","Log in with the new login.");
+  }).then(on=>{
+   if(on)ui.toast("Login saved. Phones can connect in a few seconds.","ok");
+   else openLogin("Login saved. Log in with it to continue.");});
+ }).catch(e=>{setMsg("setup-msg","Could not save the login: "+e.message,msgCls(e));fetchAdminStatus();}).then(()=>{save.disabled=false;});
 }
 /* ---- navigation ---- */
 var nav={current:""};
@@ -619,8 +634,6 @@ nav.render=()=>{
  $("nav").hidden=setup;
  $("fkey-bar").hidden=setup;
  $("view-setup").hidden=!setup;
- $("setup-login-form").hidden=adminState.loggedIn;
- $("setup-form").hidden=!adminState.loggedIn;
  SECS.forEach(name=>{var el=$("sec-"+name);if(el)el.hidden=setup||name!==nav.current;});
  document.querySelectorAll("[data-sec]").forEach(a=>{
   if(a.getAttribute("data-sec")===nav.current)a.setAttribute("aria-current","page");
@@ -697,9 +710,8 @@ $("login-form").addEventListener("submit",e=>{
  e.preventDefault();
  adminLogin("login-user","login-pass","login-msg").then(ok=>{if(ok){$("login-dlg").close();ui.toast("Logged in.","ok");}});});
 $("login-cancel").addEventListener("click",()=>{$("login-dlg").close();});
-$("setup-login-form").addEventListener("submit",e=>{
- e.preventDefault();
- adminLogin("setup-login-user","setup-login-pass","setup-login-msg");});
+$("setup-show").addEventListener("change",e=>{
+ ["setup-pass","setup-pass2"].forEach(i=>{$(i).type=e.target.checked?"text":"password";});});
 $("setup-form").addEventListener("submit",e=>{
  e.preventDefault();
  adminCompleteSetup();});

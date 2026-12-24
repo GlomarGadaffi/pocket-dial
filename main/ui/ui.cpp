@@ -74,10 +74,10 @@ static lv_obj_t* title_label  = nullptr;
 static lv_obj_t* online_dot   = nullptr;
 static lv_obj_t* clock_label  = nullptr;
 
-// Reach strip (~52px): "pocketdial.local  192.168.x.x" + "SSH HERE TO CONFIGURE"
+// Reach strip (~52px): "pocketdial.local  192.168.x.x" + "SET UP IN A BROWSER"
 static lv_obj_t* reach_strip  = nullptr;
 static lv_obj_t* reach_label  = nullptr;   // host + ip
-static lv_obj_t* ssh_label    = nullptr;   // the SSH cue
+static lv_obj_t* ssh_label    = nullptr;   // how to configure it
 
 // LIVE CALLS hero — the glow. A bordered panel titled "LIVE CALLS" holding a
 // scrollable column of fixed call rows (lamp glyph + "A -> B" + state/dur).
@@ -109,7 +109,7 @@ static char      log_lines[UI_LOG_LINES][64];
 static int       log_head = 0;
 static int       log_count = 0;
 
-// Onboarding / first-boot splash overlay (brand + join QR + SSH instructions).
+// Onboarding / first-boot splash overlay (brand + join QR + next step).
 static lv_obj_t* onboarding_modal = nullptr;
 static lv_obj_t* onboarding_title = nullptr;
 static lv_obj_t* onboarding_ssid_label = nullptr;
@@ -494,7 +494,7 @@ void ui_init(void) {
     lv_obj_align(clock_label, LV_ALIGN_RIGHT_MID, -10, 0);
     lv_obj_add_flag(clock_label, LV_OBJ_FLAG_EVENT_BUBBLE);
 
-    // ── Reach strip (~52px): host + IP, and the SSH cue ──
+    // ── Reach strip (~52px): host + IP, and how to configure it ──
     reach_strip = lv_obj_create(main_container);
     lv_obj_set_size(reach_strip, 320, 52);
     lv_obj_align(reach_strip, LV_ALIGN_TOP_LEFT, 0, 46);
@@ -513,7 +513,7 @@ void ui_init(void) {
 
     ssh_label = lv_label_create(reach_strip);
     lv_obj_set_style_text_font(ssh_label, UI_FONT, LV_PART_MAIN);
-    lv_label_set_text(ssh_label, LV_SYMBOL_SETTINGS "  SSH HERE TO CONFIGURE");
+    lv_label_set_text(ssh_label, LV_SYMBOL_SETTINGS "  SET UP IN A BROWSER");
     lv_obj_align(ssh_label, LV_ALIGN_BOTTOM_LEFT, 10, -6);
     lv_obj_add_flag(ssh_label, LV_OBJ_FLAG_EVENT_BUBBLE);
 
@@ -584,11 +584,10 @@ void ui_init(void) {
     apply_theme();
 }
 
-// ─── Onboarding / first-boot splash (brand + join QR + "then SSH") ───
-// Config is SSH-only AFTER the box is on the network, but a fresh/un-provisioned
-// box still needs a way to get onto Wi-Fi the first time. This overlay covers the
-// board: brand, a scannable Wi-Fi-join QR, and instructions to then SSH to
-// pocketdial.local. No ongoing touch-config surfaces.
+// ─── Onboarding / first-boot splash (brand + join QR + next step) ───
+// All config is in the web dashboard, but a fresh box still needs a way to get
+// onto Wi-Fi the first time. This overlay covers the board: brand, a scannable
+// Wi-Fi-join QR, and the dashboard address. No ongoing touch-config surfaces.
 void ui_set_onboarding_mode(bool onboarding, const char* ssid, const char* pass) {
     is_onboarding = onboarding;
     if (!onboarding) {
@@ -648,10 +647,10 @@ void ui_set_onboarding_mode(bool onboarding, const char* ssid, const char* pass)
         lv_obj_set_style_text_align(prompt_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_align(prompt_lbl, LV_ALIGN_BOTTOM_MID, 0, -54);
 
-        // The SSH cue — once online, all config is over SSH.
+        // Once online, all config is in the web dashboard.
         onboarding_hint = lv_label_create(onboarding_modal);
         lv_obj_set_style_text_font(onboarding_hint, UI_FONT, LV_PART_MAIN);
-        lv_label_set_text(onboarding_hint, "then SSH to pocketdial.local");
+        lv_label_set_text(onboarding_hint, "then open pocketdial.local");
         lv_obj_set_style_text_align(onboarding_hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_align(onboarding_hint, LV_ALIGN_BOTTOM_MID, 0, -14);
     }

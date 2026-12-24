@@ -58,24 +58,17 @@
     <!-- Shown instead of every section while the board still has the factory login. -->
     <div id="view-setup" hidden>
       <h2>First-time setup</h2>
-      <p class="hint">Phones cannot register and SIP stays off until a real admin login is set. Step 1 signs in with the factory default login (<span class="mono">admin</span> / <span class="mono">admin</span>). Step 2 replaces it.</p>
-      <form id="setup-login-form" class="form grp" autocomplete="on">
+      <p class="intro">Choose the login for this dashboard. It replaces the factory login, and phones can connect once it is saved. Write it down: the only way back in without it is to erase the board.</p>
+      <form id="setup-form" class="form grp" autocomplete="on">
         <fieldset>
-          <legend>Step 1 of 2: sign in with the factory login</legend>
-          <div class="field"><label for="setup-login-user">Username</label><input id="setup-login-user" name="username" autocomplete="username" value="admin"></div>
-          <div class="field"><label for="setup-login-pass">Password</label><input id="setup-login-pass" name="password" type="password" autocomplete="current-password"></div>
-          <div class="btns"><button type="submit" class="btn btn-primary">Sign in</button></div>
-          <p class="msg" id="setup-login-msg"></p>
-        </fieldset>
-      </form>
-      <form id="setup-form" class="form grp" autocomplete="off" hidden>
-        <fieldset>
-          <legend>Step 2 of 2: set the admin login</legend>
+          <legend>Admin login</legend>
           <div class="field"><label for="setup-user">Username <span class="req" aria-hidden="true">*</span></label><input id="setup-user" name="username" autocomplete="username" value="admin" required></div>
           <div class="field"><label for="setup-pass">Password, 8 or more characters <span class="req" aria-hidden="true">*</span></label><input id="setup-pass" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
           <div class="field"><label for="setup-pass2">Repeat password <span class="req" aria-hidden="true">*</span></label><input id="setup-pass2" type="password" autocomplete="new-password" required></div>
-          <div class="field"><label for="setup-pin">DTMF PIN, 4 to 16 digits (optional; must not start with 11, 60, 69, 72, 73 or 80, the star codes that would fire first)</label><input id="setup-pin" name="dtmfPin" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,16}"></div>
-          <div class="btns"><button type="submit" class="btn btn-primary">Save login</button></div>
+          <label class="opt"><input type="checkbox" id="setup-show"> Show passwords</label>
+          <div class="field"><label for="setup-pin">Phone keypad PIN (optional)</label><input id="setup-pin" name="dtmfPin" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,16}" aria-describedby="setup-pin-h"></div>
+          <p class="hint" id="setup-pin-h">For admin codes dialled from a phone. 4 to 16 digits, not starting with 11, 60, 69, 72, 73 or 80. You can set it later in Security.</p>
+          <div class="btns"><button type="submit" class="btn btn-primary" id="setup-save">Save and start</button></div>
           <p class="msg" id="setup-msg"></p>
         </fieldset>
       </form>
@@ -183,6 +176,7 @@
 
 <script src="app/00-core.js"></script>
 <script src="app/10-overview.js"></script>
+<script src="app/15-commission.js"></script>
 <script src="app/20-extensions.js"></script>
 <script src="app/30-devices.js"></script>
 <script src="app/40-trunks-numbers.js"></script>

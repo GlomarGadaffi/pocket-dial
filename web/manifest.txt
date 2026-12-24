@@ -18,6 +18,7 @@ app/00-core.js
 @only POCKETDIAL_PROFILE_SBC
 app/05-sbc.js
 app/10-overview.js
+app/15-commission.js
 app/20-extensions.js
 app/30-devices.js
 app/40-trunks-numbers.js

@@ -183,10 +183,16 @@ While `admin`/`admin` is still in place, a request with a valid session gets `40
 
 ### Log in and complete setup from the dashboard
 
-Use the login form on the dashboard. It opens on a login form;
-logging in with the default `admin`/`admin` credential immediately routes to
-a forced setup form (new username, new password, and an optional DTMF admin
-PIN) that nothing else on the dashboard is usable until you submit.
+Until a real login is set, the dashboard shows only the setup form: a username, a
+password, and an optional phone keypad (DTMF) PIN. Fill it in and press **Save and
+start**. The page signs in with the factory login for you, replaces it, and opens
+Overview.
+
+Overview then shows a **Commissioning** checklist: the settings to type into a phone, a
+second phone, the 777 echo test, a call between two phones, the 911 route, who is alerted
+on site for a 911 call, and (on Wi-Fi builds) a password for the board's own Wi-Fi. Steps
+are ticked from what the board reports. A ticked 911 route means a route is set, not that a
+911 call was tested. **Hide checklist** puts it away; the **SETUP** button brings it back.
 
 ### Log in and complete setup from the command line
 
@@ -312,8 +318,8 @@ registered extension** at once, injecting auto-answer headers; the first device 
 
 ## 7. Optional: E911 notification and a carrier trunk (DEPRECATED)
 
-**E911 notification.** Open **PBX Settings** (the **PBX** button or F6) →
-**E911 Notification**. Set the extensions to notify on site when somebody dials 911,
+**E911 notification.** Open **Security** (F8) →
+**E911 notification**. Set the extensions to notify on site when somebody dials 911,
 the callback number and the location, then **Save**. The fields refill with what the
 server kept. A factory reset clears these, so set them again after one (#646).
 

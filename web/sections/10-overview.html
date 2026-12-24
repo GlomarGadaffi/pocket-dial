@@ -1,7 +1,34 @@
 <div class="sec-head">
   <span class="unit" style="margin:0">MAIN &middot; overview</span>
+  <button type="button" class="rbtn" id="comm-show" title="Show the setup checklist" hidden>SETUP</button>
   <button type="button" class="rbtn" onclick="refreshNow()" title="Refresh now">REFRESH</button>
 </div>
+
+<!-- Setup checklist, driven by app/15-commission.js. -->
+<fieldset id="commission" hidden>
+  <legend>Commissioning &middot; <span id="comm-count"></span></legend>
+  <ol class="comm">
+    <li class="comm-row" id="comm-phone"><span class="st" id="comm-phone-st"></span><div>
+      <strong>Connect a phone.</strong> <div class="comm-d">In the phone or softphone app, add a SIP account with these settings:
+      <dl class="kv">
+        <dt>SIP server</dt><dd id="comm-ip"></dd>
+        <dt>Port</dt><dd><span id="comm-port"></span> UDP</dd>
+        <dt>Username</dt><dd>the extension you want, for example 1001</dd>
+        <dt>Password</dt><dd id="comm-pass"></dd>
+        <dt>Codecs</dt><dd>PCMU, PCMA, G.722</dd>
+      </dl>
+      <span class="unit" id="comm-wait" hidden>SIP is still starting. Phones can register in a few seconds.</span>
+      Desk phones can load these settings by themselves: see <a href="#devices">Devices</a>.
+    </div></div></li>
+    <li class="comm-row" id="comm-phone2"><span class="st" id="comm-phone2-st"></span><div><strong>Connect a second phone</strong> with a different extension, for example 1002.</div></li>
+    <li class="comm-row" id="comm-echo"><span class="st" id="comm-echo-st"></span><div><strong>Dial 777</strong> and speak. You should hear yourself. If you do not, check the phone&rsquo;s codecs and network.</div></li>
+    <li class="comm-row" id="comm-call"><span class="st" id="comm-call-st"></span><div><strong>Call one phone from the other</strong> and answer it. Check that both sides can hear.</div></li>
+    <li class="comm-row" id="comm-route"><span class="st" id="comm-route-st"></span><div><strong>Set up the 911 route.</strong> 911 and 933 calls are refused until a telephony provider is set in <a href="#trunks-numbers">Trunks &amp; numbers</a>. Done here means a route is set, not that a 911 call was tested.</div></li>
+    <li class="comm-row" id="comm-notify"><span class="st" id="comm-notify-st"></span><div><strong>Choose who is alerted on site</strong> when someone dials 911, in <a href="#security">Security</a>.</div></li>
+    <li class="comm-row" id="comm-wifi"><span class="st" id="comm-wifi-st"></span><div><strong>Put a password on the board&rsquo;s own Wi-Fi</strong> in <a href="#security">Security</a>. Without one, anyone in range can join and calls are not encrypted. Phones already on it must join again.</div></li>
+  </ol>
+  <div class="btns"><button type="button" class="btn" id="comm-hide">Hide checklist</button></div>
+</fieldset>
 
 <!-- Annunciator tiles. The field each tile reads, and the level rules, are in the
      mapping comment above OV_TILES in app/10-overview.js. A tile with no firmware field is
