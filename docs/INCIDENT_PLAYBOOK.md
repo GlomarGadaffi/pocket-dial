@@ -416,7 +416,7 @@ curl -s -b "$JAR" -H "Origin: $DEVICE" -H "X-CSRF: $CSRF" \
 
 OTA updates use dual application partitions (`ota_0` and `ota_1`) along with a dedicated `otadata` control partition. This configuration ensures that if a newly flashed firmware fails, the system automatically rolls back to the previous stable partition.
 
-**Warning:** OTA has never been run end to end on any board, not in CI and not on the bench. Everything in this section is read off the implementation and the ESP-IDF contract. Treat the first OTA on any board as an experiment, with serial attached and a USB recovery path ready.
+**Warning:** OTA and rollback have been run by hand on one bench board (`.244`, T-ETH-Elite); CI never runs them, and no other board has. Treat the first OTA on any other board as an experiment, with serial attached and a USB recovery path ready.
 
 ```mermaid
 flowchart TD
@@ -441,7 +441,7 @@ flowchart TD
     G -->|"no: panic, watchdog, or the gate restarts the board"| RO["Bootloader rolls back to the previous slot"]
 ```
 
-Production builds confirm the new image once it is healthy (SIP passes completing, dashboard attached, internal DRAM above the floor), 5 s after boot at the earliest. If it is not healthy by 60 s the board restarts and rolls back, but never during a live 911/933 call. The bench-only rollback probe (`POCKETDIAL_OTA_ROLLBACK_PROBE`, `main/esp_main_eth.cpp`) waits 60 s and restarts without confirming, so the bootloader's rollback can be exercised.
+Production builds confirm the new image once it is healthy (SIP passes completing, dashboard attached, internal DRAM above the floor), 5 s after boot at the earliest. If it is not healthy by 60 s the board restarts and rolls back, but holds that for a live 911/933 call unless the SIP engine itself is stuck (OTA.md 4.1). The bench-only rollback probe (`POCKETDIAL_OTA_ROLLBACK_PROBE`, `main/esp_main_eth.cpp`) waits 60 s and restarts without confirming, so the bootloader's rollback can be exercised.
 
 ### Detection & Symptoms
 1. **Silent rollback:** After an OTA firmware update, the device boots but still shows the old version string on the HTTP dashboard.

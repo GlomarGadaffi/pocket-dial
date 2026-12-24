@@ -474,7 +474,7 @@ Choose a password you will remember that is still ≥8 characters ([THREAT_MODEL
 Symptom: A firmware push via `/api/ota/upload` errors, or the device reverts to the
 previous firmware after rebooting. Full reference: [OTA.md](OTA.md).
 
-OTA has never been run on hardware, on the bench or in CI. The failure modes below come from the implementation and the ESP-IDF contract, not from a run. Treat a first OTA as an experiment, with serial attached.
+OTA and rollback have been run by hand on one bench board (`.244`, T-ETH-Elite); CI never runs them, and no other board has. Most failure modes below come from the implementation, not from a run. Treat a first OTA on another board as an experiment, with serial attached.
 
 | Code / behavior | Cause | Fix |
 | :--- | :--- | :--- |

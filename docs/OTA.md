@@ -443,8 +443,10 @@ If that has not happened by 60 seconds the board **restarts itself**, and the
 bootloader rolls back to the previous slot. Two things delay that restart:
 
 - **A live 911 or 933 call** holds it for as long as the call lasts.
-- **A busy engine lock** delays it by up to 10 checks. The gate never waits on that lock,
-  because the task holding it may be the one that is stuck.
+- **A stuck engine** delays it by about 10 seconds. The gate cannot ask about calls while
+  the engine lock is held, and never waits on that lock, because the task holding it may
+  be the one that is stuck. If the lock stays held and no `tick()` pass completes for 10
+  checks, the board restarts even though a call may be recorded.
 
 Health is checked first every time, so an image that recovers during a delay is confirmed.
 While the image is pending, `POST /api/ota/upload` is refused (`ESP_ERR_OTA_ROLLBACK_INVALID_STATE`).

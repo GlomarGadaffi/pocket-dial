@@ -24,8 +24,9 @@ namespace otahealth
 	constexpr uint32_t kMinSettleSeconds      = 5u;
 	constexpr uint64_t kMinSipTicks           = 3u;
 	constexpr uint32_t kMaxConfirmWaitSeconds = 60u;
-	// The engine lock busy at this many checks in a row, a second apart: the
-	// engine is stuck, not serving a call, so it no longer holds the restart.
+	// The engine lock busy at this many checks in a row, a second apart, with no
+	// tick() pass completed between them: the engine is stuck, so it cannot be
+	// serving a call and no longer holds the restart.
 	constexpr uint32_t kMaxLockBusyChecks     = 10u;
 
 	struct Snapshot
@@ -56,6 +57,8 @@ namespace otahealth
 		Action step(const Snapshot& s, EmergencyFn&& emergency)
 		{
 			++_seconds;
+			if (s.sipTicks != _lastTicks) _lockBusy = 0;   // the engine is moving
+			_lastTicks = s.sipTicks;
 			if (_seconds < kMinSettleSeconds) return Action::Wait;
 			if (healthy(s)) return Action::Confirm;
 			if (_seconds < kMaxConfirmWaitSeconds) return Action::Wait;
@@ -75,8 +78,9 @@ namespace otahealth
 		uint32_t seconds() const noexcept { return _seconds; }
 
 	private:
-		uint32_t _seconds  = 0;
-		uint32_t _lockBusy = 0;
+		uint64_t _lastTicks = 0;
+		uint32_t _seconds   = 0;
+		uint32_t _lockBusy  = 0;
 	};
 }
 

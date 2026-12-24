@@ -114,6 +114,18 @@ TEST(OtaHealth, StuckEngineLockDelaysTheRestartTenSecondsNotForever)
 	EXPECT_EQ(g.step(lowHeap(), busy), Action::Restart);
 }
 
+TEST(OtaHealth, BusyLockNeverForcesARestartWhileTheEngineIsTicking)
+{
+	Gate g;
+	waits(g, lowHeap(), 59);
+	Snapshot s = lowHeap();
+	for (int i = 0; i < 600; ++i)
+	{
+		++s.sipTicks;
+		ASSERT_EQ(g.step(s, [] { return Emergency::LockBusy; }), Action::Wait) << "second " << g.seconds();
+	}
+}
+
 TEST(OtaHealth, TickPassCountsOnlyWhenItCompletesAndTheLockProbeNeverBlocks)
 {
 	RequestsHandler handler("192.168.4.1", 5060,
