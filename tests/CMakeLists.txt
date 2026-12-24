@@ -103,6 +103,8 @@ add_executable(sip_parser_tests
     # Issue #410 phase 2: every response goes out in place via one scatter-gather
     # sendmsg() (byte-identical, short writes resumed, zero allocation).
     HttpSendPath_test.cpp
+    # D-5: refused and early-return requests end in a real close (EOF).
+    HttpScopedSocket_test.cpp
     HttpStatusAlloc_test.cpp
     # Issue #986 slice 0: RequestsHandler::_mutex hold histogram, max hold + site, 20 ms witness.
     TimedMutex_test.cpp

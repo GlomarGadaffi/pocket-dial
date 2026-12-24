@@ -676,6 +676,10 @@ void HttpServer::acceptLoop()
 				// #405: which route this thread served, for the stack minimum.
 				char route[kRouteLabelBytes] = "unparsed";
 				handleClient(clientSock, _readBuf[connIdx], route);
+				// D-5: the one close. handleClient() never closes, so no return
+				// path in it can leak the socket. A plain call, not a guard object:
+				// this frame is on http_conn's deepest chain (#457).
+				closeSocket(clientSock);
 				recordConnStackHwm(route);
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
 				if (_afterCloseHookForTest) _afterCloseHookForTest();
@@ -879,7 +883,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	if (!setRecvTimeoutMs(clientSock, (std::min)(5000L, _readDeadlineMs)))
 	{
 		_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-		closeSocket(clientSock);
 		return;
 	}
 
@@ -913,7 +916,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 				std::cerr << "[HttpServer] 503 busy: no read buffer (" << n << " refused so far)\n";
 			sendResponse(clientSock, 503, "Service Unavailable", "application/json",
 			             "{\"error\":\"busy\",\"message\":\"no read buffer\"}");
-			closeSocket(clientSock);
 			return;
 		}
 		if (kReadBufReserved) psram::internalFallbacks().fetch_add(1, std::memory_order_relaxed);
@@ -938,7 +940,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 
 	if (bytesRead <= 0)
 	{
-		closeSocket(clientSock);
 		return;
 	}
 
@@ -996,7 +997,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					isMoh ? AdminAuth::Role::Sysop : AdminAuth::Role::Owner;
 				if (!requireAdmin(clientSock, otaReq, true, otaMinRole))
 				{
-					closeSocket(clientSock);
 					return;
 				}
 
@@ -1021,7 +1021,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					sendResponse(clientSock, 411, "Length Required", "application/json",
 					             isMoh ? "{\"error\":\"clip upload requires a non-zero Content-Length\"}"
 					                   : "{\"error\":\"OTA upload requires a non-zero Content-Length\"}");
-					closeSocket(clientSock);
 					return;
 				}
 
@@ -1032,11 +1031,9 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 				if (isMoh)
 				{
 					handleMohUpload(clientSock, alreadyRead, hdrEnd + 4, otaLen);
-					closeSocket(clientSock);
 					return;
 				}
 				handleOtaUpload(clientSock, alreadyRead, hdrEnd + 4, otaLen);
-				closeSocket(clientSock);
 				return;
 			}
 		}
@@ -1072,7 +1069,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 			{
 				sendResponse(clientSock, 413, "Payload Too Large", "application/json",
 				             "{\"error\":\"request body exceeds 16 KB limit\"}");
-				closeSocket(clientSock);
 				return;
 			}
 
@@ -1091,13 +1087,11 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					if (left <= 0)
 					{
 						_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-						closeSocket(clientSock);
 						return;
 					}
 					if (!setRecvTimeoutMs(clientSock, (std::min)(5000L, left)))
 					{
 						_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-						closeSocket(clientSock);
 						return;
 					}
 					// The first segment is still only in `buf`: move it out before
@@ -1112,7 +1106,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					if (n <= 0 && msLeft() <= 0)
 					{
 						_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-						closeSocket(clientSock);
 						return;
 					}
 					if (n <= 0) break;
@@ -1157,7 +1150,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	if (req.method == "GET" && !isLocalHost && req.path != "/api/status" && req.path != "/api/wifi/scan")
 	{
 		sendRedirect(clientSock, "http://192.168.4.1/");
-		closeSocket(clientSock);
 		return;
 	}
 #endif
@@ -1216,14 +1208,9 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 		// about a read endpoint that had been ungated by analogy rather than by
 		// analysis -- so this takes the conservative side deliberately.
 		//
-		// Written as the fall-through form deliberately: `if (!requireAdmin(...))
-		// return;` (both this route and the POST one just below, until this fix)
-		// jumps straight over handleClient()'s single closeSocket() at the bottom
-		// of the route chain and leaks a socket on every rejected request -- the
-		// exact #207/#215 pattern, reintroduced here by 9356d2d after #215 had
-		// already fixed it on /api/moh's three routes. See
-		// docs/THREAT_MODEL.md D-5. (Independently caught and fixed the same way
-		// by both #227 and #230 -- this comment is whichever landed second.)
+		// The fall-through form is house style. An early return here used to leak
+		// the socket (#207/#215, #227, #230); the caller of handleClient() now
+		// closes it on every path. See docs/THREAT_MODEL.md D-5.
 		if (requireAdmin(clientSock, req, false))
 		{
 			sendApiSyslogStatus(clientSock);
@@ -1804,8 +1791,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	{
 		send404(clientSock);
 	}
-
-	closeSocket(clientSock);
 }
 
 HttpServer::HttpRequest HttpServer::parseRequest(std::string_view raw)

@@ -230,7 +230,8 @@ public:
 	// CALLING THREAD, and call `mark` once the request is read and parsed, just
 	// before the route table. The gate counts route (dispatch + response)
 	// allocations from there; request reading is done-when 2's business.
-	void handleClientForTest(int sock) { handleClient(sock, _readBuf[0]); }
+	// Closes `sock` afterwards, as the connection thread does.
+	void handleClientForTest(int sock) { handleClient(sock, _readBuf[0]); closeSocket(sock); }
 	// #410/#328: slot `slot`'s recv buffer; dropReadBufForTest() frees it and leaves
 	// the slot null, so a test can drive the per-request heap fallback.
 	const char* readBufForTest(int slot) const { return _readBuf[slot]; }
