@@ -171,6 +171,11 @@ jobs:
           python3 tools/check_string_literal_caps.py --selftest
           python3 tools/check_string_literal_caps.py
 
+      - name: "Verify esp_tls server-certificate verification (THREAT_MODEL T-8)"
+        run: |
+          python3 tools/ci/check_tls_cert_verify.py --selftest
+          python3 tools/ci/check_tls_cert_verify.py
+
       - name: Install System Dependencies
         run: |
           sudo apt-get update
