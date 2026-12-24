@@ -10,7 +10,8 @@ The rule is an allowlist: code this script does not recognise fails.
      or `esp_xxx_config_t name;`. A reference, pointer, member, return type,
      `auto`, compound literal or second declarator fails.
   2. Each config must set its own verifier, unconditionally, in the block that
-     declares it: crt_bundle_attach = esp_crt_bundle_attach, or a CA field of
+     declares it, with no preprocessor conditional and no other use of the
+     config in between: crt_bundle_attach = esp_crt_bundle_attach, or a CA field of
      that type set to something that cannot be null.
   3. skip_common_name, skip_cert_common_name_check and use_global_ca_store may
      not appear at all.
@@ -32,6 +33,7 @@ CA_FIELDS = {
     "esp_http_client_config_t": ("cert_pem", "cert_der"),
     "esp_websocket_client_config_t": ("cert_pem",),
     "esp_tls_cfg_t": ("cacert_buf", "cacert_pem_buf"),
+    "esp_tls_cfg": ("cacert_buf", "cacert_pem_buf"),   # the struct tag
 }
 TYPE_RE = re.compile(r"\b(" + "|".join(CA_FIELDS) + r")\b")
 DECL_RE = re.compile(r"\s+([A-Za-z_]\w*)\s*(;|=\s*\{|\{)")
@@ -84,7 +86,7 @@ def _same_level(block):
         d = re.match(r"\s*#\s*(\w+)", line)
         if d:
             cond += d.group(1) in ("if", "ifdef", "ifndef")
-            cond -= d.group(1) == "endif"
+            cond = max(0, cond - (d.group(1) == "endif"))
             out.append("\n")
             continue
         for ch in line:
@@ -135,6 +137,16 @@ def _check_site(rel, typ, clean, m):
         s = SMTP_SHAPE.search(clean, body_at, end)
         if s and s.group("v") == var and len(everywhere) == 2:
             return s.span(), None
+    # Up to the verifier, only `var.field` and memset(&var, 0, ...) may touch it.
+    head = clean[d.end(1):body_at] + raw[:everywhere[0] if everywhere else len(raw)]
+    v = re.escape(var)
+    early = re.sub(r"\bmemset\s*\(\s*&\s*" + v + r"\s*,\s*0\s*,\s*sizeof\s*\(?\s*" + v + r"\b", "", head)
+    if re.search(r"^\s*#\s*(?:if|ifdef|ifndef|elif|else|endif)\b", head, re.M):
+        return None, f"{typ} {var}: a preprocessor conditional separates it from its verifier"
+    if re.search(r"(?<![.\w>])" + v + r"\b(?!\s*\.)", early):
+        return None, f"{typ} {var} is used before its verifier is set"
+    if re.search(r"\b(?:auto|decltype)\b[^;{}=]*=\s*&?\s*" + v + r"\b(?!\s*\.)", raw):
+        return None, f"{typ} {var} is aliased; this gate cannot follow the alias"
     good = [(f, r) for f, r in inits + level if f == "crt_bundle_attach" or f in ca]
     if good and len(level) == len(everywhere) and all(_verifier_ok(f, r, ca) for f, r in good):
         after = raw[everywhere[-1] if everywhere else 0:]

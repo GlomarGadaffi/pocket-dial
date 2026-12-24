@@ -28,6 +28,11 @@ UNVERIFIED = {
     "wiped by memset": f"{H} a = {{}}; {OK} memset(&a, 0, sizeof(a));",
     "overwritten": f"{H} a = {{}}; {OK} a = other;",
     "else without braces": f"{H} a = {{}}; if (x) {{ a.url = u; }} else {OK}",
+    "#if and #else twins": f"\n#if A\n{H} a = {{}};\n#else\n{H} a = {{}}; {OK}\n#endif\n",
+    "#if after a stray #endif": f"\n#if A\n{H} a = {{}};\n#endif\n#if B\n{OK}\n#endif\n",
+    "used before the verifier": f"{H} a = {{}}; init(&a); {OK}",
+    "cleared through an alias": f"{H} a = {{}}; {OK} auto* p = &a; p->crt_bundle_attach = nullptr;",
+    "struct tag": "struct esp_tls_cfg a = {}; a.timeout_ms = 1;",
     "two declarators": f"{H} a = {{}}, b = {{}}; {OK}",
     "auto": f"auto a = {H}{{ .url = u }};",
     "compound literal": f"init(&({H}){{ .url = u }});",
@@ -49,6 +54,7 @@ VERIFIED = {
     "raw string between": f"{H} a = {{}}; log(R\"x(Dial \"911 now)x\"); {OK}",
     "uninitialised then memset": f"esp_tls_cfg_t a; memset(&a, 0, sizeof(a)); {OK}",
     "https_ota wrapper": f"{H} a = {{}}; {OK} esp_https_ota_config_t o = {{}}; o.http_config = &a;",
+    "whole function behind #if": f"\n#if A\n{H} a = {{}}; {OK} init(&a);\n#endif\n",
     "two verified": f"{H} a = {{}}; {OK} {H} b = {{}}; b.crt_bundle_attach = esp_crt_bundle_attach;",
 }
 
