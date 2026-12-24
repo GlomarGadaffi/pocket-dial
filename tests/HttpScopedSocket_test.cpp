@@ -1,10 +1,11 @@
 // HttpScopedSocket_test.cpp -- D-5: the connection thread closes the client
 // socket after HttpServer::handleClient() returns, whatever path it returned by.
-// The proof is EOF: a leaked descriptor leaves the client waiting for its
+// The proof is EOF or a reset: a leaked descriptor leaves the client waiting for its
 // receive timeout, which sendRaw() reports as a failure.
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <string>
@@ -83,7 +84,12 @@ namespace
 #else
 			ssize_t n = ::recv(s, buf, sizeof(buf), 0);
 #endif
-			EXPECT_GE(n, 0) << "no EOF: the server never closed this connection";
+			// A reset is a close too: closing with request bytes unread sends RST.
+#if defined(_WIN32) || defined(_WIN64)
+			EXPECT_TRUE(n >= 0 || ::WSAGetLastError() == WSAECONNRESET) << "the server never closed this connection";
+#else
+			EXPECT_TRUE(n >= 0 || errno == ECONNRESET) << "the server never closed this connection";
+#endif
 			if (n <= 0) break;
 			got.append(buf, static_cast<size_t>(n));
 		}
