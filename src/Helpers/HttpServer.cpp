@@ -844,6 +844,8 @@ void HttpServer::routeLabel(std::string_view method, std::string_view path,
 
 void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 {
+	ScopedClientSocket clientGuard(*this, clientSock);
+
 	// Issue #529: everything read before dispatch shares one deadline.
 	const auto readDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(_readDeadlineMs);
 	const auto msLeft = [&readDeadline]() -> long {
@@ -879,7 +881,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	if (!setRecvTimeoutMs(clientSock, (std::min)(5000L, _readDeadlineMs)))
 	{
 		_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-		closeSocket(clientSock);
 		return;
 	}
 
@@ -913,7 +914,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 				std::cerr << "[HttpServer] 503 busy: no read buffer (" << n << " refused so far)\n";
 			sendResponse(clientSock, 503, "Service Unavailable", "application/json",
 			             "{\"error\":\"busy\",\"message\":\"no read buffer\"}");
-			closeSocket(clientSock);
 			return;
 		}
 		if (kReadBufReserved) psram::internalFallbacks().fetch_add(1, std::memory_order_relaxed);
@@ -938,7 +938,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 
 	if (bytesRead <= 0)
 	{
-		closeSocket(clientSock);
 		return;
 	}
 
@@ -996,7 +995,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					isMoh ? AdminAuth::Role::Sysop : AdminAuth::Role::Owner;
 				if (!requireAdmin(clientSock, otaReq, true, otaMinRole))
 				{
-					closeSocket(clientSock);
 					return;
 				}
 
@@ -1021,7 +1019,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					sendResponse(clientSock, 411, "Length Required", "application/json",
 					             isMoh ? "{\"error\":\"clip upload requires a non-zero Content-Length\"}"
 					                   : "{\"error\":\"OTA upload requires a non-zero Content-Length\"}");
-					closeSocket(clientSock);
 					return;
 				}
 
@@ -1032,11 +1029,9 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 				if (isMoh)
 				{
 					handleMohUpload(clientSock, alreadyRead, hdrEnd + 4, otaLen);
-					closeSocket(clientSock);
 					return;
 				}
 				handleOtaUpload(clientSock, alreadyRead, hdrEnd + 4, otaLen);
-				closeSocket(clientSock);
 				return;
 			}
 		}
@@ -1072,7 +1067,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 			{
 				sendResponse(clientSock, 413, "Payload Too Large", "application/json",
 				             "{\"error\":\"request body exceeds 16 KB limit\"}");
-				closeSocket(clientSock);
 				return;
 			}
 
@@ -1091,13 +1085,11 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					if (left <= 0)
 					{
 						_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-						closeSocket(clientSock);
 						return;
 					}
 					if (!setRecvTimeoutMs(clientSock, (std::min)(5000L, left)))
 					{
 						_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-						closeSocket(clientSock);
 						return;
 					}
 					// The first segment is still only in `buf`: move it out before
@@ -1112,7 +1104,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 					if (n <= 0 && msLeft() <= 0)
 					{
 						_readDeadlineDrops.fetch_add(1, std::memory_order_relaxed);
-						closeSocket(clientSock);
 						return;
 					}
 					if (n <= 0) break;
@@ -1157,7 +1148,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	if (req.method == "GET" && !isLocalHost && req.path != "/api/status" && req.path != "/api/wifi/scan")
 	{
 		sendRedirect(clientSock, "http://192.168.4.1/");
-		closeSocket(clientSock);
 		return;
 	}
 #endif
@@ -1804,8 +1794,6 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	{
 		send404(clientSock);
 	}
-
-	closeSocket(clientSock);
 }
 
 HttpServer::HttpRequest HttpServer::parseRequest(std::string_view raw)

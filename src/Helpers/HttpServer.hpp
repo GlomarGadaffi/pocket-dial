@@ -612,6 +612,27 @@ private:
 	// Close a client socket portably
 	void closeSocket(int sock);
 
+	// D-5: single-close RAII guard for handleClient() so no exit path (early
+	// return or exception) can leak a socket or double-close a recycled fd.
+	struct ScopedClientSocket
+	{
+		HttpServer& srv;
+		int sock;
+		ScopedClientSocket(HttpServer& s, int fd) noexcept : srv(s), sock(fd) {}
+		ScopedClientSocket(const ScopedClientSocket&) = delete;
+		ScopedClientSocket& operator=(const ScopedClientSocket&) = delete;
+		void closeNow() noexcept
+		{
+			if (sock >= 0)
+			{
+				const int fd = sock;
+				sock = -1;
+				srv.closeSocket(fd);
+			}
+		}
+		~ScopedClientSocket() noexcept { closeNow(); }
+	};
+
 	std::string _ip;
 	int _port;
 	int _listenSock;
