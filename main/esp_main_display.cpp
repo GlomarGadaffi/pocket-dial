@@ -40,6 +40,7 @@
 #include "HttpServer.hpp"
 #include "FirmwareInfo.hpp"
 #include "OtaUpdater.hpp"
+#include "ota_gate.hpp"
 #include "DnsServer.hpp"
 #include "DeviceConfig.hpp"
 #include "IPHelper.hpp"
@@ -510,20 +511,13 @@ static void http_server_task(void *pvParameters) {
     srv->getHandler().applyStoredTrunkConfig();
     ESP_LOGI("HttpTask", "CGA Web UI Running successfully!");
 
-    // OTA rollback confirmation (see docs/OTA.md): after a few seconds of healthy
-    // operation, confirm this image so the bootloader won't roll it back on the
-    // next reset. No-op unless the running image is pending verify.
-    int otaSettleSec = 0;
-    bool otaConfirmed = false;
+    // OTA rollback confirmation (see docs/OTA.md): once this image is seen
+    // healthy, confirm it; if it is not within 60 s, restart so the bootloader
+    // rolls back. No-op unless the running image is pending verify.
+    OtaGate otaGate;
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
-        if (!otaConfirmed && ++otaSettleSec >= 5) {
-            otaConfirmed = true;
-            if (OtaUpdater::isPendingVerify()) {
-                OtaUpdater::markValid();
-                ESP_LOGI("HttpTask", "OTA: new image confirmed valid after healthy boot");
-            }
-        }
+        otaGate.poll("HttpTask", &srv->getHandler(), true, true);
     }
     vTaskDelete(NULL);
 }

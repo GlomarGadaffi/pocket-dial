@@ -416,7 +416,7 @@ curl -s -b "$JAR" -H "Origin: $DEVICE" -H "X-CSRF: $CSRF" \
 
 OTA updates use dual application partitions (`ota_0` and `ota_1`) along with a dedicated `otadata` control partition. This configuration ensures that if a newly flashed firmware fails, the system automatically rolls back to the previous stable partition.
 
-**Warning:** OTA has never been run end to end on any board, not in CI and not on the bench. Everything in this section is read off the implementation and the ESP-IDF contract. Treat the first OTA on any board as an experiment, with serial attached and a USB recovery path ready.
+**Warning:** OTA and rollback have been run by hand on one bench board (`.244`, T-ETH-Elite); CI never runs them, and no other board has. Treat the first OTA on any other board as an experiment, with serial attached and a USB recovery path ready.
 
 ```mermaid
 flowchart TD
@@ -436,12 +436,12 @@ flowchart TD
     W --> EM
     EM -->|"no"| X["esp_restart()"]
     X --> F["Bootloader starts the new slot in state ESP_OTA_IMG_PENDING_VERIFY"]
-    F --> G{"HTTP task loop survives 5 passes of 1 s? (esp_main.cpp:345, esp_main_eth.cpp:543)"}
+    F --> G{"Health gate passes within 60 s? (main/ota_gate.hpp, OTA.md 4.1)"}
     G -->|"yes"| V["OtaUpdater markValid(): esp_ota_mark_app_valid_cancel_rollback (OtaUpdater.cpp:200)"]
-    G -->|"no: panic, watchdog or reset before confirm"| RO["Bootloader rolls back to the previous slot"]
+    G -->|"no: panic, watchdog, or the gate restarts the board"| RO["Bootloader rolls back to the previous slot"]
 ```
 
-Production builds confirm the new image after 5 s of healthy operation. The bench-only rollback probe (`POCKETDIAL_OTA_ROLLBACK_PROBE`, `main/esp_main_eth.cpp`) waits 60 s and restarts without confirming, so the bootloader's rollback can be exercised.
+Production builds confirm the new image once it is healthy (SIP passes completing, dashboard attached, internal DRAM above the floor), 5 s after boot at the earliest. If it is not healthy by 60 s the board restarts and rolls back, but holds that for a live 911/933 call unless the SIP engine itself is stuck (OTA.md 4.1). The bench-only rollback probe (`POCKETDIAL_OTA_ROLLBACK_PROBE`, `main/esp_main_eth.cpp`) waits 60 s and restarts without confirming, so the bootloader's rollback can be exercised.
 
 ### Detection & Symptoms
 1. **Silent rollback:** After an OTA firmware update, the device boots but still shows the old version string on the HTTP dashboard.

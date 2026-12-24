@@ -12350,6 +12350,8 @@ void RequestsHandler::tick()
 	flushPass(_tickOutboxScratch, _tickLogScratch);
 	reportSlowMutexHolds();
 	reportMediaTxWitnesses();
+	// Last: a pass that hangs anywhere above must not count (OTA health gate).
+	_tickPassCount.fetch_add(1, std::memory_order_relaxed);
 }
 
 // #986 slice 0. The hold is recorded by TimedMutex::unlock() and only RECORDED

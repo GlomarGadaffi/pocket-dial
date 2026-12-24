@@ -247,16 +247,16 @@ sequenceDiagram
     Note over R: holds the restart while a 911 or 933 call is live
     R->>BL: esp_restart
     BL->>N: boots the new slot as PENDING_VERIFY
-    alt 5 s of uptime reached
+    alt healthy within 60 s
         N->>N: isPendingVerify then markValid, slot VALID
-    else crash or boot loop before that
+    else crash, boot loop, or not healthy by 60 s (restarts itself)
         BL->>BL: next reset rolls back to the previous slot
     end
 ```
 
 **Warning:** The dual-slot layout, the pending-verify confirmation and the rollback
-path are all implemented, but the **full OTA cycle has never been run end to end on
-hardware**. Treat your first wireless update as the test of it, and keep a USB cable
+path have been run by hand on **one bench board only** (`.244`, T-ETH-Elite). On any
+other board, treat your first wireless update as the test of it, and keep a USB cable
 within reach.
 
 Check status any time:

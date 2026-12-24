@@ -2025,6 +2025,7 @@ TEST(OtaUpload, IsRefusedDuringAnEmergencyCall)
 	ASSERT_NE(loop, nullptr);
 	ASSERT_EQ(loop->lastMakeCallDestination(), "911") << "precondition: the 911 session is up";
 	ASSERT_TRUE(handler.hasLiveEmergencyCall()) << "precondition: the 911 session is live";
+	EXPECT_EQ(handler.tryEmergencyCall(), otahealth::Emergency::Live) << "the OTA health gate must see it too";
 
 	HttpServer server("127.0.0.1", 0, nullptr);   // #540: OS-assigned port
 	const int port = server.port();

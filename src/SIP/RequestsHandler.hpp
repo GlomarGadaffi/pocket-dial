@@ -72,6 +72,7 @@
 #include "VoicemailMenu.hpp"
 #include "PbxEnv.hpp"
 #include "TimedMutex.hpp"   // #986: _mutex measures its own holds
+#include "OtaHealth.hpp"
 #include "TransactionLayer.hpp"
 #include "Registrar.hpp"
 #include "PnpResponder.hpp"
@@ -160,6 +161,8 @@ public:
 	// in which case the capture falls back to request->toString(), same as before.
 	void handle(std::shared_ptr<SipMessage> request, std::string_view rawBytes = {});
 	void tick();
+	// tick() passes COMPLETED since boot (read by the OTA health gate).
+	uint64_t tickPassCount() const noexcept { return _tickPassCount.load(std::memory_order_relaxed); }
 
 	std::optional<std::shared_ptr<Session>> getSession(std::string_view callID);
 
@@ -492,6 +495,14 @@ public:
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
 		return emergencyCallLive();
+	}
+	// The same question without waiting: LockBusy when _mutex is held right now. For the OTA
+	// health gate, which must not block on an engine that may be stuck holding it.
+	otahealth::Emergency tryEmergencyCall()
+	{
+		std::unique_lock<pd::TimedMutex> lock(_mutex, std::try_to_lock);
+		if (!lock.owns_lock()) return otahealth::Emergency::LockBusy;
+		return emergencyCallLive() ? otahealth::Emergency::Live : otahealth::Emergency::None;
 	}
 	// #986: true while the engine holds any dialog in _sessions: a call ringing, answered or held,
 	// a parked call, an anchor or trunk leg, a conference, page, echo, media or voicemail leg, a
@@ -3580,6 +3591,7 @@ private:
 
 	std::chrono::steady_clock::time_point _lastSweep{};
 	std::chrono::steady_clock::time_point _lastTick{};
+	std::atomic<uint64_t> _tickPassCount{0};
 
 	std::vector<std::pair<bool, std::string>> _logQueue;
 

@@ -474,7 +474,7 @@ Choose a password you will remember that is still ≥8 characters ([THREAT_MODEL
 Symptom: A firmware push via `/api/ota/upload` errors, or the device reverts to the
 previous firmware after rebooting. Full reference: [OTA.md](OTA.md).
 
-OTA has never been run on hardware, on the bench or in CI. The failure modes below come from the implementation and the ESP-IDF contract, not from a run. Treat a first OTA as an experiment, with serial attached.
+OTA and rollback have been run by hand on one bench board (`.244`, T-ETH-Elite); CI never runs them, and no other board has. Most failure modes below come from the implementation, not from a run. Treat a first OTA on another board as an experiment, with serial attached.
 
 | Code / behavior | Cause | Fix |
 | :--- | :--- | :--- |
@@ -488,7 +488,7 @@ OTA has never been run on hardware, on the bench or in CI. The failure modes bel
 | `422` | `esp_ota_end()` rejected the image (bad magic / corrupt / not a valid app). | Verify you uploaded the correct `build/SipServer.bin`; rebuild. |
 | `500` | `esp_ota_begin` / `set_boot_partition` failed. | Check device logs; retry. |
 | `501` | This is the **host/desktop** build; OTA is device-only. | Run OTA against real hardware ([OTA.md §3.4](OTA.md)). |
-| **Boots the OLD image after reboot** | **Rollback** restored the previous slot because the new image did not reach `markValid()` (it crashed/boot-looped during startup). This is the safety net working, no bricking. | Inspect serial logs for the boot-loop cause, fix the image, re-upload. The device confirms a healthy image only after a few seconds of stable operation ([OTA.md §4](OTA.md), `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`). |
+| **Boots the OLD image after reboot** | **Rollback** restored the previous slot because the new image did not reach `markValid()` (it crashed, boot-looped, or was not healthy within 60 s and restarted itself). This is the safety net working, no bricking. | Inspect serial logs for the crash, or for an `OTA: health gate timed out` line, which names the failing signal; fix the image, re-upload. The device confirms a healthy image only once SIP, the dashboard and free memory check out ([OTA.md §4](OTA.md), `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`). |
 | Power lost during write | The slot is partially written but never activated; `otadata` still points at the running slot, so the next boot is the old image. | Simply re-upload to retry ([OTA.md §4.2](OTA.md)). |
 
 **Warning:** OTA images are **unsigned**. Upload needs an owner session (a sysop session passes only while no owner account exists), plus the CSRF token and a same-origin check. **Replace the default credential** and **restrict OTA to the local link** ([OTA.md §6](OTA.md), [THREAT_MODEL.md](THREAT_MODEL.md) T-5).
