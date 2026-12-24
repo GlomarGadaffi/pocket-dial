@@ -264,12 +264,9 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # -- and OtaUpdater.cpp does not use esp_https_ota / any network client at all
 # (it only writes bytes the dashboard already received over its own HTTP
 # server into the OTA partition, so it has no esp_tls_cfg_t to audit). A
-# FUTURE caller that omits verification config now connects silently
-# unverified instead of failing loudly at handshake time -- re-run this grep
-# and re-audit before merging any PR that adds a new esp_tls/esp_http_client/
-# esp_websocket_client consumer:
-#   grep -rn "esp_http_client_config_t\|esp_websocket_client_config_t\|esp_https_ota_config_t\|esp_tls_cfg_t" src/ main/
-#   grep -rn "crt_bundle_attach\|cacert_buf\|use_global_ca_store" src/ main/
+# FUTURE caller that omits verification config would connect silently
+# unverified instead of failing loudly at handshake time, so CI checks every
+# config in the tree: tools/ci/check_tls_cert_verify.py (THREAT_MODEL.md T-8).
 CONFIG_ESP_TLS_INSECURE=y
 CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
 
