@@ -675,7 +675,13 @@ void HttpServer::acceptLoop()
 			std::thread([this, clientSock, connIdx]() {
 				// #405: which route this thread served, for the stack minimum.
 				char route[kRouteLabelBytes] = "unparsed";
-				handleClient(clientSock, _readBuf[connIdx], route);
+				{
+					// D-5: owned by the caller frame so handleClient() keeps its
+					// pre-existing stack budget while every exit (normal, early
+					// return, or exception) closes clientSock at most once.
+					ScopedClientSocket clientGuard(*this, clientSock);
+					handleClient(clientSock, _readBuf[connIdx], route);
+				}
 				recordConnStackHwm(route);
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
 				if (_afterCloseHookForTest) _afterCloseHookForTest();
@@ -844,8 +850,6 @@ void HttpServer::routeLabel(std::string_view method, std::string_view path,
 
 void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 {
-	ScopedClientSocket clientGuard(*this, clientSock);
-
 	// Issue #529: everything read before dispatch shares one deadline.
 	const auto readDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(_readDeadlineMs);
 	const auto msLeft = [&readDeadline]() -> long {
