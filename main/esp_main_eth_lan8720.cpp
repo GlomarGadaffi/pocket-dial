@@ -63,6 +63,7 @@
 #include "HttpServer.hpp"
 #include "FirmwareInfo.hpp"
 #include "OtaUpdater.hpp"
+#include "OtaHealth.hpp"
 #include "AdminAuth.hpp"
 #include "DeviceConfig.hpp"
 #include "LogQueue.hpp"
@@ -347,13 +348,38 @@ static void http_server_task(void* pvParameters)
             handlerAttached = true;
             ESP_LOGI(TAG, "Dashboard: live SIP registrar attached");
         }
-        if (!otaConfirmed && ++otaSettleSec >= 5)
+        if (!otaConfirmed)
         {
-            otaConfirmed = true;
-            if (OtaUpdater::isPendingVerify())
+            ++otaSettleSec;
+            if (!OtaUpdater::isPendingVerify())
             {
-                OtaUpdater::markValid();
-                ESP_LOGI(TAG, "OTA: new image confirmed valid after healthy boot");
+                otaConfirmed = true;
+            }
+            else
+            {
+                const otahealth::Snapshot snap{
+                    static_cast<uint32_t>(otaSettleSec),
+                    !(srv == nullptr && AdminAuth::needsInitialSetup()),
+                    handlerAttached,
+                    srv ? srv->getHandler().tickPassCount() : 0,
+                    static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))
+                };
+                const auto v = otahealth::evaluate(snap);
+                if (v == otahealth::Verdict::ConfirmValid)
+                {
+                    otaConfirmed = true;
+                    OtaUpdater::markValid();
+                    ESP_LOGI(TAG, "OTA: new image confirmed valid (ticks=%llu freeInt=%u)",
+                             static_cast<unsigned long long>(snap.sipTicks), snap.freeInternalBytes);
+                }
+                else if (v == otahealth::Verdict::TimedOutUnhealthy)
+                {
+                    otaConfirmed = true;
+                    ESP_LOGE(TAG, "OTA: health gate timed out; keeping pendingVerify for rollback "
+                             "(attached=%d ticks=%llu freeInt=%u)",
+                             snap.sipAttached ? 1 : 0,
+                             static_cast<unsigned long long>(snap.sipTicks), snap.freeInternalBytes);
+                }
             }
         }
     }

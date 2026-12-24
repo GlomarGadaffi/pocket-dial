@@ -160,6 +160,8 @@ public:
 	// in which case the capture falls back to request->toString(), same as before.
 	void handle(std::shared_ptr<SipMessage> request, std::string_view rawBytes = {});
 	void tick();
+	// Monotonic count of completed 1 Hz tick() passes (relaxed atomic; read by OTA health gate).
+	uint64_t tickPassCount() const noexcept { return _tickPassCount.load(std::memory_order_relaxed); }
 
 	std::optional<std::shared_ptr<Session>> getSession(std::string_view callID);
 
@@ -3580,6 +3582,7 @@ private:
 
 	std::chrono::steady_clock::time_point _lastSweep{};
 	std::chrono::steady_clock::time_point _lastTick{};
+	std::atomic<uint64_t> _tickPassCount{0};
 
 	std::vector<std::pair<bool, std::string>> _logQueue;
 

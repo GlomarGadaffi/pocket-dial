@@ -40,6 +40,7 @@
 #include "HttpServer.hpp"
 #include "FirmwareInfo.hpp"
 #include "OtaUpdater.hpp"
+#include "OtaHealth.hpp"
 #include "DnsServer.hpp"
 #include "DeviceConfig.hpp"
 #include "IPHelper.hpp"
@@ -517,11 +518,30 @@ static void http_server_task(void *pvParameters) {
     bool otaConfirmed = false;
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
-        if (!otaConfirmed && ++otaSettleSec >= 5) {
-            otaConfirmed = true;
-            if (OtaUpdater::isPendingVerify()) {
-                OtaUpdater::markValid();
-                ESP_LOGI("HttpTask", "OTA: new image confirmed valid after healthy boot");
+        if (!otaConfirmed) {
+            ++otaSettleSec;
+            if (!OtaUpdater::isPendingVerify()) {
+                otaConfirmed = true;
+            } else {
+                const otahealth::Snapshot snap{
+                    static_cast<uint32_t>(otaSettleSec),
+                    true,
+                    true,
+                    srv->getHandler().tickPassCount(),
+                    static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))
+                };
+                const auto v = otahealth::evaluate(snap);
+                if (v == otahealth::Verdict::ConfirmValid) {
+                    otaConfirmed = true;
+                    OtaUpdater::markValid();
+                    ESP_LOGI("HttpTask", "OTA: new image confirmed valid (ticks=%llu freeInt=%u)",
+                             static_cast<unsigned long long>(snap.sipTicks), snap.freeInternalBytes);
+                } else if (v == otahealth::Verdict::TimedOutUnhealthy) {
+                    otaConfirmed = true;
+                    ESP_LOGE("HttpTask", "OTA: health gate timed out; keeping pendingVerify for rollback "
+                             "(ticks=%llu freeInt=%u)",
+                             static_cast<unsigned long long>(snap.sipTicks), snap.freeInternalBytes);
+                }
             }
         }
     }

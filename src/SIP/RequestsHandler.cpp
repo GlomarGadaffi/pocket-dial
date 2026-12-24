@@ -11476,6 +11476,7 @@ void RequestsHandler::tick()
 		return;
 	}
 	_lastTick = now;
+	_tickPassCount.fetch_add(1, std::memory_order_relaxed);
 
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
