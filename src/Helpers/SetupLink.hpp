@@ -29,6 +29,9 @@ namespace SetupLink
 	// Whether `token` is a live link, and which phone it is for.
 	bool find(std::string_view token, std::chrono::steady_clock::time_point now, Ext& ext);
 
+	// Whether somebody is setting `ext` up right now: it has a live link.
+	bool isLiveFor(std::string_view ext, std::chrono::steady_clock::time_point now);
+
 	void drop(std::string_view ext);   // the phone was removed or its password changed
 	void clear();                      // factory reset
 

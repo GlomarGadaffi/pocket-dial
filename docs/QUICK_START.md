@@ -27,15 +27,15 @@ is to erase the box.
 ## 3. Add your first phone
 
 1. Give it a name, like Kitchen, and pick a color.
-2. On the phone you want to use, open the camera and point it at the code on the page.
-   Already holding that phone? Tap **I'm on that phone right now**.
+2. Say what kind of phone it is. For **A cell phone or tablet**, open its camera and point it at
+   the code on the page. For **This phone, the one I'm holding**, there is nothing to scan.
 3. The page on the phone helps you get the free Linphone app and set it up.
 4. The phone rings. Pick it up and say something. If you hear yourself, it works.
 
 Allow the microphone when the app asks for it.
 
-**Using a desk phone?** Open **It's a desk phone, or I can't scan** and type the three lines
-into the phone's own settings.
+**Using a desk phone?** Pick **A desk phone** and type the lines it shows into the phone's own
+settings.
 
 ## 4. Add another and call it
 

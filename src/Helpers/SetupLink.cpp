@@ -126,6 +126,16 @@ bool find(std::string_view token, Clock::time_point now, Ext& ext)
 	return true;
 }
 
+bool isLiveFor(std::string_view ext, Clock::time_point now)
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	for (const Link& l : g_links)
+	{
+		if (isFor(l, ext) && isLive(l, now)) return true;
+	}
+	return false;
+}
+
 void drop(std::string_view ext)
 {
 	std::lock_guard<std::mutex> lock(g_mutex);

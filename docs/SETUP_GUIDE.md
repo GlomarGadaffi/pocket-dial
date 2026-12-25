@@ -190,8 +190,9 @@ Until a real login is set, the dashboard shows only one question: a password. Th
 be set too. Press **Next**. The page signs in with the factory login for you, replaces it, and goes
 straight to setting up the first phone.
 
-Setting up a phone has four steps: name and color, a code to scan, a test ring, and "I heard
-myself". The code opens a page on the box that sets up Linphone; it works for 15 minutes. The page
+Setting up a phone has four steps: name and color, connecting it, a test ring, and "I heard
+myself". You choose how to connect it: this phone, a cell phone or tablet, or a desk phone. For a
+cell phone or tablet there is a code to scan. The code opens a page on the box that sets up Linphone; it works for 15 minutes. The page
 sees the phone register and rings it. **Not now** and **Finish later** leave at any time.
 
 The red strip stays until a 911 route exists. The **911 calls** page in **Settings** lists what is

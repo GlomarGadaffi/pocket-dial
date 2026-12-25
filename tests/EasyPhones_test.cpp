@@ -754,6 +754,25 @@ TEST_F(EasyPhones, HangingUpEndsTheRingTestAndKeepsTheResult)
 	EXPECT_EQ(ringState(), "{\"extension\":\"101\",\"state\":\"ringing\"}");
 }
 
+TEST_F(EasyPhones, RemovingAPhoneEndsItsRingTest)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/phones", "extension=101&name=Old&color=1"), 200);
+	ASSERT_NO_FATAL_FAILURE(doRegister("101"));
+	answer(ring(), "200 OK", "1 INVITE", offer(kPhoneIp, "0\r\n"));
+	ASSERT_EQ(ringState(), "{\"extension\":\"101\",\"state\":\"answered\"}");
+	sent.clear();
+	ASSERT_EQ(post("/api/phones/remove", "extension=101"), 200);
+	tick();
+	EXPECT_EQ(count("BYE sip:101@"), 1u) << "the phone was left on the test call: " << dump();
+
+	// The next phone on this number really rings.
+	ASSERT_EQ(post("/api/phones", "extension=101&name=New&color=2"), 200);
+	ASSERT_NO_FATAL_FAILURE(doRegister("101"));
+	(void)ring();
+	EXPECT_EQ(ringState(), "{\"extension\":\"101\",\"state\":\"ringing\"}");
+}
+
 TEST_F(EasyPhones, ARefusedRingTestIsAcknowledgedAndRemembered)
 {
 	ASSERT_NO_FATAL_FAILURE(login());

@@ -41,6 +41,7 @@
 #include "AdminAuth.hpp"
 #include "SipDigest.hpp"
 #include "SipSecretStore.hpp"
+#include "SetupLink.hpp"
 #include "PhoneBook.hpp"
 #include "ArpLookup.hpp"
 #include "PsramTask.hpp"   // PD_TASK_STACK_CAPS / xTaskCreateWithCaps / vTaskDeleteWithCaps (ESP-only)
@@ -1680,7 +1681,9 @@ void RequestsHandler::onRegister(std::shared_ptr<SipMessage> data)
 			// Issue #408: never in the same pass as this REGISTER's 200 OK -- it goes
 			// out from tick() about kAfterRegisterDelay later, once the phone has had
 			// time to finish its own startup.
-			if (isNewBinding)
+			// Not while the phone has a live setup link: the setup page rings it as soon as
+			// it is online, and its first call would arrive together with this one.
+			if (isNewBinding && !SetupLink::isLiveFor(fromNumber, std::chrono::steady_clock::now()))
 			{
 				_beeper.sendBeep(newClient, RegisterBeeper::kAfterRegisterDelay);
 			}
@@ -10540,6 +10543,10 @@ RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extens
 		// merges on the SIP thread's next pass.
 		for (auto& e : _outbox) _asyncOutbox.push_back(std::move(e));
 		_outbox.clear();
+		// A ring test or hold-music preview is no Session, so nothing above ended it. Left
+		// alone, the next phone on this number would be told it had already answered.
+		if (release && _mohPreview.extension == extension) stopMohPreviewLocked();
+		if (release && _ringTest.extension == extension) _ringTest.state = RingState::Idle;
 		// Release the registration LAST. SipClient::release() clears the number,
 		// and the Session's src/dest point at this same pool object — releasing
 		// first (as this function used to) blanked the number before the
