@@ -90,6 +90,7 @@ private:
     // caller (the single driver, or tickOnce() in tests). 16-byte aligned for the PIE path.
     alignas(16) int16_t _frame[MAX_PORTS][FRAME] = {};
     alignas(16) int16_t _out[FRAME] = {};
+    uint64_t _outOverruns = 0;   // #1112: the port's overrun count before the write; here, not on tick()'s frame
 };
 
 // The members above only stay 16-byte aligned if the object holding them is. That

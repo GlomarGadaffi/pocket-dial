@@ -668,7 +668,7 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 			// _mutex: startRxIfNeeded() takes it, and so does the teardown that frees the slot.
 			// _outboundPending is still held, so an upsert for this leg meanwhile is ignored,
 			// not read as a new inbound call; the re-check below replaces it.
-			const bool emergency = pbx::classifyEmergencyDial(destination).isEmergency;
+			const bool emergency = sosDial;
 			const int64_t waitStartUs = esp_timer_get_time();
 			int64_t waitedUs = 0;
 			while (pd::emergencySlotRetryContinues(emergency, primed, waitedUs))

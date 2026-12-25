@@ -114,9 +114,9 @@ void MixBus::tick()
         // #1112: a full ring makes room by dropping its oldest 20 ms, so write() still
         // returns FRAME; its overrun count is what shows the loss. This tick is the
         // ring's only writer and only clearer, so any change across the call is ours.
-        const uint64_t overruns = _ports[p].out.getOverruns();
+        _outOverruns = _ports[p].out.getOverruns();
         const size_t written = _ports[p].out.write(_out, FRAME);
-        if (written != static_cast<size_t>(FRAME) || _ports[p].out.getOverruns() != overruns)
+        if (written != static_cast<size_t>(FRAME) || _ports[p].out.getOverruns() != _outOverruns)
             _ports[p].outDrops.fetch_add(1, std::memory_order_relaxed);
     }
 }
