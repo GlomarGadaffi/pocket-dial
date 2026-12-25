@@ -42,6 +42,9 @@ class AnchorWsServerCloseTest(unittest.TestCase):
             src = code_only(f.read())
         self.connect = body_of(src, "bool TelephonyAnchorClient::connectWs(")
         self.ws = body_of(src, "void TelephonyAnchorClient::handleWsEvent(")
+        self.make = body_of(src, "bool TelephonyAnchorClient::makeCall(")
+        self.fetch = body_of(src, "bool TelephonyAnchorClient::fetchToken(")
+        self.src = src
 
     def test_the_client_is_told_to_reconnect_after_a_close_frame(self):
         on = self.connect.find("wsCfg.enable_close_reconnect = true;")
@@ -76,6 +79,36 @@ class AnchorWsServerCloseTest(unittest.TestCase):
         self.assertIn("const bool afterClose = _wsClose.noteUp();", up,
                       "outside the log call, which the log level can compile out")
         self.assertIn("_connected.store(true", up)
+
+    def test_a_reconnect_rechecks_the_calls_not_yet_answered(self):
+        # 3CX does not repeat a Connected upsert: a 911 answered while the socket was down gets no
+        # caller audio and no Answered unless its leg is read again.
+        up = case_of(self.ws, "WEBSOCKET_EVENT_CONNECTED")
+        self.assertIn("if (afterClose) recheckUnansweredCalls();", up)
+        self.assertLess(up.index("_wsClose.noteUp()"), up.index("recheckUnansweredCalls()"),
+                        "counted before the scan, or a makeCall() keying its slot between them is missed by both")
+        self.assertIn("void TelephonyAnchorClient::recheckUnansweredCalls(", self.src)
+        recheck = body_of(self.src, "void TelephonyAnchorClient::recheckUnansweredCalls(")
+        lock = recheck.index("std::lock_guard<std::mutex> lock(_mutex);")
+        self.assertLess(lock, recheck.index("telephony::claimUnansweredOutbound(_calls, legs)"))
+        self.assertIn("item->kind       = WsWork::Upset;", recheck)
+        self.assertIn("item->controlLeg = legs[i];", recheck)
+        queued = recheck.index("if (enqueueWsWork(item))")
+        for flag in ("upsetInFlight", "upsetPending"):
+            self.assertLess(queued, recheck.index("s->%s.store(false" % flag),
+                            "a refused enqueue must release the claim, or the leg's upserts wedge")
+
+    def test_a_call_keyed_after_the_reconnect_is_rechecked_by_make_call(self):
+        before = self.make.find("const std::uint32_t wsRetriesEnded = _wsClose.retriesEnded();")
+        marked = self.make.find("slot->outboundActive.store(true")
+        after = self.make.find("const bool wsCameBack = _wsClose.retriesEnded() != wsRetriesEnded;")
+        self.assertTrue(0 <= before < self.make.find("_outboundPending.fetch_add(1"))
+        self.assertTrue(0 <= marked < after, "read after the slot is marked, or the reconnect's scan can miss it too")
+        self.assertLess(after, self.make.find("if (primed && (waitedUs > 0 || adopted || wsCameBack))"))
+
+    def test_a_refused_header_refresh_is_logged(self):
+        self.assertIn("const esp_err_t hdrErr = esp_websocket_client_set_headers(ws, wsHeaders);", self.fetch)
+        self.assertRegex(self.fetch, r"if \(hdrErr != ESP_OK\)\s*\{\s*ESP_LOGW\(")
 
 
 if __name__ == "__main__":

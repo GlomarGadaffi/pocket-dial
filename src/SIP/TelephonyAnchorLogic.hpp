@@ -355,11 +355,14 @@ inline bool tokenIsExpiringSoon(int64_t nowUs, int64_t obtainedUs, int64_t lifet
 }
 
 // #1035: the control WebSocket after the server ended it with a close frame. The client library reports that
-// as CLOSED, not DISCONNECTED, and (with enable_close_reconnect) retries. Until a retry connects, nothing is
-// taken from the anchor: calls are placed, dropped and carried over HTTP, not over this socket. So the close
-// itself, and every failed retry after it (an ERROR, then a DISCONNECTED), must not refuse a new 911/933, stop
-// the media of a live one, or request the anchor restart, which does both. A drop of a connected socket is
-// still a loss. Written by the WebSocket task, and by connectWs() before that task exists.
+// as CLOSED, not DISCONNECTED, and (with enable_close_reconnect) retries. Until a retry connects the anchor is
+// DEGRADED, not healthy: a call can still be placed and dropped, and an answered one keeps its media, over HTTP.
+// But this socket is what tells the anchor that a call was answered (which opens the caller's audio), that the
+// far end hung up, and that a call came in, a PSAP callback included. None of those arrive until it is back.
+// The close itself, and every failed retry after it (an ERROR, then a DISCONNECTED), still must not refuse a new
+// 911/933, stop the media of a live one, or request the anchor restart, which does both: a 911 that reaches the
+// PSAP, and is re-checked on the reconnect, is better than one refused. A drop of a connected socket is still a
+// loss. Written by the WebSocket task, and by connectWs() before that task exists.
 class ControlWsClose
 {
 public:
@@ -367,15 +370,47 @@ public:
 	void noteClosed() { _retrying.store(true, std::memory_order_release); }
 
 	// The socket is up, or a new client is about to start: true if it ended a retry after a close.
-	bool noteUp() { return _retrying.exchange(false, std::memory_order_acq_rel); }
+	bool noteUp()
+	{
+		if (!_retrying.exchange(false, std::memory_order_acq_rel)) return false;
+		_retriesEnded.fetch_add(1, std::memory_order_acq_rel);
+		return true;
+	}
+
+	// How many retries have ended. makeCall() compares two reads: a change means the socket came back while its
+	// leg had no slot yet, so the re-check on the reconnect could not see that leg.
+	std::uint32_t retriesEnded() const { return _retriesEnded.load(std::memory_order_acquire); }
 
 	// Does this DISCONNECTED or ERROR report the loss of the control channel (true), or only a failed retry
 	// after a server close (false)?
 	bool isLoss() const { return !_retrying.load(std::memory_order_acquire); }
 
 private:
-	std::atomic<bool> _retrying{false};
+	std::atomic<bool>          _retrying{false};
+	std::atomic<std::uint32_t> _retriesEnded{0};
 };
+
+// #1035: the outbound calls to re-check when the control WebSocket is back. Telephony does not repeat a Connected
+// upsert, so an answer it sent while the socket was down is lost, and with it the caller's audio. Takes the
+// single-flight claim of every outbound slot not yet answered and copies its leg into legs; returns how many.
+// The caller queues one re-check per leg, and releases the claim of one it cannot queue. A slot whose claim a
+// worker already holds is flagged upsetPending instead: that worker checks once more. The caller holds the lock
+// that guards the slots. Slot is the client's CallSlot, or any type with the same five members.
+template <class Slot, std::size_t N>
+inline std::size_t claimUnansweredOutbound(Slot (&slots)[N], std::string (&legs)[N])
+{
+	std::size_t claimed = 0;
+	for (Slot& s : slots)
+	{
+		if (s.participantId.empty() || !s.outboundActive.load(std::memory_order_acquire)) continue;
+		if (s.outboundAnswered.load(std::memory_order_acquire)) continue;
+		if (s.upsetInFlight.exchange(true, std::memory_order_acq_rel))
+			s.upsetPending.store(true, std::memory_order_release);
+		else
+			legs[claimed++] = s.participantId;
+	}
+	return claimed;
+}
 
 // Issues #349/#350: did the transport actually deliver a parsed HTTP response?
 //

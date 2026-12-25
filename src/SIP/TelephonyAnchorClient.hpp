@@ -465,6 +465,9 @@ private:
 	// it on a false return — otherwise a dropped item wedges that leg (the coalescing dedup
 	// then swallows every later repeat with nothing left to un-stick it).
 	bool enqueueWsWork(WsWorkItem* item);
+	// #1035: the control WebSocket is back after a server close: queue one status re-check for every
+	// outbound call not yet answered, whose Connected upsert may have been sent while it was down.
+	void recheckUnansweredCalls();
 	static void wsWorkerTrampoline(void* arg);
 	void runWsWorker();
 	void processWsWork(const WsWorkItem& w);       // the blocking body, off the WS task

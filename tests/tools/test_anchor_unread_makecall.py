@@ -44,7 +44,7 @@ class AnchorUnreadMakecallTest(unittest.TestCase):
         self.assertLess(held, self.make.find("startRxIfNeeded(ownLeg)"))
 
     def test_an_adopted_leg_is_checked_again_once_keyed(self):
-        self.assertRegex(self.make, r"if \(primed && \(waitedUs > 0 \|\| adopted\)\)",
+        self.assertRegex(self.make, r"if \(primed && \(waitedUs > 0 \|\| adopted \|\| wsCameBack\)\)",
                          "an upsert for the leg during the reads was ignored, and 3CX does not repeat a Connected one")
 
     def test_the_adopt_line_matches_the_scenario(self):

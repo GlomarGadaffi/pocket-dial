@@ -353,6 +353,8 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 		}
 	}
 
+	const std::uint32_t wsRetriesEnded = _wsClose.retriesEnded();   // #1035: compared once the leg has a slot
+
 	// #100: mark an outbound makecall in flight BEFORE the POST and keep it marked until our own
 	// leg is keyed onto a slot below (RAII clears it on every return path). The WS classifier reads
 	// this to treat an early unmatched upset as our far leg, not a new inbound (the per-slot
@@ -702,7 +704,11 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 					return false;
 				}
 			}
-			if (primed && (waitedUs > 0 || adopted))
+			// #1035: the socket came back after a server close while this leg had no slot, so
+			// recheckUnansweredCalls() could not see it. Read after the slot is marked outbound:
+			// a reconnect later than this read finds the slot.
+			const bool wsCameBack = _wsClose.retriesEnded() != wsRetriesEnded;
+			if (primed && (waitedUs > 0 || adopted || wsCameBack))
 			{
 				// #743: an upsert for this leg that landed during the wait was ignored, and
 				// Telephony does not repeat a Connected one. Re-check the leg once, with the
@@ -1323,7 +1329,15 @@ bool TelephonyAnchorClient::fetchToken(telephony::TokenLane lane, bool waitForAr
 						const char* wsHeaders = telephony::wsAuthHeaderInPlace(lease.data(), lease.capacity(), tokenStr);
 						if (wsHeaders)
 						{
-							esp_websocket_client_set_headers(ws, wsHeaders);
+							// #1035: refused while the socket is retrying after a server close, and every
+							// retry then sends the header the client already had. If 3CX has revoked that
+							// token, no retry connects until the anchor restarts: say so.
+							const esp_err_t hdrErr = esp_websocket_client_set_headers(ws, wsHeaders);
+							if (hdrErr != ESP_OK)
+							{
+								ESP_LOGW(TAG, "WebSocket Authorization header not refreshed (%s): a reconnect "
+									"sends the previous token (#1035)", esp_err_to_name(hdrErr));
+							}
 						}
 						else
 						{
@@ -3328,6 +3342,40 @@ bool TelephonyAnchorClient::enqueueWsWork(WsWorkItem* item)
 	return true;
 }
 
+void TelephonyAnchorClient::recheckUnansweredCalls()
+{
+	std::string legs[POCKETDIAL_MAX_ANCHOR_CALLS];
+	std::size_t claimed = 0;
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		claimed = telephony::claimUnansweredOutbound(_calls, legs);
+	}
+	for (std::size_t i = 0; i < claimed; ++i)
+	{
+		// placement new(nothrow) returns an initialized pointer; cppcheck misparses it.
+		// cppcheck-suppress legacyUninitvar
+		auto* item = new (std::nothrow) WsWorkItem{};
+		if (item)
+		{
+			item->kind       = WsWork::Upset;
+			item->controlLeg = legs[i];
+			item->partId     = legs[i];
+		}
+		if (enqueueWsWork(item))   // frees the item when it is not queued
+		{
+			ESP_LOGI(TAG, "Control channel is back: re-checking unanswered leg %s (#1035)", legs[i].c_str());
+			continue;
+		}
+		ESP_LOGE(TAG, "Control channel is back: re-check of unanswered leg %s not queued (#1035)", legs[i].c_str());
+		std::lock_guard<std::mutex> lock(_mutex);
+		if (CallSlot* s = slotForLocked(legs[i]))
+		{
+			s->upsetInFlight.store(false, std::memory_order_release);
+			s->upsetPending.store(false, std::memory_order_release);
+		}
+	}
+}
+
 void TelephonyAnchorClient::wsWorkerTrampoline(void* arg)
 {
 	auto* self = static_cast<TelephonyAnchorClient*>(arg);
@@ -3708,11 +3756,14 @@ void TelephonyAnchorClient::handleWsEvent(int32_t eventId, void* eventData)
 			const bool afterClose = _wsClose.noteUp();   // #1035: not in the log call, which may compile out
 			ESP_LOGI(TAG, "Control channel: Websocket connected%s", afterClose ? " again after a server close" : "");
 			_connected.store(true, std::memory_order_release);
+			if (afterClose) recheckUnansweredCalls();
 			break;
 		}
 
 		// #1035: the server ended the socket with a close frame. The client retries by itself
-		// (enable_close_reconnect in connectWs()); calls and their media run over HTTP and stay up.
+		// (enable_close_reconnect in connectWs()). _connected stays true so a 911/933 is still placed, and an
+		// answered call keeps its media (both HTTP). Until the socket is back no answer, remote hang-up or
+		// inbound call is seen: see telephony::ControlWsClose.
 		case WEBSOCKET_EVENT_CLOSED:
 			ESP_LOGW(TAG, "Control channel: Websocket closed by the server, reconnecting");
 			_wsClose.noteClosed();
