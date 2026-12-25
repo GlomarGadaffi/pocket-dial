@@ -23,7 +23,7 @@ LINES = (
     "911 orphan sweep: anchor stopping, ended (#977)",
     "911 orphan sweep: tel_sweep reached it after the bound, nothing read (#977)",
     "911 orphan sweep: no tel_sweep task, not armed (#977)",
-    "911 orphan sweep: the leg left on 3CX is listed but not under our direct control, none dropped (#1102)",
+    "911 orphan sweep: a leg that may be the one left on 3CX is listed but not under our direct control, none dropped (#1102)",
 )
 
 
@@ -320,6 +320,12 @@ class AnchorOrphanSweepTest(unittest.TestCase):
         helper = body_of(self.cpp, "void TelephonyAnchorClient::noteUncontrolledLeg(")
         self.assertIn("_pendingSeen.seenIn(id, arm.postSeq, arm.armSeq)", helper)
         self.assertIsNone(IO.search(helper), "it reports, it never drops")
+        locked = helper[helper.index("std::lock_guard<std::mutex> lock(_mutex);"):]
+        self.assertIn("leg.slotClaimed = telephony::removeTargetSlot(_calls, id) >= 0;", locked,
+                      "a live call's recorded far leg is claimed too, not only a slot's own leg")
+        report = self.sweep[self.sweep.index("r.end == telephony::OrphanSweepEnd::NotControllable"):]
+        self.assertIn("check it against the live calls before ending it (#1102)", report)
+        self.assertNotIn("end it on 3CX", report)
         begin = self.sweep.index("_uncontrolledOrphan.begin(arm);")
         end = self.sweep.index("r.end = _uncontrolledOrphan.endFor(r.end);")
         self.assertTrue(begin < self.sweep.index("telephony::runOrphanSweep(") < end)

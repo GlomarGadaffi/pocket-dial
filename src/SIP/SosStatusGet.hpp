@@ -715,15 +715,16 @@ struct ListedLeg
 	std::string_view   id;
 	std::string_view   partyDn;
 	std::string_view   partyCid;
-	bool               slotClaimed = false;
+	bool               slotClaimed = false;   // a slot's own leg, or for UncontrolledOrphanWatch its recorded far leg too
 	bool               oursAlready = false;
 	bool               seen        = false;
 };
 
-// #1102: the orphan as a leg the sweep may not act on. It remembers whether the latest list read held a leg that is
-// provably this 911/933's (first upserted in its window, its remote party the number dialed, no slot, not an earlier
-// call's) but not under our direct control. It decides no drop; it only turns "gave up, no leg" into
-// NotControllable. Used by tel_sweep alone, so it is not synchronised. Fixed storage.
+// #1102: the orphan as a leg the sweep may not act on. It remembers the first leg in the latest list read that
+// may be this 911/933's (first upserted in its window, its remote party the number dialed, no slot's own or far leg,
+// not an earlier call's) but is not under our direct control. A match is not proof: the far leg of another handset's
+// 911 that no slot has recorded yet looks the same. So the report never says to end the leg without a check against
+// the live calls. It decides no drop; it only turns "gave up, no leg" into NotControllable. Used by tel_sweep alone, so it is not synchronised. Fixed storage.
 class UncontrolledOrphanWatch
 {
 public:
@@ -831,7 +832,7 @@ public:
 				PD_WITNESS_W("anchor", "911 orphan sweep: no leg was upserted in the window, nothing to find, no read (#977)");
 				break;
 			case OrphanSweepEnd::NotControllable:
-				PD_WITNESS_W("anchor", "911 orphan sweep: the leg left on 3CX is listed but not under our direct control, none dropped (#1102)");
+				PD_WITNESS_W("anchor", "911 orphan sweep: a leg that may be the one left on 3CX is listed but not under our direct control, none dropped (#1102)");
 				break;
 		}
 		return true;

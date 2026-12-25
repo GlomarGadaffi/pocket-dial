@@ -1983,8 +1983,8 @@ static std::string legIdOf(cJSON* elem)
 	return "";
 }
 
-// #1102: one entry of the sweep's list read that is not under our direct control: is it the leg the armed 911/933
-// left on 3CX? Only noted, for the sweep's report. Runs after the read, on tel_sweep. noinline keeps its strings off
+// #1102: one entry of the sweep's list read that is not under our direct control: may it be the leg the armed 911/933
+// left on 3CX? Not when a slot holds it, as its own leg or as the far leg recorded at Answered: that is a live call. Only noted, for the sweep's report. Runs after the read, on tel_sweep. noinline keeps its strings off
 // resolveOutboundLeg's frame, which is under the TLS connect the stack gate sizes tel_sweep by.
 __attribute__((noinline))
 void TelephonyAnchorClient::noteUncontrolledLeg(const cJSON* elem, telephony::DirectControlField dc)
@@ -2000,7 +2000,7 @@ void TelephonyAnchorClient::noteUncontrolledLeg(const cJSON* elem, telephony::Di
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
 		const auto& arm = _uncontrolledOrphan.arm();
-		leg.slotClaimed = slotForLocked(id) != nullptr;
+		leg.slotClaimed = telephony::removeTargetSlot(_calls, id) >= 0;   // own leg or far leg
 		leg.oursAlready = _droppedLegs.contains(id) || _ownLegs.holds(id, esp_timer_get_time(), _wsSeq);
 		leg.seen        = _pendingSeen.seenIn(id, arm.postSeq, arm.armSeq);
 	}
@@ -2623,8 +2623,8 @@ void TelephonyAnchorClient::orphanSweepBody()
 	}
 	else if (r.end == telephony::OrphanSweepEnd::NotControllable)
 	{
-		ESP_LOGE(TAG, "orphan sweep: ended after %d read(s), leg %s of the refused 911/933 was last listed on 3CX, not under "
-			"our direct control, not dropped: end it on 3CX (#1102)", r.reads, _uncontrolledOrphan.leg());
+		ESP_LOGE(TAG, "orphan sweep: ended after %d read(s), not dropped: leg %s, not under our direct control, may be the one "
+			"the refused 911/933 left on 3CX, or a live 911: check it against the live calls before ending it (#1102)", r.reads, _uncontrolledOrphan.leg());
 	}
 	else
 	{
