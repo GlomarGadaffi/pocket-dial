@@ -2644,6 +2644,8 @@ void HttpServer::sendApiStatus(int sock, bool authenticated)
 	json.s("\"trunkDeprecated\":true,");
 	// #741: 911/933 calls ended after 4 h with both legs silent.
 	json.s("\"emergencyRtpReaps\":").n(handler ? handler->getEmergencyRtpReaps() : 0).s(",");
+	// #1112: conference mix frames lost to a leg whose outbound ring was full.
+	json.s("\"confFramesDropped\":").n(handler ? handler->getConferenceFramesDropped() : 0).s(",");
 	// #864: ARP requests held back for unanswered Learn REGISTERs.
 	json.s("\"learnArpRequestsLimited\":").n(handler ? handler->getLearnArpRequestsLimited() : 0).s(",");
 	// #450 / poll #454: false after a factory reset until the E911 notify list is

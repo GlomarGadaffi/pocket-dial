@@ -35,6 +35,7 @@
 #include "PoolConfig.hpp"
 #include "RequestsHandler.hpp"
 #include "Witness.hpp"
+#include "support/AllocCounter.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
 #include <WinSock2.h>
@@ -1187,6 +1188,51 @@ TEST(AnchorRouting, ADegradedConnected911Or933IsKeptUpAndReportedOnce)
 		rig.handler.handle(makeBye("501", dialed, "192.168.9.51", callId));
 		EXPECT_FALSE(rig.handler.getSession("Call-ID: " + callId).has_value());
 	}
+}
+
+// #1112: the call stays up and degraded, so the sweep finds it again on every tick.
+// It used to copy the Call-ID into a list each time, under the engine lock, for as
+// long as the 911 lasted. The Call-ID here has a length no other string on a quiet
+// tick has, so counting allocations of its size counts exactly those copies.
+TEST(AnchorRouting, ADegradedConnected911IsNotCopiedOnEveryTickItStaysUp)
+{
+	const std::string callId = "anchor-1112-" + std::string(80, 'e');
+	DegradedRig rig("911", callId);
+	ASSERT_NE(rig.bridge, nullptr);
+	ASSERT_TRUE(rig.degrade());
+	rig.handler.forceNextTickForTest();
+	rig.handler.tick();   // the one report
+	ASSERT_EQ(rig.countContaining("192.168.9.20", "AUDIO DEGRADED"), 1);
+	rig.handler.forceNextTickForTest();
+	rig.handler.tick();
+
+	const std::string probe("Call-ID: " + callId);
+	const std::string copy(probe.data(), probe.size());
+	std::size_t copies = 0;
+	{
+		SizedAllocGuard guard(copy.capacity() + 1);
+		rig.handler.forceNextTickForTest();
+		rig.handler.tick();
+		copies = guard.delta();
+	}
+	EXPECT_TRUE(rig.bridge->isAudioDegraded()) << "positive control: the sweep still had it to find";
+	EXPECT_TRUE(rig.handler.getSession("Call-ID: " + callId).has_value());
+	EXPECT_EQ(copies, 0u);
+}
+
+// The header gate lets a 911 through with a Call-ID longer than any other call may
+// have. Once abandoned it must still be reaped, or its session is lost to the pool.
+TEST(AnchorRouting, AnAbandoned911WithAnOverlongCallIdIsStillReaped)
+{
+	const std::string callId(200, 'k');
+	DegradedRig rig("911", callId);
+	auto session = rig.handler.getSession("Call-ID: " + callId);
+	ASSERT_TRUE(session.has_value());
+	ASSERT_EQ(session.value()->getState(), Session::State::Connected);
+	session.value()->armRingTimer(std::chrono::steady_clock::now() - std::chrono::seconds(1));
+	rig.handler.forceNextTickForTest();
+	rig.handler.tick();
+	EXPECT_FALSE(rig.handler.getSession("Call-ID: " + callId).has_value());
 }
 
 // #1122: Session::reset() left _degradedReported set, so the next degraded 911 on the same

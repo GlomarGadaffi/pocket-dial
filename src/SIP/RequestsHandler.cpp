@@ -4471,6 +4471,18 @@ bool RequestsHandler::dispatchVoicemailMenuCommand(int slot, const std::string& 
 	return hangUp;
 }
 
+void RequestsHandler::noteForTeardown(SweepList& list, const std::string& callID, const char* sweep)
+{
+	if (list.push(callID)) return;
+	// Not reachable: the list is as long as the session pool (see SweepList).
+	// Said at 1, 2, 4, 8, ... because the same call would be refused again on every tick.
+	const uint32_t n = _sweepKeysRefused.fetch_add(1, std::memory_order_relaxed) + 1;
+	if ((n & (n - 1)) == 0)
+	{
+		queueLog(std::string("[") + sweep + "] could not note a call for teardown, left up: " + callID, true);
+	}
+}
+
 void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point now)
 {
 	// Orphan-job sweep (Fable-Low review, Break 2): a caller hanging up
@@ -4497,7 +4509,7 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 		}
 	}
 
-	std::vector<std::string> toExpire;
+	_vmExpired.clear();
 	for (const auto& [callID, session] : _sessions)
 	{
 		if (!session->isVoicemail()) continue;
@@ -4537,7 +4549,7 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 				// Deferred, same as the wall-clock expiry check below --
 				// see dispatchVoicemailMenuCommand()'s doc comment for why
 				// this must never call endCall() from inside this loop.
-				toExpire.push_back(callID);
+				noteForTeardown(_vmExpired, callID, "voicemail");
 				continue;
 			}
 
@@ -4554,9 +4566,15 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 			// startPlaying() time) rather than re-deriving from the session
 			// -- session->getSrc() is the CALLER, not the mailbox owner.
 			const std::string extension = _vmLegs[slot].extension();
-			const std::string callId = _vmLegs[slot].callId();
-			_vmLegs[slot].startRecording(_vmRecordBufs[slot], POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES,
-				POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES, extension, callId);
+			if (!_vmLegs[slot].startRecording(_vmRecordBufs[slot], POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES,
+				POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES, extension, callID))
+			{
+				// #1112: the leg would stay PlaybackDone and be retried on every tick, the
+				// caller talking to nobody, until the deadline. End the call instead.
+				queueLog("Voicemail: recording could not start for " + extension + ", ending the call", true);
+				noteForTeardown(_vmExpired, callID, "voicemail");
+				continue;
+			}
 		}
 
 		// Wall-clock safety net: a caller whose audio silently stops
@@ -4564,11 +4582,11 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 		// hits onCallerRtp()'s byte-cap and never sends a BYE either.
 		if (session->isVoicemailDeadlineExpired(now))
 		{
-			toExpire.push_back(callID);
+			noteForTeardown(_vmExpired, callID, "voicemail");
 		}
 	}
 
-	for (const auto& callID : toExpire)
+	for (const auto& callID : _vmExpired)
 	{
 		auto it = _sessions.find(callID);
 		if (it == _sessions.end()) continue;
@@ -11468,6 +11486,21 @@ size_t RequestsHandler::getServerTransactionCount()
 	return _txLayer.activeServerTransactions();
 }
 
+void RequestsHandler::reportDegradedEmergency(Session& session)
+{
+	if (!session.markDegradedReported()) return;
+	PD_WITNESS_W("e911", "audio to the anchor keeps failing on a connected 911/933: kept up, not hung up (#906)");
+	queueLog("[Telephony] audio write repeatedly failed on a connected emergency call -- kept up, notify list told", true);
+	// A dialed 911/933 names its number; a PSAP callback (no dial) is logged only.
+	const std::string_view number = session.getEmergencyNumber();
+	if (number.empty() || !session.getSrc()) return;
+	notifyEmergency(pbx::classifyEmergencyDial(number), std::string(session.getSrc()->getNumber()),
+		std::string(number), /*routed=*/true,
+		"the audio to the anchor keeps failing; the call was not hung up", /*callUp=*/true,
+		session.isUnverifiedCaller()
+			? sipwire::addrToIpPort(session.getUnverifiedSource()) : std::string());
+}
+
 void RequestsHandler::tick()
 {
 	auto now = std::chrono::steady_clock::now();
@@ -11578,7 +11611,7 @@ void RequestsHandler::tick()
 		// no-answer/ACK-deadline reap below). Poll the armed sessions and act on
 		// any that have run past their ring deadline without connecting. Collected
 		// first so we don't mutate _sessions while iterating it.
-		std::vector<std::string> expiredCallIds;
+		_ringExpired.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			// A CONNECTED outbound anchor whose ACK deadline (ANCHOR_ACK_TIMEOUT)
@@ -11611,10 +11644,10 @@ void RequestsHandler::tick()
 			    (session->getState() == Session::State::Invited || connectedAbandonedAnchor || cancelledCallee))
 #endif
 			{
-				expiredCallIds.push_back(callID);
+				noteForTeardown(_ringExpired, callID, "no answer");
 			}
 		}
-		for (const auto& callID : expiredCallIds)
+		for (const auto& callID : _ringExpired)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -11930,11 +11963,10 @@ void RequestsHandler::tick()
 		// bridge writes audio once connected -- MediaBridge::writeAudio()
 		// failures are identical for both call directions past that point.
 		//
-		// Collected first, same reasoning as expiredCallIds above: endCall()
+		// Collected first, same reasoning as _ringExpired above: endCall()
 		// erases from _sessions, so acting while iterating it would invalidate
 		// the iterator.
-		std::vector<std::string> degradedAnchorCallIds;
-		std::vector<std::string> degradedEmergencyCallIds;   // #906: kept up, reported
+		_anchorDegraded.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			if (!session->isAnchor()) continue;
@@ -11953,30 +11985,13 @@ void RequestsHandler::tick()
 				// #906 (Rule 5; the same exemption as the RTP-inactivity reap below,
 				// #604/#712): no automated teardown hangs up a connected 911/933. The
 				// caller can still hear the PSAP, or be heard on the RTP leg, and
-				// the call is the only line out. Reported once, below.
-				if (session->isEmergency()) degradedEmergencyCallIds.push_back(callID);
-				else degradedAnchorCallIds.push_back(callID);
+				// the call is the only line out. Reported here, once per call: a report
+				// changes no session, so it needs no list (#1112).
+				if (session->isEmergency()) reportDegradedEmergency(*session);
+				else noteForTeardown(_anchorDegraded, callID, "anchor audio");
 			}
 		}
-		for (const auto& callID : degradedEmergencyCallIds)
-		{
-			auto sit = _sessions.find(callID);
-			if (sit == _sessions.end() || !sit->second->markDegradedReported()) continue;
-			const auto& session = sit->second;
-			PD_WITNESS_W("e911", "audio to the anchor keeps failing on a connected 911/933: kept up, not hung up (#906)");
-			queueLog("[Telephony] audio write repeatedly failed on a connected emergency call -- kept up, notify list told", true);
-			// A dialed 911/933 names its number; a PSAP callback (no dial) is logged only.
-			const std::string_view number = session->getEmergencyNumber();
-			if (!number.empty() && session->getSrc())
-			{
-				notifyEmergency(pbx::classifyEmergencyDial(number), std::string(session->getSrc()->getNumber()),
-					std::string(number), /*routed=*/true,
-					"the audio to the anchor keeps failing; the call was not hung up", /*callUp=*/true,
-					session->isUnverifiedCaller()
-						? sipwire::addrToIpPort(session->getUnverifiedSource()) : std::string());
-			}
-		}
-		for (const auto& callID : degradedAnchorCallIds)
+		for (const auto& callID : _anchorDegraded)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -12080,7 +12095,7 @@ void RequestsHandler::tick()
 		// (a sendonly/inactive leg legitimately sends nothing; the watch
 		// restarts on resume). A 911/933 (Session::isEmergency()) gets the 4 h
 		// bound instead (#741): never cut while either leg carries audio.
-		std::vector<std::string> silentCallIds;
+		_rtpSilent.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			if (session->getState() != Session::State::Connected)
@@ -12120,10 +12135,10 @@ void RequestsHandler::tick()
 			                                           : std::chrono::steady_clock::duration(kRtpInactivityTimeout);
 			if (session->rtpSilence(legA, legB, now) >= limit)
 			{
-				silentCallIds.push_back(callID);
+				noteForTeardown(_rtpSilent, callID, "media");
 			}
 		}
-		for (const auto& callID : silentCallIds)
+		for (const auto& callID : _rtpSilent)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -13681,7 +13696,7 @@ void RequestsHandler::armSessionTimer(Session* session,
 
 void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point now)
 {
-	std::vector<std::string> toExpire;
+	_timerExpired.clear();
 	for (const auto& [callID, session] : _sessions)
 	{
 		if (session->getSessionExpiresSeconds() == 0) continue;
@@ -13739,11 +13754,11 @@ void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point n
 
 		if (now >= session->getSessionExpiry())
 		{
-			toExpire.push_back(callID);
+			noteForTeardown(_timerExpired, callID, "session timer");
 		}
 	}
 
-	for (const auto& callID : toExpire)
+	for (const auto& callID : _timerExpired)
 	{
 		auto it = _sessions.find(callID);
 		if (it == _sessions.end()) continue;

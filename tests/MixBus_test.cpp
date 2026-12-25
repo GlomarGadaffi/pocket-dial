@@ -174,3 +174,35 @@ TEST(MixBus, MixSum4S16Saturates) {
 	mix_sum4_s16(out, loud.data(), loud.data(), loud.data(), loud.data(), MixBus::FRAME);
 	EXPECT_EQ(out[0], 32767);   // 120000 saturates to int16 max
 }
+
+// #1112: a leg nobody plays out loses its oldest 20 ms on every tick once its
+// outbound ring is full. That loss was silent; it is now counted, per port.
+TEST(MixBus, AFrameLostToAFullOutboundRingIsCountedOnThatPortOnly) {
+	MixBus bus;
+	const int stalled = bus.attach();
+	const int healthy = bus.attach();
+	int16_t out[MixBus::FRAME];
+
+	// The ring holds 1600 samples: exactly ten frames.
+	for (int i = 0; i < 10; ++i)
+	{
+		bus.tick();
+		ASSERT_TRUE(bus.outputFrame(healthy, out, MixBus::FRAME));
+	}
+	EXPECT_EQ(bus.outFramesDropped(stalled), 0u);
+
+	bus.tick();
+	ASSERT_TRUE(bus.outputFrame(healthy, out, MixBus::FRAME));
+	EXPECT_EQ(bus.outFramesDropped(stalled), 1u);
+	EXPECT_EQ(bus.outFramesDropped(healthy), 0u);
+	EXPECT_EQ(bus.outFramesDropped(), 1u);
+
+	// The next leg on the port gets an empty ring; the count is since boot.
+	bus.detach(stalled);
+	bus.tick();
+	ASSERT_EQ(bus.attach(), stalled);
+	bus.tick();
+	EXPECT_EQ(bus.outFramesDropped(), 1u);
+	EXPECT_EQ(bus.outFramesDropped(-1), 0u);
+	EXPECT_EQ(bus.outFramesDropped(MixBus::MAX_PORTS), 0u);
+}
