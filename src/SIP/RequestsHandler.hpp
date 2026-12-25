@@ -53,6 +53,7 @@
 #include "DtmfFeatureCodes.hpp"
 #include "CallForker.hpp"
 #include "CallPickup.hpp"
+#include "CallIdList.hpp"   // #1112: tick()'s teardown lists
 #include "PoolConfig.hpp"   // POCKETDIAL_MAX_ANCHOR_CALLS (concurrent anchor media-bridge count)
 #include "ServiceExtensions.hpp"   // Issue #202: the engine-owned pseudo-AOR table
 #include "RtpSender.hpp"
@@ -223,6 +224,12 @@ public:
 	uint32_t getTrunkRefusedDialogByes() const { return _sipTrunk.refusedDialogByes(); }
 	// #741: emergency calls ended after 4 h with no RTP on either leg.
 	uint32_t getEmergencyRtpReaps() const { return _emergencyRtpReaps.load(std::memory_order_relaxed); }
+	// #1112: calls a tick() sweep wanted to end and could not note down. Always 0: a
+	// list holds as many calls as there are sessions.
+	uint32_t getSweepKeysRefused() const { return _sweepKeysRefused.load(std::memory_order_relaxed); }
+	// #1112: conference mix frames lost to a full outbound ring. No _mutex: the room is
+	// built in the constructor and never replaced.
+	uint32_t getConferenceFramesDropped() const { return _conference ? _conference->framesDropped() : 0; }
 	// Issue #497: INVITEs refused because they did not come from the caller's
 	// registered address (the 403 "Caller Not Registered From This Address").
 	uint64_t getUnboundCallerRefusals() const { return _unboundCallerRefusals.load(std::memory_order_relaxed); }
@@ -1825,7 +1832,7 @@ private:
 	// runs from inside sweepVoicemailLegs()'s live iteration over
 	// _sessions (an unordered_map), and erasing the CURRENT element mid-
 	// range-for is undefined behavior. The caller queues the callID into
-	// the SAME deferred toExpire list the wall-clock deadline check uses,
+	// the SAME deferred _vmExpired list the wall-clock deadline check uses,
 	// processed only after that iteration completes.
 	bool handleVoicemailSdJobDone(int slot, const std::string& callID,
 		const std::shared_ptr<Session>& session);
@@ -1851,7 +1858,7 @@ private:
 	bool dispatchVoicemailMenuCommand(int slot, const std::string& callID,
 		const std::shared_ptr<Session>& session, const VoicemailMenu::Result& initial);
 	// The BYE-then-teardown steps sweepVoicemailLegs()'s deadline-expiry
-	// path already used, factored out so its own toExpire loop is the only
+	// path already used, factored out so its own _vmExpired loop is the only
 	// caller -- see dispatchVoicemailMenuCommand()'s doc comment for why a
 	// menu-driven hangup must go through that SAME deferred list instead of
 	// calling this directly.
@@ -1976,6 +1983,15 @@ public:
 			return VoicemailLeg::State::Idle;
 		return _vmLegs[slot].state();
 	}
+#if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
+	// Test-only (#1112): take a leg's recording buffer away, so startRecording() fails.
+	void dropVoicemailRecordBufForTest(int slot)
+	{
+		if (slot < 0 || slot >= static_cast<int>(POCKETDIAL_MAX_VOICEMAIL_LEGS)) return;
+		std::free(_vmRecordBufs[slot]);
+		_vmRecordBufs[slot] = nullptr;
+	}
+#endif
 	// Test-only: deliver one DTMF digit to a retrieval leg exactly the way
 	// the real RtpSink lambda in answerVoicemailRetrieval() does (same
 	// "deaf during I/O" check) -- RFC 4733 reception is unreachable on
@@ -3206,6 +3222,22 @@ private:
 	// entries, O(log n) string compares cost nothing measurable.
 	std::map<std::string, std::shared_ptr<Session>, std::less<>> _sessions;
 
+	// #1112: the calls each tick() sweep is about to end, collected before it acts.
+	// Guarded by _mutex. One per sweep, so no sweep can disturb another's; every
+	// buffer is taken at construction. POCKETDIAL_MAX_SESSIONS is the real bound:
+	// every _sessions key is the Call-ID of its own _sessionPool slot, and
+	// allocateSession() never hands out a slot whose Call-ID is still a key.
+	using SweepList = CallIdList<POCKETDIAL_MAX_SESSIONS, SipLimits::kMaxCallIdLine>;
+	SweepList _ringExpired;      // tick(): no answer, no ACK, no 487
+	SweepList _anchorDegraded;   // tick(): anchor audio writes keep failing
+	SweepList _rtpSilent;        // tick(): no RTP on any leg
+	SweepList _timerExpired;     // sweepSessionTimers()
+	SweepList _vmExpired;        // sweepVoicemailLegs()
+	// Pushes `callID`, or logs and counts that it could not: that call is left up.
+	void noteForTeardown(SweepList& list, const std::string& callID, const char* sweep);
+	// #906: a connected 911/933 with failing anchor audio: reported once, never ended.
+	void reportDegradedEmergency(Session& session);
+
 	// Call-IDs of attended-transfer splice re-INVITEs (issue #131) pending their
 	// 200 OK -> ACK, so handleTransferOk() can find them (same bounded-vector
 	// pattern as ParkOrbit's own _pendingAcks). At most two entries live per
@@ -3378,6 +3410,7 @@ private:
 	std::atomic<uint32_t> _infoRefused{0};   // getInfoRefused()
 	std::atomic<uint64_t> _vpeerRefusals{0};   // #409: allocateVirtualPeer() refusals
 	std::atomic<uint32_t> _emergencyRtpReaps{0};   // #741
+	std::atomic<uint32_t> _sweepKeysRefused{0};    // #1112: see getSweepKeysRefused()
 	std::atomic<uint64_t> _unboundCallerRefusals{0};   // #497: INVITE not from the caller's registered IP
 	std::chrono::steady_clock::time_point _lastUnboundCallerLog{};   // #497 log rate limit; under _mutex
 	std::atomic<uint32_t> _trunkByeSourceRefusals{0};   // BYE on a trunk call from a non-leg source

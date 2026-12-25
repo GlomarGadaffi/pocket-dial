@@ -19,9 +19,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
+#include <functional>
 #include <string>
 #include <vector>
 
+#include "ConferenceRoom.hpp"
+#include "PoolConfig.hpp"
 #include "RequestsHandler.hpp"
 #include "SipMessage.hpp"
 #include "support/AllocCounter.hpp"
@@ -225,4 +229,196 @@ TEST(IdleTickAlloc, HeaderRewritesReuseTheExistingLine)
 	EXPECT_EQ(headerValue(raw, "Allow"), "INVITE, ACK, BYE");
 	EXPECT_EQ(raw.find("Allow:"), raw.rfind("Allow:")) << "exactly one Allow line";
 	EXPECT_EQ(headerValue(raw, "Content-Length"), "0");
+}
+
+// ── #1112: the teardown sweeps' Call-ID lists ───────────────────────────────
+//
+// Each sweep in tick() collects the calls it will end, then ends them. The list was
+// a local std::vector<std::string>, grown from nothing under _mutex. Ending a call
+// allocates for other reasons (log lines, the CDR, the BYE), so a whole teardown
+// tick cannot read zero; what is measured is the list's own buffer. Five calls end
+// in one tick, and allocations of exactly the size a five-element
+// std::vector<std::string> ends up at are counted: one before the change, none after.
+//
+// Every other allocation of that size is kept out of the measured tick: the pings
+// are already sent, the dashboard and CDR tables already full-size, and no leg has
+// dialog headers, so no BYE grows the outbox.
+namespace
+{
+	constexpr int kSweepCalls = 5;
+	static_assert(kSweepCalls <= POCKETDIAL_MAX_SESSIONS, "the sweep tests need five sessions");
+
+	std::size_t fiveKeyVectorBytes()
+	{
+		std::vector<std::string> v;
+		for (int i = 0; i < kSweepCalls; ++i) v.emplace_back("x");
+		return v.capacity() * sizeof(std::string);
+	}
+
+	std::string sweepIp(int i) { return "192.168.63." + std::to_string(50 + i); }
+	std::string sweepId(int i) { return "sweep-1112-call-" + std::to_string(i); }
+
+	std::shared_ptr<SipMessage> makeInvite(int i, const std::string& to)
+	{
+		const std::string ext = std::to_string(110 + i);
+		const std::string ip = sweepIp(i);
+		const std::string body =
+			"v=0\r\no=- 0 0 IN IP4 " + ip + "\r\ns=-\r\nc=IN IP4 " + ip + "\r\nt=0 0\r\n"
+			"m=audio 10000 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n";
+		const std::string raw =
+			"INVITE sip:" + to + "@server SIP/2.0\r\n"
+			"Via: SIP/2.0/UDP " + ip + ":5060;branch=z9hG4bKi" + sweepId(i) + "\r\n"
+			"From: <sip:" + ext + "@server>;tag=ft" + ext + "\r\n"
+			"To: <sip:" + to + "@server>\r\n"
+			"Call-ID: " + sweepId(i) + "\r\n"
+			"CSeq: 1 INVITE\r\n"
+			"Max-Forwards: 70\r\n"
+			"Contact: <sip:" + ext + "@" + ip + ":5060>\r\n"
+			"Content-Type: application/sdp\r\n"
+			"Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+		return RequestsHandler::getMessageFromPool(raw, addrFor(ip));
+	}
+
+	struct SweepRig
+	{
+		SentList sent;
+		RequestsHandler handler{"192.168.63.1", 5060,
+			[this](const sockaddr_in& addr, std::shared_ptr<SipMessage> msg) {
+				sent.emplace_back(addr, std::move(msg));
+			}};
+
+		void dial(int i, const std::string& to)
+		{
+			handler.handle(makeRegister(std::to_string(110 + i), sweepIp(i)));
+			handler.handle(makeInvite(i, to));
+			sent.clear();
+		}
+		std::shared_ptr<Session> session(int i)
+		{
+			auto s = handler.getSession("Call-ID: " + sweepId(i));
+			return s.has_value() ? s.value() : nullptr;
+		}
+		int alive(int calls = kSweepCalls)
+		{
+			int n = 0;
+			for (int i = 0; i < calls; ++i) if (session(i)) ++n;
+			return n;
+		}
+		void tickNow()
+		{
+			handler.forceNextTickForTest();
+			handler.tick();
+			sent.clear();
+		}
+		// Five connected calls, then `arm` on each, then the one measured tick.
+		void expectListIsAllocationFree(const std::vector<std::string>& dests,
+			const std::function<void(int, Session&)>& arm)
+		{
+			ASSERT_EQ(dests.size(), static_cast<size_t>(kSweepCalls));
+			for (int i = 0; i < POCKETDIAL_CDR_RECORDS; ++i) handler.recordCallForTest("110", "111");
+			for (int i = 0; i < kSweepCalls; ++i) dial(i, dests[i]);
+			tickNow();
+			tickNow();
+			for (int i = 0; i < kSweepCalls; ++i)
+			{
+				auto s = session(i);
+				ASSERT_NE(s, nullptr) << "call " << i;
+				ASSERT_EQ(s->getState(), Session::State::Connected) << "call " << i;
+				s->setDialogHeaders(std::string(), std::string());
+				arm(i, *s);
+			}
+			std::size_t allocs = 0;
+			{
+				SizedAllocGuard guard(fiveKeyVectorBytes());
+				tickNow();
+				allocs = guard.delta();
+			}
+			EXPECT_EQ(alive(), 0) << "positive control: this tick ended all five calls";
+			EXPECT_EQ(allocs, 0u) << "the sweep built its Call-ID list on the heap";
+		}
+	};
+
+	const std::vector<std::string> kFiveEchoes(kSweepCalls, "777");
+}
+
+TEST(TeardownSweepAlloc, TheNoAnswerSweepsListIsNotBuiltOnTheHeap)
+{
+	SweepRig r;
+	r.expectListIsAllocationFree(kFiveEchoes, [](int, Session& s) {
+		s.setAnchor(true);   // connected, never ACKed: the reap's second trigger
+		s.armRingTimer(std::chrono::steady_clock::now() - std::chrono::seconds(1));
+	});
+}
+
+TEST(TeardownSweepAlloc, TheSessionTimerSweepsListIsNotBuiltOnTheHeap)
+{
+	SweepRig r;
+	r.expectListIsAllocationFree(kFiveEchoes, [](int, Session& s) {
+		s.setDest(s.getSrc());   // a real phone: the 777 stand-in is exempt
+		s.armSessionTimer(1, false, std::chrono::steady_clock::now() - std::chrono::seconds(10));
+	});
+}
+
+TEST(TeardownSweepAlloc, TheVoicemailSweepsListIsNotBuiltOnTheHeap)
+{
+	SweepRig r;
+	r.expectListIsAllocationFree(kFiveEchoes, [](int, Session& s) {
+		s.setVoicemail(true);
+		s.setVoicemailLegSlot(0);
+		s.armVoicemailDeadline(std::chrono::steady_clock::now() - std::chrono::seconds(1));
+	});
+}
+
+TEST(TeardownSweepAlloc, TheDegradedAnchorSweepsListIsNotBuiltOnTheHeap)
+{
+	SweepRig r;
+	std::string leg;
+	r.expectListIsAllocationFree({ "555", "777", "777", "777", "777" }, [&](int i, Session& s) {
+		if (i == 0)
+		{
+			// One real anchor call whose audio breaks after it has worked.
+			MediaBridge* b = r.handler.anchorBridgeForCallIdForTest("Call-ID: " + sweepId(0));
+			ASSERT_NE(b, nullptr);
+			const std::vector<uint8_t> frame(160, 0xFF);
+			b->onHandsetRtp(frame.data(), frame.size());
+			r.handler.anchorClientForTest()->stop();
+			for (int n = 0; n < 30; ++n) b->onHandsetRtp(frame.data(), frame.size());
+			ASSERT_TRUE(b->isAudioDegraded());
+			leg = s.getAnchorParticipantId();
+			ASSERT_FALSE(leg.empty());
+			return;
+		}
+		s.setAnchor(true);   // the others read the same broken bridge
+		s.setAnchorParticipantId(leg);
+	});
+}
+
+#if POCKETDIAL_CONFERENCE
+TEST(TeardownSweepAlloc, TheRtpSilenceSweepsListIsNotBuiltOnTheHeap)
+{
+	static_assert(ConferenceRoom::MAX_LEGS >= 4, "four conference legs and one anchor call");
+	SweepRig r;
+	r.expectListIsAllocationFree({ "555", "888", "888", "888", "888" }, [](int, Session& s) {
+		s.ageRtpWatchForTest(std::chrono::seconds(61));   // the warm-up ticks armed it
+	});
+}
+#endif
+
+// The lists' capacity is POCKETDIAL_MAX_SESSIONS, so that has to be the most calls
+// there can be: a call past it is refused, and one tick ends a full pool.
+TEST(TeardownSweepAlloc, AFullSessionPoolIsTheBoundAndEndsInOneTick)
+{
+	SweepRig r;
+	constexpr int kDialed = POCKETDIAL_MAX_SESSIONS + 2;
+	for (int i = 0; i < kDialed; ++i) r.dial(i, "777");
+	ASSERT_EQ(r.alive(kDialed), POCKETDIAL_MAX_SESSIONS);
+	for (int i = 0; i < kDialed; ++i)
+	{
+		auto s = r.session(i);
+		if (!s) continue;
+		s->setDest(s->getSrc());
+		s->armSessionTimer(1, false, std::chrono::steady_clock::now() - std::chrono::seconds(10));
+	}
+	r.tickNow();
+	EXPECT_EQ(r.alive(kDialed), 0) << "one tick must end every expired call, not all but the last";
 }

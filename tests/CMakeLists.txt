@@ -602,6 +602,7 @@ add_executable(sip_parser_tests
     CdrPersistBlob_test.cpp
     # Issue #463 (#284 batch B): the idle tick, OPTIONS ping and header rewrites.
     IdleTickAlloc_test.cpp
+    CallIdList_test.cpp
     # Issue #1048: the orphan-bridge sweep copies no string per bridge per tick.
     OrphanSweepAlloc_test.cpp
     # Issue #1162: the malloc threshold scope behind the anchor clients' PSRAM buffers.
