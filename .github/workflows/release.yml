@@ -254,7 +254,8 @@ jobs:
           name: "Pocket-Dial ${{ github.ref_name }}"
           tag_name: ${{ github.ref_name }}
           draft: false
-          prerelease: false
+          # v1.9.0-rc.1 and friends: never "Latest". publish_pages_firmware.py uses the same rule.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
@@ -294,6 +295,12 @@ jobs:
             exit 0
           fi
           git commit -m "chore(pages): publish ${GITHUB_REF_NAME} firmware for the browser flasher"
-          git push origin main
+          if git push origin main; then
+            exit 0
+          fi
+          # main takes no push without its required checks, and this token cannot pass them.
+          # The files wait on a branch; a pull request from it changes only the site.
+          git push origin "HEAD:refs/heads/pages/firmware-${GITHUB_REF_NAME}"
+          echo "::warning::main refused the push. Open a pull request from pages/firmware-${GITHUB_REF_NAME} to put ${GITHUB_REF_NAME} in the browser flasher."
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
