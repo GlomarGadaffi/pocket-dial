@@ -31,21 +31,22 @@
         <p class="m">First, a password, so only you can change things.</p>
         <form id="setup-form" autocomplete="on">
           <label for="setup-pass"><b>Password</b></label>
-          <input id="setup-pass" name="password" type="text" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="8 or more characters" required>
+          <input id="setup-pass" name="password" type="text" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="8 or more characters">
+          <p class="msg" id="setup-msg"></p>
           <p class="m">Write it down. It’s shown here so you can check it. If you lose it, the only way back in is to erase the box.</p>
           <details>
-            <summary>Username and keypad PIN</summary>
-            <div class="field"><label for="setup-user">Username</label><input id="setup-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin" required></div>
+            <summary>More choices (you can skip these)</summary>
+            <div class="field"><label for="setup-user">Username</label><input id="setup-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin"></div>
             <div class="field"><label for="setup-pin">Keypad PIN, if you want one</label><input id="setup-pin" name="dtmfPin" type="text" inputmode="numeric" autocomplete="off" aria-describedby="setup-pin-h"></div>
             <p class="hint" id="setup-pin-h">For changing settings from a phone’s keypad. 4 to 16 digits, not starting with 11, 60, 69, 72, 73 or 80.</p>
           </details>
-          <p class="msg" id="setup-msg"></p>
           <button type="submit" class="btn btn-primary" id="setup-save">Next</button>
         </form>
       </div>
       <div class="art" id="setup-art"></div>
     </div>
 
+    <div id="need-login" hidden><h1>Log in to see this</h1><button class="btn btn-primary" onclick="openLogin('')">Log in</button></div>
     <section id="sec-phones" hidden tabindex="-1" aria-label="Phones">
       <!-- @section 10-phones -->
     </section>
@@ -107,6 +108,7 @@
 </div>
 
 <!-- Persistent live regions. They exist before any text is written to them. -->
+<div class="sr" id="say" role="status"></div>
 <div class="toasts">
   <div id="toast-status" role="status" aria-live="polite"></div>
   <div id="toast-alert" role="alert"></div>
@@ -141,10 +143,12 @@
 
 <dialog id="login-dlg" aria-labelledby="login-t">
   <form id="login-form" autocomplete="on">
-    <h2 id="login-t">Log in</h2>
+    <h2 id="login-t">Enter your password</h2>
     <p class="msg" id="login-msg"></p>
-    <div class="field"><label for="login-user">Username</label><input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="none" value="admin"></div>
     <div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password"></div>
+    <p class="hint">It’s the one you chose when you set up the box. If it’s lost, the only way back in is to erase the box.</p>
+    <details id="login-more"><summary>I changed the username</summary>
+    <div class="field"><label for="login-user">Username</label><input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="none" value="admin"></div></details>
     <div class="btns">
       <button type="button" class="btn w" id="login-cancel">Cancel</button>
       <button type="submit" class="btn btn-primary">Log in</button>

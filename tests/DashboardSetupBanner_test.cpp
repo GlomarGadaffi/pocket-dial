@@ -81,7 +81,7 @@ TEST(DashboardSetupBanner, The911PageNeverPresentsARouteAsATestedCall)
 	const std::string p = page();
 	ASSERT_NE(p.find("<section id=\"sec-emergency\""), std::string::npos) << "no 911 page";
 	EXPECT_NE(p.find("Until all four are done, use a cell phone for emergencies."), std::string::npos);
-	EXPECT_NE(p.find("Done here means a route is set, not that a 911 call was tested."), std::string::npos);
+	EXPECT_NE(p.find("Even then, this page can’t prove that 911 works. Dial 933 to check."), std::string::npos);
 	const std::string now = body(p, "function renderEmergency(d){");
 	EXPECT_NE(now.find("d.emergencyRoute===\"anchor\""), std::string::npos)
 		<< "the 911 step must read the live route";

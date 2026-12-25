@@ -4,21 +4,22 @@
 <div id="reg-in">
 <h2>New phones</h2>
 <div class="box">
-  <div class="field"><label for="reg-mode">When a phone this box has never seen tries to connect</label>
-    <select id="reg-mode">
-      <option value="learn">Let it in (Learn)</option>
-      <option value="secure">Only with a password (Secure)</option>
-    </select></div>
+  <div role="radiogroup" aria-label="Which phones can join" id="reg-mode">
+    <label class="opt"><input type="radio" name="reg-mode" value="learn"><span><strong>Let new phones in</strong><small>Easy, and fine at home. The first phone to ask for a number gets it.</small></span></label>
+    <label class="opt"><input type="radio" name="reg-mode" value="secure"><span><strong>Only phones with a password</strong><small id="reg-secure-why">Safer for a shop. Phones that have none stop working until you set one on their page.</small></span></label>
+  </div>
+  <details><summary>How a number is kept for one phone</summary>
   <div class="hint"><strong>Learn</strong> adopts an unknown phone on first contact, and locks the extension to that device on its next registration. A phone on another subnet can’t be locked. It protects a number if no other phone claimed it first. For real protection, set a password on the phone’s own page.</div>
-  <p id="reg-secure-why">With Secure, every phone needs its password. Phones that have none stop working until you set one.</p>
+  </details>
   <div class="btns"><button class="btn btn-primary" id="reg-mode-save" onclick="devSaveMode()">Save</button><span class="m">Now: <span id="reg-mode-cur">—</span></span></div>
   <div class="msg" id="reg-msg"></div>
 </div>
-<h2>Phones this box remembers</h2>
+<h2 id="reg-known" tabindex="-1">Phones this box remembers</h2>
 <div class="box">
-  <div class="hint" id="reg-roster-note">A <strong>locked</strong> number belongs to that one phone. A <strong>shared</strong> one (a NAT router, or a phone moved while unlocked) never locks: forget it so the right phone can lock. <strong>Forget</strong> lets the next phone that asks take the number.</div>
+  <p class="m"><strong>Forget</strong> makes the box let go of a phone, so another one can take its number.</p>
+  <details><summary>What locked and shared mean</summary><div class="hint" id="reg-roster-note">A <strong>locked</strong> number belongs to that one phone. A <strong>shared</strong> one (a NAT router, or a phone moved while unlocked) never locks: forget it so the right phone can lock.</div></details>
   <div class="scroll"><table id="reg-roster">
-    <thead><tr><th>Phone</th><th>Hardware address</th><th>State</th><th><span class="sr">Action</span></th></tr></thead>
+    <thead><tr><th>Phone</th><th>Device ID</th><th>State</th><th><span class="sr">Action</span></th></tr></thead>
     <tbody id="reg-roster-body"></tbody>
   </table></div>
   <div class="btns"><button class="btn" onclick="devicesShown()">Refresh</button><button class="btn" id="reg-forget-all" aria-disabled="true" onclick="devForgetLearned()">Forget all</button></div>

@@ -95,22 +95,24 @@ var lbl="None";
 var miss=[];
 body.textContent="";
 tnSlots.forEach((s,i)=>{
-if(s.active)lbl="Slot "+(i+1)+(!s.enabled?" (disabled, loopback runs)":s.implemented?"":" (not yet connected)");
+if(s.active)lbl="Place "+(i+1)+(!s.enabled?" (disabled, loopback runs)":s.implemented?"":" (not yet connected)");
 if(s.acceptanceMissing)miss.push(i+1);
 var acts=tnEl("div",0,"row-btns");
-acts.append(tnBtn("btn","Edit","Edit slot "+(i+1),canWrite(),()=>tnEditSlot(i)));
-if(!s.active)acts.append(tnBtn("btn","Use","Use slot "+(i+1),canWrite(),()=>tnActivate(i)));
+acts.append(tnBtn("btn","Edit","Edit place "+(i+1),canWrite(),()=>tnEditSlot(i)));
+if(!s.active)acts.append(tnBtn("btn","Use","Use place "+(i+1),canWrite(),()=>tnActivate(i)));
 var tr=tnEl("tr");
-tr.append(tnEl("td","Slot "+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
+tr.append(tnEl("td",""+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
 body.append(tr);
 });
 $("tn-tapi-active").textContent=lbl;
+$("tn-saved").hidden=!tnSlots.some(s=>s.baseUrl||s.clientId||s.secretSet||s.routeDn||s.enabled);
 $("tn-accept-banner").style.display=miss.length?"":"none";
-$("tn-accept-text").textContent=miss.length?"Slot "+miss.join(", ")+(miss.length>1?" are":" is")+" on, but nobody has accepted the 911 notes for it. It keeps working. Press Edit, then Save, to read and accept them.":"";
+$("tn-accept-text").textContent=miss.length?"Place "+miss.join(", ")+(miss.length>1?" are":" is")+" on, but nobody has accepted the 911 notes for it. It keeps working. Press Edit, then Save, to read and accept them.":"";
 }
 function tnEditSlot(i){
 tnSelectSlot(i);
 setMsg(tnSlotMsg,"","");
+$("tn-tapi-baseurl").focus();
 }
 function tnSecretState(set){
 var el=$("tn-tapi-secret-state");
@@ -133,8 +135,13 @@ tnShowTest(tnSelected);
 function tnUpdateEditMeta(){
 if(!tnSlots.length)return;
 var s=tnSlots[tnSelected]||{};
-$("tn-tapi-edit-title").textContent="Provider details, slot "+(tnSelected+1)+(s.active?" (in use)":"");
+$("tn-tapi-edit-title").textContent="Provider details"+(tnSelected||s.active?", place "+(tnSelected+1):"")+(s.active?" (in use)":"");
 tnSetOff("tn-tapi-test",!(canWrite()&&s.active&&s.implemented));
+/* Only what makes sense for this place is offered. */
+var has=!!(s.baseUrl||s.clientId||s.secretSet||s.routeDn);
+$("tn-tapi-activate").hidden=!has||s.active;
+$("tn-tapi-test").hidden=$("tn-test-hint").hidden=!(s.active&&s.implemented);
+$("tn-tapi-clear").hidden=!has;
 }
 function tnSaveSlot(){
 if(!tnGuard()||!tnSlots.length)return;
@@ -159,7 +166,7 @@ routeDn:$("tn-tapi-routedn").value.trim()
 };
 if(accepted)f.acceptLimitations=String(tnAcceptVer);
 var q=new URLSearchParams(f).toString();
-tnThen(put("/api/telephony-config/"+i,q),tnSlotMsg,"Slot "+(i+1)+" saved.",()=>tnFetchSlots(false));
+tnThen(put("/api/telephony-config/"+i,q),tnSlotMsg,"Saved in place "+(i+1)+".",()=>tnFetchSlots(false));
 }
 function tnActivate(i){
 if(!tnGuard()||!tnSlots.length)return;
@@ -171,7 +178,7 @@ tnActivateNow(i,true);
 });
 }
 function tnActivateNow(i,accepted){
-tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Slot "+(i+1)+" is in use now.",()=>tnFetchSlots(true));
+tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Place "+(i+1)+" is in use now.",()=>tnFetchSlots(true).then(()=>{var b=$("tn-tapi-body").querySelectorAll("tr")[i];if(b)b.querySelector("button").focus();}));
 }
 function tnShowTest(i){
 if(i!==tnSelected)return;
@@ -183,7 +190,7 @@ function tnTestSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
 var s=tnSlots[i]||{};
-if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Slot "+(i+1)+" has to be in use and connected first.","");
+if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Place "+(i+1)+" has to be in use and connected first.","");
 var btn=$("tn-tapi-test");
 btn.setAttribute("aria-disabled","true");
 btn.textContent="Dialing…";
@@ -199,7 +206,7 @@ tnUpdateEditMeta();
 function tnClearSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
-ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Slot "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
+ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Place "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
 }
 function tnFetchTrunk(){
 return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);

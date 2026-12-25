@@ -5,8 +5,8 @@
 <h2>Add or change a group</h2>
 <div class="box">
   <div class="field"><label for="ch-grp-ext">The group’s number</label><input id="ch-grp-ext" type="text" inputmode="numeric" autocomplete="off" placeholder="600"></div>
-  <b>Which phones?</b>
-  <div class="chips" id="ch-grp-pick"></div>
+  <b id="ch-grp-pick-t">Which phones?</b>
+  <div class="chips" id="ch-grp-pick" role="group" aria-labelledby="ch-grp-pick-t"></div>
   <details><summary>Type numbers instead</summary><div class="field"><label for="ch-grp-members">Phone numbers in the group</label><input id="ch-grp-members" type="text" autocomplete="off" placeholder="1001,1002" aria-describedby="ch-grp-hint"></div></details>
   <div class="field"><label for="ch-grp-mode">How they ring</label>
     <select id="ch-grp-mode"><option value="ringall">All at once</option><option value="hunt">One after another</option></select></div>

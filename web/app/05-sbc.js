@@ -6,4 +6,4 @@ document.querySelector("nav b").textContent="Pocket-Dial SBC";
 document.querySelector('.line[data-sec="trunks-numbers"] strong').textContent="3CX";
 document.querySelector('.line[data-sec="trunks-numbers"] small').textContent="The phone system this box connects to";
 document.querySelector("#sec-trunks-numbers h1").textContent="3CX";
-document.querySelector('.line[data-sec="emergency"] small').textContent="911 goes out through 3CX";
+document.querySelector('.line[data-sec="emergency"] small').textContent="911 goes out through 3CX once it is connected";

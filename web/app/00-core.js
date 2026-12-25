@@ -112,6 +112,14 @@ var sig={
  traceErr:store.signal(""),
  nav:store.signal("")};
 /* ---- messages: inline (setMsg), toast, confirm ---- */
+/* Writes only a real change: a live region written again with the same words can be read out again. */
+function setText(e,t){
+ if(e.textContent!==t)e.textContent=t;
+}
+/* Reads a sentence out to a screen reader without showing it. */
+function say(t){
+ $("say").textContent=t;
+}
 /* Solid fill is for device faults (5xx, or no HTTP status at all). A 4xx is a refusal or bad input: grey. */
 function msgCls(e){return e&&e.status>=400&&e.status<500?"":"err";}
 function fm(id,pre){
@@ -121,7 +129,7 @@ function setMsg(id,txt,cls){
  var e=$(id);
  if(!e)return;
  e.setAttribute("role",cls==="err"?"alert":"status");
- e.textContent=txt||"";
+ setText(e,txt||"");
  e.className="msg"+(cls?" "+cls:"");
 }
 /* A short state word. cls: p1 broken, p2 needs a look, live a call. */
@@ -138,19 +146,22 @@ ui.toast=(text,kind)=>{
  p.addEventListener("click",gone);
  host.appendChild(p);
  while(host.children.length>3)host.firstChild.remove();
- setTimeout(gone,err?15000:6000);};
+ /* It stays while it is pointed at or has the keyboard. */
+ const later=()=>{if(p.matches(":hover,:focus"))setTimeout(later,2000);else gone();};
+ setTimeout(later,err?15000:6000);};
 function showDlg(d){
  if(d.open)return;
  if(d.showModal)d.showModal();else d.setAttribute("open","");
 }
 /* Something that cannot be undone takes two presses of the same button: the first turns it red and asks, the
-   second does it. It goes back by itself after 10 s. One button asks at a time. */
+   second does it. It goes back by itself after 20 s. One button asks at a time. A held key or a double click
+   counts as one press. */
 var armCur=null;
 function armPaint(b,on){
  if(on){b._t=b.textContent;b._a=b.getAttribute("aria-label");}
  b.classList.toggle("armed",on);
  b.textContent=on?"Sure? Press again":b._t;
- if(on)b.setAttribute("aria-label",b._armLabel+": press again to confirm");
+ if(on)b.setAttribute("aria-label","Sure? Press again: "+b._armLabel);
  else if(b._a)b.setAttribute("aria-label",b._a);
  else b.removeAttribute("aria-label");
 }
@@ -162,12 +173,19 @@ ui.disarm=b=>{
  armPaint(b,false);};
 ui.arm=(b,label,onExec)=>{
  if(!b)return;
- if(b._armT){ui.disarm(b);onExec();return;}
+ if(b._armT){
+  if(Date.now()-b._armAt<500)return;
+  ui.disarm(b);
+  onExec();
+  return;}
  b._armLabel=label;
  ui.disarm(armCur);
  armCur=b;
  armPaint(b,true);
- b._armT=setTimeout(()=>ui.disarm(b),10000);};
+ b._armAt=Date.now();
+ say("Press again to confirm: "+label);
+ b._armT=setTimeout(()=>{ui.disarm(b);say("Cancelled. Nothing changed.");},20000);};
+document.addEventListener("keydown",e=>{if(e.repeat&&e.key==="Enter"&&e.target.closest("button"))e.preventDefault();},true);
 /* The dialog asks a question the server raised (409 confirm=LOCKOUT) or a reload; destructive actions never use it. */
 var confirmRes=null;
 ui.confirm=(title,line,actionLabel)=>{
@@ -258,6 +276,7 @@ document.addEventListener("click",e=>{
  e.stopPropagation();
  gateDenied(n);},true);
 /* ---- networking ---- */
+var NO_ANSWER="The box didn’t answer. Try again in a moment.";
 /* up={blob,onprog} sends an XHR upload with progress; both paths resolve to {ok,status,text()}. */
 function wire(method,path,bs,up){
  if(up)return new Promise((res,rej)=>{
@@ -276,7 +295,7 @@ function wire(method,path,bs,up){
   if(bs){
    o.headers["Content-Type"]="application/x-www-form-urlencoded";
    o.body=bs;}}
- return fetch(path,o);
+ return fetch(path,o).catch(()=>{throw new Error(NO_ANSWER);});
 }
 /* Resolves with the parsed body ({} when empty). 401 ends the session, 403 asks for a reload,
    a 409 from POST /api/registrar asks to confirm LOCKOUT and resends, anything else is the server's message. */
@@ -347,6 +366,8 @@ poll.register=(path,ms,fn,always)=>{
  return e;};
 /* ---- fetchers owned by core; sections subscribe to the signals ---- */
 function setOnline(ok){
+ if(ok&&!sig.online.peek())document.querySelectorAll(".msg").forEach(e=>{if(e.textContent.indexOf(NO_ANSWER)>=0)e.textContent="";});
+ if(!ok)setupBanner("");
  sig.online.set(ok);
  $("offline").hidden=ok;
 }
@@ -372,19 +393,23 @@ function applyEmergencyRoute(d){
 /* #450: an absent field shows nothing; hidden while emergencyRoute is "none" (the route banner covers it).
    No emergencyRoute at all means the SIP engine is not running: say so, except during setup, where the
    setup banner does. */
+var offReads=0;
 function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
  /* #792: anchor route names 3CX; other routes restore the default sentence. */
  var t=$("e911-banner-text");
  if(!t)return;
  if(t._def===undefined)t._def=t.textContent;
+ /* Two reads in a row, and only once it is known that setup is done: at start-up this is true for a moment. */
  var off=d.emergencyRoute===undefined;
+ offReads=off?offReads+1:0;
  b.querySelector("a").hidden=off;
+ b.setAttribute("role",off?"alert":"status");
  if(off){
-  b.style.display=adminState.needsSetup?"none":"";
-  t.textContent="The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the box from Settings, Updates.";
+  b.style.display=adminState.needsSetup||!adminState.known||offReads<2?"none":"";
+  setText(t,"The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the box from Settings, Updates.");
   return;
  }
- t.textContent=d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def;
+ setText(t,d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def);
 }
 /* #167: wifiCapable is read from sig.status (applyApCapable in 82-wireless.js). Absent means capable. */
 function fetchCdr(){
@@ -438,17 +463,18 @@ function pollTrace(){
 /* The names, colors and passwords-on flags the box keeps. Read at login and again after each change. */
 function fetchPhones(){
  if(!canWrite()){sig.book.set([]);return Promise.resolve();}
- return getJson("/api/phones").then(d=>{sig.book.set(d.phones||[]);}).catch(e=>{ui.toast("Could not read your phones: "+e.message,"err");});
+ return getJson("/api/phones").then(d=>{sig.book.set(d.phones||[]);}).catch(e=>{if(e.message!==NO_ANSWER)ui.toast("Could not read your phones: "+e.message,"err");});
 }
 /* ---- admin session ---- */
 function setupBanner(txt){
  var b=$("setup-banner");
  if(!b)return;
- b.textContent=txt;
+ setText(b,txt);
  b.style.display=txt?"":"none";
 }
 function fetchAdminStatus(){
  return fetch("/api/admin/status",{credentials:"same-origin"}).then(rj).then(d=>{
+  adminState.known=true;
   adminState.needsSetup=!!d.needsSetup;
   adminState.loggedIn=!!d.authenticated;
   adminState.role=d.authenticated?(d.role||"sysop"):"";
@@ -457,7 +483,7 @@ function fetchAdminStatus(){
   if(adminState.loggedIn)adminState.expired=false;
   adminChanged();
   setupBanner(adminState.needsSetup?"Phones can’t connect until you choose a password. No call works until then, including 911.":"");
- }).catch(e=>{setupBanner("Could not read admin status: "+e.message);});
+ }).catch(e=>{if(sig.online.peek()&&!(e instanceof TypeError))setupBanner("Could not read admin status: "+e.message);});
 }
 function renderAdminBar(){
  var a=adminState;
@@ -493,13 +519,14 @@ function openLogin(note){
  var d=$("login-dlg");
  setMsg("login-msg",note||"","");
  showDlg(d);
- $($("login-user").value?"login-pass":"login-user").focus();
+ if($("login-user").value!=="admin")$("login-more").open=true;
+ $("login-pass").focus();
 }
 function adminLogin(userId,passId,msgId){
  var user=$(userId).value,pass=$(passId).value;
- if(!user||!pass){setMsg(msgId,"Enter your username and password.","");return Promise.resolve(false);}
+ if(!user||!pass){setMsg(msgId,"Enter your password.","");return Promise.resolve(false);}
  $(passId).value="";
- return adminSignIn(user,pass,msgId,"That password or username isn’t right.");
+ return adminSignIn(user,pass,msgId,"That password isn’t right.");
 }
 function adminSignIn(user,pass,msgId,refused){
  return fetch("/api/admin/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:formBody({username:user,password:pass})}).then(r=>{
@@ -518,7 +545,7 @@ function adminSignIn(user,pass,msgId,refused){
    fetchAdminStatus();
    return true;});
  }).catch(e=>{
-  setMsg(msgId,"Login failed: "+e.message,"");
+  setMsg(msgId,e instanceof TypeError?NO_ANSWER:"Login failed: "+e.message,"");
   return false;});
 }
 function adminLogout(){
@@ -568,15 +595,17 @@ function adminCompleteSetup(){
    data-under. The setup steps take the whole screen, without the menu. */
 var nav={current:"",arg:""};
 nav.render=()=>{
- var setup=adminState.needsSetup,sec=$("sec-"+nav.current),under=sec&&sec.getAttribute("data-under")||nav.current;
- document.body.classList.toggle("wiz",setup||nav.current==="add");
+ var setup=adminState.needsSetup,out=!setup&&adminState.known&&!adminState.loggedIn&&/^(add|phone)$/.test(nav.current),sec=$("sec-"+nav.current),under=sec&&sec.getAttribute("data-under")||nav.current;
+ document.body.classList.toggle("wiz",setup||(nav.current==="add"&&!out));
+ $("need-login").hidden=!out;
  $("view-setup").hidden=!setup;
- SECS.forEach(name=>{$("sec-"+name).hidden=setup||name!==nav.current;});
+ SECS.forEach(name=>{$("sec-"+name).hidden=setup||out||name!==nav.current;});
  document.querySelectorAll("#nav [data-sec]").forEach(a=>{
   if(a.getAttribute("data-sec")===under)a.setAttribute("aria-current","page");
   else a.removeAttribute("aria-current");});};
 nav.show=(name,focus,replace)=>{
- var at=String(name).split("/"),arg=decodeURIComponent(at.slice(1).join("/"));
+ var at=String(name).split("/"),arg=at.slice(1).join("/");
+ try{arg=decodeURIComponent(arg);}catch(e){arg="";}
  name=SECS.indexOf(at[0])<0?SECS[0]:at[0];
  var key=name+(arg?"/"+encodeURIComponent(arg):""),changed=nav.key!==key;
  nav.current=name;
@@ -588,7 +617,7 @@ nav.show=(name,focus,replace)=>{
   else location.hash=key;}
  var sec=$("sec-"+name),h=sec.querySelector("h1");
  document.title=(h&&h.textContent||name)+" - Pocket-Dial";
- if(changed){sig.nav.set(key);poll.sync();scrollTo(0,0);}
+ if(changed){ui.disarm(armCur);sig.nav.set(key);poll.sync();scrollTo(0,0);}
  if(focus&&!adminState.needsSetup)sec.focus({preventScroll:true});};
 function hashSection(){
  var h=location.hash.slice(1);

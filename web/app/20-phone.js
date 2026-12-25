@@ -6,13 +6,25 @@ var one={ext:"",edit:false,busy:{},key:"",asking:"",ringing:false};
 function oneBody(more){
   return Object.assign({extension:one.ext},more);
 }
-/* Sends one change, holds that control still until the next status read shows it, and says so if it is refused. */
+/* The message goes right under the control it is about, or under the name. */
+function oneSay(id,txt,cls){
+  var row=id&&$(id)&&$(id).closest(".line"),m=$("one-msg");
+  if(row)row.after(m);else $("one-line").after(m);
+  setMsg("one-msg",txt,cls);
+}
+/* Sends one change, holds that control still until the next status read shows it. A refusal puts the control back
+   to what the box has, even while it is in use, and says why. */
 function oneSend(id,path,body,done){
   var ext=one.ext;
   one.busy[id]=true;
-  setMsg("one-msg","","");
-  return post(path,oneBody(body)).then(()=>{if(done)ui.toast(done,"ok");},e=>{if(one.ext===ext)setMsg("one-msg","Not saved: "+e.message,msgCls(e));})
-    .then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{delete one.busy[id];one.key="";onePaint();});
+  oneSay("","","");
+  return post(path,oneBody(body)).then(()=>{if(done)ui.toast(done,"ok");},e=>{if(one.ext===ext)oneSay(id,"Not saved. "+e.message,msgCls(e));})
+    .then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{
+      delete one.busy[id];
+      if($(id))$(id).dataset.ext="";
+      one.key="";
+      onePaint();
+    });
 }
 function oneSwitch(id,on){
   if(!one.busy[id])$(id).setAttribute("aria-checked",String(!!on));
@@ -51,14 +63,16 @@ function onePaint(){
   var name=phoneName(p),line=phoneLine(p,m);
   $("one-name").textContent=name;
   document.title=name+" - Pocket-Dial";
-  $("one-line").textContent=line[0]==="live"?line[1]+".":!p.reg?"Not connected. Show its setup code to connect a phone.":p.dnd?"Not taking calls right now.":p.fwd.always?"Every call goes to "+nameOf(p.fwd.always,m)+".":"Other phones reach it by dialing "+p.ext+".";
+  $("one-line").textContent=line[0]==="live"?line[1]+".":!p.reg?"Not connected yet.":p.dnd?"Not taking calls right now.":p.fwd.always?"Every call goes to "+nameOf(p.fwd.always,m)+".":"Other phones reach it by dialing "+p.ext+".";
   var art=$("one-art");
   art.textContent="";
-  art.append(phoneSvg(p.color,p.st==="Connected"));
+  art.append(phoneSvg(p.color,p.st==="Connected"||p.st==="Held"));
   art.className=(one.ringing||(p.st==="Invited"&&!p.caller)?"shake":"")+(p.reg?"":" ph off");
   $("one-ring").hidden=!p.reg;
+  $("one-code").textContent=p.reg?"Show setup code":"Finish setting up";
+  $("one-code").className=p.reg?"btn w":"btn btn-primary";
   $("one-ring").textContent=one.ringing?"Stop ringing":"Ring it now";
-  $("one-hang").hidden=!inCall(p);
+  $("one-hang").hidden=p.st!=="Connected"&&p.st!=="Held";
   oneSwitch("one-dnd",p.dnd);
   oneSwitch("one-vm",p.vm);
   oneSwitch("one-outside",p.outside);
@@ -70,11 +84,12 @@ function onePaint(){
   oneSelect("one-timeout",now,secs.map(s=>[s,s+" seconds"]));
   $("one-vm-hint").textContent=p.vm?"When nobody answers, or it’s busy":"Off: callers can’t leave a message";
   $("one-vm-how").hidden=!p.vm;
+  /* "secured" without a password set here: the box asks this phone for one, and this page does not know it. */
   var on=p.password;
   $("one-pw-on").hidden=!on||one.edit;
   $("one-pw-form").hidden=on&&!one.edit;
   $("one-pw-cancel").hidden=!on;
-  $("one-pw-why").textContent=on?"Type a new password. The phone has to be set up again with it.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
+  $("one-pw-why").textContent=on?"Type a new password. The phone has to be set up again with it.":p.secured?"This box asks this phone for a password, and none was set on this page. If the phone can’t connect, set one here.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
   if(document.activeElement!==$("one-new")&&$("one-new").dataset.ext!==one.ext+name){$("one-new").value=p.name;$("one-new").dataset.ext=one.ext+name;}
   paintPicker(null,$("one-cols"),"",p.color,(k,v)=>oneSaveLook(phoneIndex()[one.ext].name,v));
   $("one-addr").textContent=p.reg&&p.addr?"Number "+p.ext+", connected from "+p.addr:"Number "+p.ext;
@@ -83,34 +98,57 @@ function oneSaveLook(name,color){
   if(!canWrite()){openLogin("Log in to change this.");return;}
   oneSend("look","/api/phones",{name:name||"Phone "+one.ext,color:color});
 }
-function oneForward(trigger,target){
+/* Closes "Send to which number?" and puts the keyboard back on the list that opened it. */
+function oneAskEnd(){
+  var s=one.asking&&$(one.asking);
   one.asking="";
+  if(s&&!$("one-other").hidden)s.focus();
   $("one-other").hidden=true;
+}
+function oneForward(trigger,target){
+  oneAskEnd();
   oneSend("one-"+trigger,"/api/forward",{trigger:trigger,target:target});
 }
+/* Arrow keys pass over every choice on the way, so with the keyboard a choice counts on Enter or on leaving. */
 ["always","noanswer","busy","timeout"].forEach(t=>{
-  $("one-"+t).addEventListener("change",e=>{
-    if(e.target.value!=="?"){oneForward(t,e.target.value);return;}
+  var s=$("one-"+t),keys=false,wait=false;
+  const take=()=>{
+    wait=false;
+    if(s.value!=="?"){oneForward(t,s.value);return;}
     one.asking="one-"+t;
+    s.closest(".line").after($("one-other"));
+    setMsg("one-other-msg","","");
     $("one-other").hidden=false;
     $("one-other-num").value="";
     $("one-other-num").focus();
+  };
+  s.addEventListener("pointerdown",()=>{keys=false;});
+  s.addEventListener("keydown",e=>{
+    if(e.key==="Enter"&&wait){e.preventDefault();take();}
+    else if(e.key!=="Tab"&&e.key!=="Shift")keys=true;
   });
+  s.addEventListener("change",()=>{
+    if(!keys){take();return;}
+    wait=true;
+    oneSay("one-"+t,"Press Enter to save.","");
+  });
+  s.addEventListener("blur",()=>{if(wait)take();});
 });
 $("one-other-save").addEventListener("click",()=>{
   var v=$("one-other-num").value.replace(/[\s().-]/g,"");
-  if(!/^[+]?[\d*#]{2,20}$/.test(v)){setMsg("one-msg","That isn’t a number this phone could dial.","");return;}
+  if(!/^[+]?[\d*#]{2,20}$/.test(v)){setMsg("one-other-msg","Use digits only, like 1002 or 5550101234.","");$("one-other-num").focus();return;}
   oneForward(one.asking.slice(4),v);
 });
-$("one-other-no").addEventListener("click",()=>{one.asking="";$("one-other").hidden=true;one.key="";onePaint();});
+$("one-other-no").addEventListener("click",()=>{var s=$(one.asking);oneAskEnd();s.dataset.ext="";one.key="";onePaint();});
 $("one-dnd").addEventListener("click",()=>{oneSend("one-dnd","/api/dnd",{on:oneFlip("one-dnd")?1:0});});
 $("one-vm").addEventListener("click",()=>{oneSend("one-vm","/api/voicemail",{on:oneFlip("one-vm")?1:0});});
 $("one-outside").addEventListener("click",()=>{oneSend("one-outside","/api/phones/outside",{on:oneFlip("one-outside")?1:0});});
 $("one-code").addEventListener("click",()=>{nav.show("add/"+encodeURIComponent(one.ext),true);});
-$("one-hang").addEventListener("click",e=>{ui.arm(e.target,"Hang up its call",()=>oneSend("kill","/api/kill",{},"Hung up."));});
+$("one-hang").addEventListener("click",e=>{ui.arm(e.target,"Hang up its call",()=>{$("one-name").focus();oneSend("kill","/api/kill",{},"Hung up.");});});
 $("one-new-save").addEventListener("click",()=>{
   var v=$("one-new").value.trim(),p=phoneIndex()[one.ext];
-  if(!v){setMsg("one-msg","A phone needs a name.","");return;}
+  if(!nameFits(v)){oneSay("","That name is too long.","");$("one-new").focus();return;}
+  if(!v){oneSay("","A phone needs a name.","");$("one-new").focus();return;}
   $("one-new").blur();
   oneSaveLook(v,p.color);
 });
@@ -119,40 +157,43 @@ $("one-ring").addEventListener("click",()=>{
   one.ringing=!stop;
   one.key="";
   onePaint();
-  post("/api/phones/ring",stop?oneBody({stop:1}):oneBody()).catch(e=>{one.ringing=false;one.key="";onePaint();setMsg("one-msg","Could not ring it: "+e.message,msgCls(e));});
+  post("/api/phones/ring",stop?oneBody({stop:1}):oneBody()).catch(e=>{one.ringing=false;one.key="";onePaint();oneSay("","Could not ring it. "+e.message,msgCls(e));});
 });
 $("one-pw-make").addEventListener("click",()=>{$("one-pw").value=makePassword();});
 $("one-pw-change").addEventListener("click",()=>{one.edit=true;onePaint();$("one-pw").focus();});
-$("one-pw-cancel").addEventListener("click",()=>{one.edit=false;$("one-pw").value="";onePaint();});
+$("one-pw-cancel").addEventListener("click",()=>{one.edit=false;$("one-pw").value="";setMsg("one-pw-msg","","");onePaint();$("one-pw-change").focus();});
 $("one-pw-save").addEventListener("click",()=>{
-  var v=$("one-pw").value;
+  var v=$("one-pw").value,ext=one.ext;
   if(!/^[\x21-\x7e]{8,32}$/.test(v)){setMsg("one-pw-msg","Use 8 to 32 letters, numbers or symbols, with no spaces.","");return;}
   setMsg("one-pw-msg","Saving…","");
   post("/api/phones/password",oneBody({password:v})).then(()=>fetchPhones()).then(()=>{
+    if(one.ext!==ext)return;
     one.edit=false;
     $("one-pw").value="";
     setMsg("one-pw-msg","","");
     /* The phone has to learn the new password: go straight to its code. */
-    addPassFor={ext:one.ext,pass:v};
-    nav.show("add/"+encodeURIComponent(one.ext),true);
-  }).catch(fm("one-pw-msg","Not saved: "));
+    addPassFor={ext:ext,pass:v};
+    nav.show("add/"+encodeURIComponent(ext),true);
+  }).catch(fm("one-pw-msg","Not saved. "));
 });
 $("one-pw-off").addEventListener("click",e=>{ui.arm(e.target,"Turn the password off",()=>{
-  post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();}).catch(fm("one-pw-msg","Not changed: "));
+  post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
 });});
 $("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
-  var name=$("one-name").textContent;
-  post("/api/phones/remove",oneBody()).then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{ui.toast(name+" was removed.","ok");nav.show("phones",true);}).catch(fm("one-msg","Not removed: "));
+  var name=$("one-name").textContent,ext=one.ext;
+  post("/api/phones/remove",oneBody()).then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{ui.toast(name+" was removed.","ok");if(one.ext===ext)nav.show("phones",true);}).catch(e=>oneSay("","Not removed. "+e.message,msgCls(e)));
 });});
 store.effect(()=>{
   var n=sig.nav.get(),here=/^phone\//.test(n);
   sig.status.get();sig.book.get();sig.admin.get();
+  if(one.ringing&&one.ext&&(!here||one.ext!==nav.arg)){one.ringing=false;post("/api/phones/ring",oneBody({stop:1})).catch(()=>{});}
   if(!here){one.ext="";return;}
   if(one.ext!==nav.arg){
     Object.assign(one,{ext:nav.arg,edit:false,busy:{},key:"",asking:"",ringing:false});
     $("one-other").hidden=true;
     $("one-pw").value="";
-    ["one-msg","one-pw-msg"].forEach(i=>setMsg(i,"",""));
+    oneSay("","","");
+    setMsg("one-pw-msg","","");
     fetchPhones();
   }
   onePaint();

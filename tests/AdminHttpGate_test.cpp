@@ -1228,8 +1228,8 @@ TEST(Dashboard, HttpMethodSurfacesTheServersErrorMessage)
 TEST(Dashboard, SecureNamesThePhonesItWouldCutOffAndNeedsTwoPresses)
 {
 	const std::string page = indexPage();
-	EXPECT_NE(page.find("<option value=\"secure\">"), std::string::npos);
-	EXPECT_NE(page.find("Phones that have none stop working until you set one."), std::string::npos);
+	EXPECT_NE(page.find("name=\"reg-mode\" value=\"secure\">"), std::string::npos);
+	EXPECT_NE(page.find("Phones that have none stop working until you set one on their page."), std::string::npos);
 	const std::string save = jsFunction(page, "devSaveMode");
 	const size_t names = save.find("filter(p=>!p.password&&!p.secured).map(phoneName)");
 	const size_t arm = save.find("ui.arm($(\"reg-mode-save\")");

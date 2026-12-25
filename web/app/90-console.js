@@ -2,7 +2,7 @@
    syslog. Core owns the trace polling (startTrace, stopTrace, sig.trace*). Helpers mnt*: 84-updates.js.
    Routes: GET /api/pcap, GET and POST /api/syslog, GET /api/coredump(/info), POST /api/coredump/erase. */
 var CON_TRACE_MAX=200;
-var conKey="";
+var conKey="",conSeq=-1;
 
 /* rows: [label, value]. Values are text from the box. */
 function conRows(id,rows){
@@ -32,11 +32,14 @@ var box=$("con-trace"),end=box.scrollHeight-box.scrollTop-box.clientHeight<40;
 $("con-trace-btn").textContent=on?"Stop watching":"Start watching";
 setMsg("con-trace-state",on&&err?"Lost touch, trying again: "+err:"",err?"err":"");
 box.hidden=!on;
-box.textContent="";
-if(!on)return;
 var list=(recs||[]).slice(-CON_TRACE_MAX);
-if(!list.length)box.append(dom("p",{class:"hint",text:"Nothing yet. Make a call."}));
-list.forEach(r=>{box.append(conTraceLine(r));});
+if(!on||!list.length||list[list.length-1].seq<conSeq){box.textContent="";conSeq=-1;}
+if(!on)return;
+if(!list.length){box.append(dom("p",{class:"hint",text:"Nothing yet. Make a call."}));return;}
+if(conSeq<0)box.textContent="";
+/* Only what is new is added, so the messages stay put while they are read. */
+list.filter(r=>r.seq>conSeq).forEach(r=>{box.append(conTraceLine(r));conSeq=r.seq;});
+while(box.children.length>CON_TRACE_MAX)box.firstChild.remove();
 if(end)box.scrollTop=box.scrollHeight;
 }
 function conTraceToggle(){

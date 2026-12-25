@@ -146,6 +146,7 @@ function rtDeleteRule(r,btn){
   ui.arm(btn,"Delete",()=>{
     post("/api/dialplan","pattern="+encodeURIComponent(r.pattern)+"&target=").then(()=>{
       if($("rt-pattern").readOnly&&$("rt-pattern").value===r.pattern)rtCancelEdit();
+      $("rt-form-title").focus();
       setMsg("rt-dp-msg","Rule "+r.pattern+" deleted.","ok");
       fetchStatus();
     }).catch(e=>{
@@ -161,14 +162,14 @@ function rtSbcLoad(){
     for(var i=0;i<max;i++){
       var o=mk("option");
       o.value=String(i);
-      o.textContent="Slot "+(i+1);
+      o.textContent="Place "+(i+1);
       sel.appendChild(o);
     }
     if(!max)throw new Error("this build has no telephony slots");
     var route=Number(d.route)||0;
     sel.value=String(route);
     $("rt-sbc-enabled").checked=!!d.enabled;
-    $("rt-sbc-current").textContent=(d.enabled?"On":"Off")+", slot "+(route+1);
+    $("rt-sbc-current").textContent=(d.enabled?"On":"Off")+", place "+(route+1);
     rtSbcReady=true;
     rtAria("rt-sbc-save",!canWrite());
     return true;

@@ -37,10 +37,10 @@ function setRender(){
   if(!d)return;
   var route=d.emergencyRoute,bad=healthNow(),rules=(d.dialplan||[]).length,groups=(d.groups||[]).length;
   setVal("set-911",route==="none"?"Not working":route==="anchor"?(d.e911Configured===false?"Nobody is told":"Line is set"):"Phones are off",route==="anchor"&&d.e911Configured!==false?"":"bad");
-  setVal("set-line",route==="anchor"?"Set up":"None");
+  setVal("set-line",route==="anchor"?"Set up":"");
   setVal("set-rules",canWrite()?rules?rules+(rules===1?" rule":" rules"):"None":"");
   setVal("set-groups",canWrite()&&groups?groups+(groups===1?" group":" groups"):"");
-  setVal("set-version",d.version||"");
+  setVal("set-version",String(d.version||"").split("-")[0]);
   setVal("set-health",bad.length?"Needs a look":"All good",bad.length?"bad":"");
   $("set-wifi-line").hidden=d.wifiCapable===false;
   setVal("set-wifi",setExtra.ap===undefined?"":setExtra.ap?"Locked":"Open",setExtra.ap===false?"bad":"");

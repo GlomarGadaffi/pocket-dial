@@ -83,15 +83,18 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 .back::before{content:'\2039';margin-right:7px}
 .btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 0}
 .back{font-weight:650;min-height:44px;text-decoration:underline;text-underline-offset:3px;margin:0 0 8px}
-input:not([type=checkbox]):not([type=file]),select,textarea{font:inherit;font-size:18px;color:var(--ink);width:100%;border:2px solid var(--ink);border-radius:14px;padding:11px 14px;min-height:50px;background:#fff}
+input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font:inherit;font-size:18px;color:var(--ink);width:100%;border:2px solid var(--ink);border-radius:14px;padding:11px 14px;min-height:50px;background:#fff}
 input[type=file]{font:inherit;max-width:100%}
 input[type=file]::file-selector-button{font:inherit;font-weight:650;border:0;border-radius:99px;background:var(--sky);color:var(--ink);padding:10px 18px;margin-right:12px;cursor:pointer}
-input[type=checkbox]{width:22px;height:22px;accent-color:var(--live);flex:none;margin:0}
+input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(--live);flex:none;margin:0}
 input::placeholder{color:#66758a}
 [readonly]{background:#eef3f7}
 #setup-pass,#add-name{font-size:22px;border-radius:16px;margin:8px 0;padding:13px 16px}
 .field{margin:14px 0;max-width:520px}
 .field>label,.field>.lbl{display:block;font-weight:650;margin-bottom:6px}
+.opt+.opt{margin-top:12px}
+.opt strong,.opt small{display:block}
+.opt small{color:var(--mid);font-size:16px}
 .opt{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer}
 progress{width:220px;max-width:60%;height:14px;accent-color:var(--live)}
 details summary{cursor:pointer;font-weight:650;min-height:44px;padding-top:10px}
@@ -104,14 +107,18 @@ nav a[aria-current]{background:var(--ink);color:#fff}
 main{padding:36px clamp(18px,4vw,56px) 90px;max-width:1080px;min-width:0;width:100%}
 .wiz .app{display:block}
 .wiz nav{display:none}
-.wiz main{margin:auto}
+.wiz main{margin:auto;padding-top:clamp(22px,9vh,110px)}
+.wiz .two{align-items:start}
+.step{font-weight:700;margin:0 0 6px}
 .sos{display:flex;gap:14px;align-items:center;justify-content:space-between;background:#b3261a;color:#fff;border-radius:18px;padding:12px 12px 12px 20px;margin-bottom:24px}
 .sos .btn{flex:none;color:#8f1d10}
+.sos:not(.amber) :focus-visible{outline-color:#fff}
+.wiz .sos .btn{display:none}
 .sos.amber,.e911{background:#ffe08a;color:var(--ink)}
 .sos.amber .btn{color:var(--ink)}
 .e911{border-radius:18px;padding:12px 20px;margin-bottom:24px;font-weight:650}
 .msg{font-weight:650;margin:12px 0 0;overflow-wrap:anywhere}
-.msg:empty{display:none}
+.msg:empty{margin:0}
 .msg.err{color:var(--bad)}
 .msg.ok{color:var(--live)}
 .shelf{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:26px 18px;margin:30px 0 34px}
@@ -122,13 +129,15 @@ svg.set{width:100%;display:block;margin:auto;overflow:visible}
 .ph strong{display:block;font-size:20px;line-height:1.2;margin-top:8px;overflow-wrap:anywhere}
 .ph span{color:var(--mid)}
 .ph.live span{color:#08644a;font-weight:700}
-.ph.off svg.set{opacity:.38}
+.ph.off svg.set{opacity:.5;filter:saturate(.35)}
+.ph strong,.ph span{padding:0 8px}
+.ph.new svg.set{animation:land .5s cubic-bezier(.2,1.4,.4,1)}
+@keyframes land{from{transform:translateY(-18px) scale(1.25)}
+}
 .shake svg.set{animation:shake .16s linear infinite alternate}
 @keyframes shake{from{transform:rotate(-2.5deg)}
 to{transform:rotate(2.5deg)}
 }
-.plus{padding:0 0 84%;height:0;position:relative;border:3px dashed #6d8a9e;border-radius:26px;max-width:158px;margin:0 auto}
-.plus i{position:absolute;inset:0;display:grid;place-items:center;font:300 60px/1 system-ui;color:#4f6d82}
 #cord{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 #cord path{fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round}
 .box{background:#fff;border-radius:24px;padding:20px 24px;margin:0 0 16px}
@@ -143,6 +152,8 @@ h1+.box{margin-top:18px}
 .line strong{display:block}
 .line small{display:block;color:var(--mid);font-size:16px}
 a.line:hover strong{text-decoration:underline}
+a.line::after{content:'\203A';font-size:26px;line-height:1;color:var(--mid);flex:none}
+.line svg.set{width:46px;flex:none;margin:0}
 .val,.kvrow dd,.kvrow .v{color:var(--mid);text-align:right;margin:0;min-width:0;overflow-wrap:anywhere}
 .val.bad,.st.p1{color:var(--bad);font-weight:700}
 .val.live,.st.live{color:var(--live);font-weight:700}
@@ -174,10 +185,14 @@ a.line:hover strong{text-decoration:underline}
 .two .art svg.set{max-width:400px}
 .two .art b{display:block;font-size:22px;margin-top:14px;overflow-wrap:anywhere}
 .one{display:grid;grid-template-columns:240px minmax(0,1fr);gap:34px;align-items:start}
+.one{margin-top:18px}
+.one h2:first-child,.one .no-sbc>h2{margin-top:0}
 .one .side{display:flex;flex-direction:column;gap:10px;margin-top:18px}
 .qr{width:270px;max-width:100%;aspect-ratio:1;border-radius:24px;background:#fff;display:grid;place-items:center;text-align:center;font-weight:700;color:var(--mid);overflow:hidden}
+#add-wait{margin-top:14px}
+#add-way-scan+.msg+.box{margin-top:18px}
 .qr svg{width:100%;height:100%;display:block}
-.scroll{overflow-x:auto;max-width:100%}
+.scroll{position:relative;overflow-x:auto;max-width:100%}
 table{border-collapse:collapse;width:100%}
 th,td{padding:10px 14px 10px 0;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
 th{border-top:0;font-size:15px;font-weight:650;color:var(--mid);white-space:nowrap}
@@ -198,23 +213,51 @@ dialog .btns{justify-content:flex-end;margin-top:20px}
 .toast{display:block;width:100%;background:var(--ink);color:#fff;border-radius:16px;padding:14px 18px;margin-top:8px;font-weight:650;overflow-wrap:anywhere}
 .toast.err{background:#b3261a}
 .sbc .no-sbc{display:none}
-@media(max-width:760px){.app{display:block}
+.ways{display:grid;gap:12px;margin:18px 0}
+.ways button{background:#fff;border-radius:22px;padding:18px 22px;min-height:76px}
+.ways button:hover{background:#eef5f9}
+.ways strong{display:block;font-size:20px;line-height:1.25}
+.ways small{color:var(--mid);font-size:16px}
+.steps{margin:0 0 18px;padding-left:24px}
+.steps li{margin:8px 0;padding-left:4px}
+@media(min-width:901px){.shelf:not(:has(.ph:nth-of-type(5))){grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.shelf:not(:has(.ph:nth-of-type(5))) .ph svg.set{max-width:210px}
+}
+@media(max-width:900px){html{scroll-padding-bottom:84px}
+.app{display:block}
 nav{position:fixed;inset:auto 0 0;background:#fff;flex-direction:row;padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:4px;z-index:8;border-top:1px solid var(--line)}
 nav b{display:none}
 nav a{flex:1;text-align:center;padding:12px 2px;font-size:15px}
-main{padding:22px 18px 110px}
-.shelf{grid-template-columns:1fr 1fr;gap:20px 10px}
-.sos{align-items:flex-start;flex-direction:column;padding:16px}
+main{padding:22px 18px 110px;margin:auto}
+.shelf{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.toasts{bottom:84px}
+}
+@media(max-width:760px){.shelf{gap:22px 10px}
+.line:has(select),.line:has(.row-btns){flex-wrap:wrap}
+.line:has(.row-btns)>:first-child{flex-basis:100%}
+.cols{gap:8px}
+.cols button{width:44px;height:44px}
+.line select{width:100%;max-width:100%}
+.sos{padding:10px 10px 10px 16px;gap:10px;font-size:16px;line-height:1.3;margin-bottom:18px}
+.sos .btn{padding:8px 16px;min-height:44px}
 .two,.one{grid-template-columns:minmax(0,1fr);gap:22px}
-.two .art svg.set,.one svg.set{max-width:190px}
+.wiz main{padding-top:22px}
+.two .art{order:-1}
+.two .art svg.set{max-width:130px}
+.two .art b{margin-top:4px}
+.two .art .m{display:none}
+.one svg.set{max-width:190px}
 .one .side{flex-direction:row;flex-wrap:wrap}
 .box{padding:16px 18px}
-.toasts{bottom:84px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}
 }
 @media(forced-colors:active){.sw,.btn,.chips button{border:2px solid ButtonText}
-[aria-pressed=true],[aria-current],.sw[aria-checked=true]{outline:3px solid Highlight}
+.cols button,.dot,.sw,.sw::after,.chips button[aria-pressed=true],nav a[aria-current]{forced-color-adjust:none}
+.sw{background:Canvas}
+.sw::after{background:CanvasText;top:2px}
+.sw[aria-checked=true],.chips button[aria-pressed=true],.box .chips button[aria-pressed=true],nav a[aria-current]{background:Highlight;color:HighlightText}
+.sw[aria-checked=true]::after{background:HighlightText}
 }
 </style>
 </head>
@@ -239,36 +282,42 @@ main{padding:22px 18px 110px}
 <p class="m">First, a password, so only you can change things.</p>
 <form id="setup-form" autocomplete="on">
 <label for="setup-pass"><b>Password</b></label>
-<input id="setup-pass" name="password" type="text" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="8 or more characters" required>
+<input id="setup-pass" name="password" type="text" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="8 or more characters">
+<p class="msg" id="setup-msg"></p>
 <p class="m">Write it down. It’s shown here so you can check it. If you lose it, the only way back in is to erase the box.</p>
 <details>
-<summary>Username and keypad PIN</summary>
-<div class="field"><label for="setup-user">Username</label><input id="setup-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin" required></div>
+<summary>More choices (you can skip these)</summary>
+<div class="field"><label for="setup-user">Username</label><input id="setup-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin"></div>
 <div class="field"><label for="setup-pin">Keypad PIN, if you want one</label><input id="setup-pin" name="dtmfPin" type="text" inputmode="numeric" autocomplete="off" aria-describedby="setup-pin-h"></div>
 <p class="hint" id="setup-pin-h">For changing settings from a phone’s keypad. 4 to 16 digits, not starting with 11, 60, 69, 72, 73 or 80.</p>
 </details>
-<p class="msg" id="setup-msg"></p>
 <button type="submit" class="btn btn-primary" id="setup-save">Next</button>
 </form>
 </div>
 <div class="art" id="setup-art"></div>
 </div>
+<div id="need-login" hidden><h1>Log in to see this</h1><button class="btn btn-primary" onclick="openLogin('')">Log in</button></div>
 <section id="sec-phones" hidden tabindex="-1" aria-label="Phones">
-<h1 id="shelf-title" role="status">One moment…</h1>
+<h1 id="shelf-title">One moment…</h1>
+<p class="sr" id="shelf-say" role="status"></p>
 <p class="m" id="shelf-hint"></p>
-<button class="btn btn-primary" id="shelf-login" hidden onclick="openLogin('')">Log in</button>
+)html0";
+
+static const char PD_HTML_1[] =
+R"html1(<button class="btn btn-primary" id="shelf-login" hidden onclick="openLogin('')">Log in</button>
 <div class="shelf" id="shelf"><svg id="cord" aria-hidden="true"></svg></div>
 </section>
 <section id="sec-add" hidden tabindex="-1" aria-label="Set up a phone" data-under="phones">
 <div class="two">
 <div>
+<p class="m step" id="add-step"></p>
 <div id="add-1">
 <h1 id="add-title">Now, your first phone</h1>
 <label for="add-name"><b>What should we call it?</b></label>
 <input id="add-name" type="text" maxlength="20" placeholder="Kitchen" autocomplete="off">
-<div class="chips" id="add-ideas"></div>
-<b>Pick its color</b>
-<div class="cols" id="add-cols"></div>
+<div class="chips" id="add-ideas" role="group" aria-label="Name ideas"></div>
+<b id="add-cols-t">Pick its color</b>
+<div class="cols" id="add-cols" role="group" aria-labelledby="add-cols-t"></div>
 <details>
 <summary>Its number is <span id="add-num"></span></summary>
 <div class="field"><label for="add-ext">Other phones dial this to reach it</label><input id="add-ext" type="text" inputmode="numeric" autocomplete="off" maxlength="6"></div>
@@ -278,39 +327,63 @@ main{padding:22px 18px 110px}
 </div>
 <div id="add-2" hidden>
 <button class="back" id="add-back">Back</button>
-<h1>Scan this with the phone</h1>
-<p class="m">Any cell phone or tablet works. Join it to the same Wi-Fi as this box, then open its camera and point it here.</p>
+<h1 id="add-code-title"></h1>
+<p class="m" id="add-code-why"></p>
+<div class="ways" id="add-which">
+<button data-way="here"><strong>This phone, the one I’m holding</strong><small>Set it up right here</small></button>
+<button data-way="scan"><strong>A cell phone or tablet</strong><small>It scans a code</small></button>
+<button data-way="desk"><strong>A desk phone</strong><small>You type three things into it</small></button>
+</div>
+<div class="box" id="add-way-here" hidden>
+<h2>1. Get the free Linphone app</h2>
+<p class="m">Already have it? Go to step 2.</p>
+<div class="btns"><a class="btn" href="https://apps.apple.com/app/linphone/id360065638" target="_blank" rel="noopener">iPhone</a><a class="btn" href="https://play.google.com/store/apps/details?id=org.linphone" target="_blank" rel="noopener">Android</a></div>
+<p class="hint">If the store won’t open, you’re on the box’s own Wi-Fi, which has no internet. Use your normal Wi-Fi or cell data to get the app, then join the box’s Wi-Fi again and come back here.</p>
+<h2>2. Set it up</h2>
+<p class="m">This opens Linphone and fills everything in.</p>
+<a class="btn btn-primary" id="add-link" href="#add">Set up this phone</a>
+</div>
+<div id="add-way-scan" hidden>
+<ol class="steps">
+<li><b>Get the free Linphone app</b> on that phone, from the App Store or Play Store.</li>
+<li><b>Join it to the same Wi-Fi</b> as this box.</li>
+<li><b>Open its camera</b> and point it here.</li>
+</ol>
 <div class="qr" id="add-qr"></div>
-<p class="msg" id="add-code-msg"></p>
-<p style="margin-top:14px"><a id="add-link" href="#add">I’m on that phone right now</a></p>
-<details id="add-manual">
-<summary>It’s a desk phone, or I can’t scan</summary>
-<div class="box">
+</div>
+<div class="box" id="add-way-desk" hidden>
 <p class="m">Type these into the phone’s own settings. Some phones call the username an account or an extension.</p>
 <div class="line"><span>Server</span><b class="mono" id="add-server"></b></div>
 <div class="line"><span>Username</span><b class="mono" id="add-user"></b></div>
 <div class="line"><span>Password</span><b class="mono" id="add-pass"></b></div>
 </div>
-</details>
+<p class="msg" id="add-code-msg"></p>
+<div class="box" id="add-slow" hidden>
+<h2>Taking a while? Check these</h2>
+<div class="line"><span id="add-slow-app"><strong>Is the Linphone app on that phone?</strong><small>It won’t work without it</small></span></div>
+<div class="line"><span><strong>Is it on the same network as this box?</strong><small>Not cell data, and not a guest Wi-Fi</small></span></div>
+<div class="line" id="add-slow-new"><span><strong>Did the page on the phone say the code is too old?</strong><small>A code works for 15 minutes</small></span><button class="btn" id="add-new-code">New code</button></div>
+</div>
 <p class="m" id="add-wait" role="status"></p>
 <div class="btns"><button class="btn w" id="add-ring" hidden>Ring it</button><button class="btn w" id="add-later">Finish later</button></div>
 </div>
 <div id="add-3" hidden>
-)html0";
-
-static const char PD_HTML_1[] =
-R"html1(<h1 id="add-ring-title" role="status"></h1>
+<h1 id="add-ring-title"></h1>
 <p class="m" id="add-ring-text"></p>
 <div class="btns"><button class="btn btn-primary" id="add-yes">I heard myself</button><button class="btn w" id="add-no">I didn’t</button></div>
 </div>
 <div id="add-4" hidden>
-<h1>Let’s fix the sound</h1>
+<h1 id="add-help-title"></h1>
 <p class="msg" id="add-help-msg"></p>
-<div class="box">
+<div class="box" id="add-help-ring">
+<div class="line"><span><strong>Did the phone ring?</strong><small>If not, open the app on it and keep it on the screen. Some phones put it to sleep when the screen goes dark.</small></span></div>
+<div class="line"><span><strong>Did it ask to allow calls or notifications?</strong><small>Say yes. After that it’s in the phone’s settings, under the app.</small></span></div>
+<div class="line"><span><strong>It rang, but you missed it?</strong><small>Just try again</small></span></div>
+</div>
+<div class="box" id="add-help-sound">
 <div class="line"><span><strong>Turn the volume up</strong><small>On the phone itself, during the call</small></span></div>
 <div class="line"><span><strong>Let the app use the microphone</strong><small>The phone asks the first time. After that it’s in the phone’s settings, under the app.</small></span></div>
 <div class="line"><span><strong>Check it’s on the same Wi-Fi</strong><small>Not on cell data, and not on a guest network</small></span></div>
-<div class="line"><span><strong>Keep the app open</strong><small>Some phones put it to sleep when the screen goes dark</small></span></div>
 </div>
 <div class="btns"><button class="btn btn-primary" id="add-again">Ring it again</button><button class="btn w" id="add-skip">Finish anyway</button></div>
 </div>
@@ -321,7 +394,11 @@ R"html1(<h1 id="add-ring-title" role="status"></h1>
 <section id="sec-phone" hidden tabindex="-1" aria-label="Phone" data-under="phones">
 <button class="back" data-go="phones">All phones</button>
 <p class="m" id="one-none" hidden>That phone isn’t here any more.</p>
-<div class="one" id="one-body">
+<div id="one-body">
+<h1 id="one-name" tabindex="-1">Phone</h1>
+<p class="m" id="one-line" role="status"></p>
+<p class="msg" id="one-msg"></p>
+<div class="one">
 <div>
 <div id="one-art"></div>
 <div class="side">
@@ -331,9 +408,6 @@ R"html1(<h1 id="add-ring-title" role="status"></h1>
 </div>
 </div>
 <div>
-<h1 id="one-name">Phone</h1>
-<p class="m" id="one-line" role="status"></p>
-<p class="msg" id="one-msg"></p>
 <div class="no-sbc">
 <h2>When someone calls</h2>
 <div class="box">
@@ -344,7 +418,8 @@ R"html1(<h1 id="add-ring-title" role="status"></h1>
 <div class="line"><span><strong>If it’s busy</strong><small>Already on another call</small></span><select id="one-busy" aria-label="If it’s busy" data-needs="login"></select></div>
 <div class="line"><span><strong>Ring for outside calls</strong><small>Calls coming in from regular phone numbers</small></span><button class="sw" role="switch" id="one-outside" aria-label="Ring for outside calls" data-needs="login"></button></div>
 <div id="one-other" hidden>
-<div class="field"><label for="one-other-num" id="one-other-label">Send to which number?</label><input id="one-other-num" type="text" inputmode="tel" autocomplete="off"></div>
+<div class="field"><label for="one-other-num" id="one-other-label">Send to which number?</label><input id="one-other-num" type="text" inputmode="tel" autocomplete="off" aria-describedby="one-other-msg"></div>
+<p class="msg" id="one-other-msg"></p>
 <div class="btns"><button class="btn btn-primary" id="one-other-save">Save</button><button class="btn w" id="one-other-no">Cancel</button></div>
 </div>
 </div>
@@ -369,18 +444,19 @@ R"html1(<h1 id="add-ring-title" role="status"></h1>
 <div class="box">
 <label for="one-new"><b>What should we call it?</b></label>
 <div class="btns" style="margin:8px 0 16px"><input id="one-new" type="text" maxlength="20" autocomplete="off" style="flex:1 1 200px;width:auto"><button class="btn w" id="one-new-save" data-needs="login">Save name</button></div>
-<b>Pick its color</b>
-<div class="cols" id="one-cols"></div>
+<b id="one-cols-t">Pick its color</b>
+<div class="cols" id="one-cols" role="group" aria-labelledby="one-cols-t"></div>
 <p class="hint" id="one-addr"></p>
 </div>
 <button class="btn bad" id="one-remove" data-needs="login">Remove this phone</button>
+</div>
 </div>
 </div>
 </section>
 <section id="sec-calls" hidden tabindex="-1" aria-label="Calls">
 <h1>Calls</h1>
 <p class="m">Who called who, newest first.</p>
-<div id="calls-now-box" hidden><h2>Right now</h2><div class="box" id="calls-now"></div></div>
+<div id="calls-now-box" hidden><h2>Right now</h2><div class="box" id="calls-now" role="list"></div></div>
 <h2 id="calls-then" hidden>Earlier</h2>
 <div class="box" id="calls-list"></div>
 <p class="msg" id="calls-msg"></p>
@@ -396,7 +472,7 @@ R"html2(<section id="sec-codes" hidden tabindex="-1" aria-label="Dial codes">
 <div class="tricks">
 <div class="box"><div class="dial">999</div><h2>Ring every phone</h2><p class="m">Good for “dinner’s ready.” Whoever picks up first gets the call.</p></div>
 <div class="box"><div class="dial">777</div><h2>Hear yourself</h2><p class="m">Checks that a phone’s sound works.</p></div>
-<div class="box"><div class="dial">700</div><h2>Put a call on the shelf</h2><p class="m">Transfer a call to 700, then dial 700 from another phone to pick it up. 701 to 709 work too.</p></div>
+<div class="box"><div class="dial">700</div><h2>Park a call</h2><p class="m">While talking, transfer the call to 700. Then dial 700 from any other phone to pick it up. 701 to 709 work too.</p></div>
 <div class="box"><div class="dial">796</div><h2>Listen to your messages</h2><p class="m">Works on any phone with voicemail turned on.</p></div>
 <div class="box"><div class="dial">888</div><h2>Talk in a group</h2><p class="m">Everyone who dials 888 is in the same call.</p></div>
 <div class="box"><div class="dial">*60</div><h2>Do not disturb</h2><p class="m">Press it during any call. *80 turns it back off.</p></div>
@@ -425,7 +501,7 @@ R"html3(
 </div>
 <h2>This box</h2>
 <div class="box">
-<a class="line" href="#security" data-sec="security"><span><strong>Password</strong><small>For changing these settings</small></span><span class="val">Change</span></a>
+<a class="line" href="#security" data-sec="security"><span><strong>Password</strong><small>For changing these settings</small></span><span class="val"></span></a>
 <a class="line" href="#updates" data-sec="updates"><span><strong>Updates</strong><small>Put new software on the box, or restart it</small></span><span class="val" id="set-version"></span></a>
 <a class="line" href="#backup" data-sec="backup"><span><strong>Save a backup</strong><small>Phones, names and settings</small></span><span class="val"></span></a>
 <a class="line" href="#email" data-sec="email"><span><strong>Email alerts</strong><small>Where the box sends mail from</small></span><span class="val"></span></a>
@@ -437,19 +513,20 @@ R"html3(
 <section id="sec-emergency" hidden tabindex="-1" aria-label="911 calls" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1 id="sos-title">Make 911 work</h1>
-<p class="m">Your phones can call each other on their own. To reach 911 they need an outside line from a phone provider.</p>
+<p class="m">Your phones can call each other on their own. To reach 911 they need an outside line, and you have to sign up for one yourself. Right now the only kind that works is a 3CX phone system that has a phone provider.</p>
+<div class="box" id="sos-none"><b>Don’t have that? Then leave this as it is, and keep a cell phone close by for emergencies.</b> The red strip stays, so nobody forgets.</div>
 <div class="box">
 <div class="line"><span><strong>1. Connect your outside line</strong><small id="sos-route">Sign in with the details your provider gave you</small></span><a class="btn w" href="#trunks-numbers">Open</a></div>
 <div class="line"><span><strong>2. Give your provider your street address</strong><small>They pass it to 911, so help is sent to the right place. This box can’t do that for you.</small></span></div>
 <div class="line"><span><strong>3. Choose who is told</strong><small id="sos-told">When someone dials 911, these phones get an alert</small></span></div>
 <div class="line"><span><strong>4. Test it: dial 933</strong><small>A recording reads your address back. It never calls 911.</small></span></div>
 </div>
-<p><b>Until all four are done, use a cell phone for emergencies.</b> Done here means a route is set, not that a 911 call was tested.</p>
+<p><b>Until all four are done, use a cell phone for emergencies.</b> Even then, this page can’t prove that 911 works. Dial 933 to check.</p>
 <div id="sos-form">
 <h2>Who is told</h2>
 <div class="box">
 <p class="m">These phones get an alert when someone dials 911, so someone can meet the ambulance.</p>
-<div class="chips" id="e911-pick"></div>
+<div class="chips" id="e911-pick" role="group" aria-label="Phones that get an alert when someone dials 911"></div>
 <details><summary>Type numbers instead</summary><div class="field"><label for="e911-exts">Phone numbers to alert</label><input id="e911-exts" type="text" autocomplete="off" placeholder="1001, 1002"></div></details>
 <div class="field"><label for="e911-callback">Number 911 can call you back on</label><input id="e911-callback" type="text" inputmode="tel" autocomplete="off"></div>
 <div class="field"><label for="e911-location">Where this box is</label><input id="e911-location" type="text" autocomplete="off" placeholder="12 Oak Street, back office"></div>
@@ -466,21 +543,22 @@ R"html3(
 <div id="reg-in">
 <h2>New phones</h2>
 <div class="box">
-<div class="field"><label for="reg-mode">When a phone this box has never seen tries to connect</label>
-<select id="reg-mode">
-<option value="learn">Let it in (Learn)</option>
-<option value="secure">Only with a password (Secure)</option>
-</select></div>
+<div role="radiogroup" aria-label="Which phones can join" id="reg-mode">
+<label class="opt"><input type="radio" name="reg-mode" value="learn"><span><strong>Let new phones in</strong><small>Easy, and fine at home. The first phone to ask for a number gets it.</small></span></label>
+<label class="opt"><input type="radio" name="reg-mode" value="secure"><span><strong>Only phones with a password</strong><small id="reg-secure-why">Safer for a shop. Phones that have none stop working until you set one on their page.</small></span></label>
+</div>
+<details><summary>How a number is kept for one phone</summary>
 <div class="hint"><strong>Learn</strong> adopts an unknown phone on first contact, and locks the extension to that device on its next registration. A phone on another subnet can’t be locked. It protects a number if no other phone claimed it first. For real protection, set a password on the phone’s own page.</div>
-<p id="reg-secure-why">With Secure, every phone needs its password. Phones that have none stop working until you set one.</p>
+</details>
 <div class="btns"><button class="btn btn-primary" id="reg-mode-save" onclick="devSaveMode()">Save</button><span class="m">Now: <span id="reg-mode-cur">—</span></span></div>
 <div class="msg" id="reg-msg"></div>
 </div>
-<h2>Phones this box remembers</h2>
+<h2 id="reg-known" tabindex="-1">Phones this box remembers</h2>
 <div class="box">
-<div class="hint" id="reg-roster-note">A <strong>locked</strong> number belongs to that one phone. A <strong>shared</strong> one (a NAT router, or a phone moved while unlocked) never locks: forget it so the right phone can lock. <strong>Forget</strong> lets the next phone that asks take the number.</div>
+<p class="m"><strong>Forget</strong> makes the box let go of a phone, so another one can take its number.</p>
+<details><summary>What locked and shared mean</summary><div class="hint" id="reg-roster-note">A <strong>locked</strong> number belongs to that one phone. A <strong>shared</strong> one (a NAT router, or a phone moved while unlocked) never locks: forget it so the right phone can lock.</div></details>
 <div class="scroll"><table id="reg-roster">
-<thead><tr><th>Phone</th><th>Hardware address</th><th>State</th><th><span class="sr">Action</span></th></tr></thead>
+<thead><tr><th>Phone</th><th>Device ID</th><th>State</th><th><span class="sr">Action</span></th></tr></thead>
 <tbody id="reg-roster-body"></tbody>
 </table></div>
 <div class="btns"><button class="btn" onclick="devicesShown()">Refresh</button><button class="btn" id="reg-forget-all" aria-disabled="true" onclick="devForgetLearned()">Forget all</button></div>
@@ -555,7 +633,7 @@ R"html3(
 <section id="sec-trunks-numbers" hidden tabindex="-1" aria-label="Outside line" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1>Outside line</h1>
-<p class="m">Connect a phone provider to call regular numbers, and to reach 911.</p>
+<p class="m">Connect a phone provider to call regular numbers, and to reach 911. Right now that has to be a 3CX phone system.</p>
 <div class="msg" id="tn-gate"></div>
 <div class="sos amber" id="tn-accept-banner" role="alert" style="display:none"><span id="tn-accept-text"></span></div>
 <div id="sbc-slot">
@@ -569,32 +647,35 @@ R"html4(<p class="hint">SBC mode: host-tested only</p>)html4";
 static const char PD_HTML_5[] =
 R"html5(
 </div>
+<h2 id="tn-tapi-edit-title">Provider details</h2>
+<div class="box">
+<p class="m">Your provider gives you these four things. Copy them in exactly.</p>
+<div class="field"><label for="tn-tapi-baseurl">Web address</label><input type="text" id="tn-tapi-baseurl" autocomplete="off" placeholder="https://" readonly aria-disabled="true"></div>
+<div class="field"><label for="tn-tapi-clientid">Client ID</label><input type="text" id="tn-tapi-clientid" autocomplete="off" readonly aria-disabled="true"></div>
+<div class="field"><label for="tn-tapi-secret">Secret or API key</label><input type="password" id="tn-tapi-secret" autocomplete="new-password" placeholder="Blank keeps the one saved" readonly aria-disabled="true"><span class="hint" id="tn-tapi-secret-state"></span></div>
+<div class="field"><label for="tn-tapi-routedn">Line number they gave you (3CX calls it a route point)</label><input type="text" id="tn-tapi-routedn" autocomplete="off" readonly aria-disabled="true"></div>
+<label class="opt"><input type="checkbox" id="tn-tapi-enabled" aria-disabled="true"> Turn this line on</label>
+<div class="btns">
+<button class="btn btn-primary" id="tn-tapi-save" aria-disabled="true" onclick="tnSaveSlot()">Save</button>
+<button class="btn" id="tn-tapi-activate" hidden aria-disabled="true" onclick="tnActivate(tnSelected)">Use this one</button>
+<button class="btn" id="tn-tapi-test" hidden aria-disabled="true" onclick="tnTestSlot()">Test call</button>
+<button class="btn" id="tn-tapi-clear" hidden aria-disabled="true" onclick="tnClearSlot()">Clear</button>
+</div>
+<div class="msg" id="tn-tapi-msg"></div>
+<p class="hint" id="tn-test-hint" hidden>Test call places a real call through the line in use.</p>
+<div class="msg" id="tn-test-result"></div>
+</div>
+<div id="tn-saved" hidden>
+<h2>Saved providers</h2>
 <div class="box">
 <div class="line"><span><strong>In use now</strong></span><span class="val" id="tn-tapi-active">—</span></div>
 <div class="scroll"><table id="tn-tapi-table">
 <caption class="sr">Places to store a provider</caption>
-<thead><tr><th>Slot</th><th>State</th><th>Address</th><th>Line</th><th><span class="sr">Actions</span></th></tr></thead>
+<thead><tr><th>Place</th><th>State</th><th>Address</th><th>Line</th><th><span class="sr">Actions</span></th></tr></thead>
 <tbody id="tn-tapi-body"></tbody>
 </table></div>
 <p class="hint">You can store more than one provider. Only the one in use carries calls. “Not yet connected” means this software can’t call through that one yet.</p>
 </div>
-<h2 id="tn-tapi-edit-title">Provider details</h2>
-<div class="box">
-<p class="m">Your provider gives you these.</p>
-<div class="field"><label for="tn-tapi-baseurl">Web address</label><input type="text" id="tn-tapi-baseurl" autocomplete="off" placeholder="https://" readonly aria-disabled="true"></div>
-<div class="field"><label for="tn-tapi-clientid">Client ID</label><input type="text" id="tn-tapi-clientid" autocomplete="off" readonly aria-disabled="true"></div>
-<div class="field"><label for="tn-tapi-secret">Secret or API key</label><input type="password" id="tn-tapi-secret" autocomplete="new-password" placeholder="Blank keeps the one saved" readonly aria-disabled="true"><span class="hint" id="tn-tapi-secret-state"></span></div>
-<div class="field"><label for="tn-tapi-routedn">Line number (route point)</label><input type="text" id="tn-tapi-routedn" autocomplete="off" readonly aria-disabled="true"></div>
-<label class="opt"><input type="checkbox" id="tn-tapi-enabled" aria-disabled="true"> Turn this line on</label>
-<div class="btns">
-<button class="btn btn-primary" id="tn-tapi-save" aria-disabled="true" onclick="tnSaveSlot()">Save</button>
-<button class="btn" id="tn-tapi-activate" aria-disabled="true" onclick="tnActivate(tnSelected)">Use this one</button>
-<button class="btn" id="tn-tapi-test" aria-disabled="true" onclick="tnTestSlot()">Test call</button>
-<button class="btn" id="tn-tapi-clear" aria-disabled="true" onclick="tnClearSlot()">Clear</button>
-</div>
-<div class="msg" id="tn-tapi-msg"></div>
-<p class="hint">Test call places a real call through the line in use.</p>
-<div class="msg" id="tn-test-result"></div>
 </div>
 <div id="did-slot">
 )html5";
@@ -621,7 +702,7 @@ static const char PD_HTML_7[] =
 R"html7(
 </div>
 <details>
-<summary>SIP trunk</summary>
+<summary>For installers: SIP trunk</summary>
 <div class="box">
 <p>A SIP trunk is another way to connect a provider. It never carries 911 or 933.</p>
 <dl class="kv" id="tn-trunk-kv"></dl>
@@ -645,7 +726,7 @@ R"html10(<section id="sec-routing" hidden tabindex="-1" aria-label="Dialing out"
 <thead><tr><th>#</th><th>When someone dials</th><th>Do this</th><th>Add or send to</th><th>Drop digits</th><th><span class="sr">Row actions</span></th></tr></thead>
 <tbody id="rt-rules-body"></tbody>
 </table></div></div>
-<h2 id="rt-form-title">Add a rule</h2>
+<h2 id="rt-form-title" tabindex="-1">Add a rule</h2>
 <div class="box">
 <p class="m" id="rt-form-note">New rules go to the end of the list.</p>
 <div class="field"><label for="rt-pattern">When someone dials</label><input type="text" id="rt-pattern" autocomplete="off" placeholder="9*" aria-describedby="rt-pattern-h"></div>
@@ -689,8 +770,8 @@ R"html12(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Ringin
 <h2>Add or change a group</h2>
 <div class="box">
 <div class="field"><label for="ch-grp-ext">The group’s number</label><input id="ch-grp-ext" type="text" inputmode="numeric" autocomplete="off" placeholder="600"></div>
-<b>Which phones?</b>
-<div class="chips" id="ch-grp-pick"></div>
+<b id="ch-grp-pick-t">Which phones?</b>
+<div class="chips" id="ch-grp-pick" role="group" aria-labelledby="ch-grp-pick-t"></div>
 <details><summary>Type numbers instead</summary><div class="field"><label for="ch-grp-members">Phone numbers in the group</label><input id="ch-grp-members" type="text" autocomplete="off" placeholder="1001,1002" aria-describedby="ch-grp-hint"></div></details>
 <div class="field"><label for="ch-grp-mode">How they ring</label>
 <select id="ch-grp-mode"><option value="ringall">All at once</option><option value="hunt">One after another</option></select></div>
@@ -954,7 +1035,7 @@ R"html19(
 <div class="btns"><button class="btn" id="con-trace-btn" data-needs="login" onclick="conTraceToggle()">Start watching</button><button class="btn" id="mnt-pcap-btn" data-needs="login">Download a capture</button></div>
 <div class="msg" id="con-trace-state"></div>
 <div class="msg" id="mnt-pcap-msg"></div>
-<div class="term" id="con-trace" role="log" aria-label="SIP messages" tabindex="0" hidden></div>
+<div class="term" id="con-trace" role="log" aria-live="off" aria-label="SIP messages" tabindex="0" hidden></div>
 </div>
 <div class="box">
 <h3>If the box crashed</h3>
@@ -985,6 +1066,7 @@ R"html19(
 </section>
 </main>
 </div>
+<div class="sr" id="say" role="status"></div>
 <div class="toasts">
 <div id="toast-status" role="status" aria-live="polite"></div>
 <div id="toast-alert" role="alert"></div>
@@ -1016,10 +1098,12 @@ R"html19(
 </dialog>
 <dialog id="login-dlg" aria-labelledby="login-t">
 <form id="login-form" autocomplete="on">
-<h2 id="login-t">Log in</h2>
+<h2 id="login-t">Enter your password</h2>
 <p class="msg" id="login-msg"></p>
-<div class="field"><label for="login-user">Username</label><input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="none" value="admin"></div>
 <div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password"></div>
+<p class="hint">It’s the one you chose when you set up the box. If it’s lost, the only way back in is to erase the box.</p>
+<details id="login-more"><summary>I changed the username</summary>
+<div class="field"><label for="login-user">Username</label><input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="none" value="admin"></div></details>
 <div class="btns">
 <button type="button" class="btn w" id="login-cancel">Cancel</button>
 <button type="submit" class="btn btn-primary">Log in</button>
@@ -1127,6 +1211,12 @@ trace:store.signal([]),
 traceOn:store.signal(false),
 traceErr:store.signal(""),
 nav:store.signal("")};
+function setText(e,t){
+if(e.textContent!==t)e.textContent=t;
+}
+function say(t){
+$("say").textContent=t;
+}
 function msgCls(e){return e&&e.status>=400&&e.status<500?"":"err";}
 function fm(id,pre){
 return e=>{setMsg(id,(pre===undefined?"Error: ":pre)+e.message,msgCls(e));};
@@ -1135,7 +1225,7 @@ function setMsg(id,txt,cls){
 var e=$(id);
 if(!e)return;
 e.setAttribute("role",cls==="err"?"alert":"status");
-e.textContent=txt||"";
+setText(e,txt||"");
 e.className="msg"+(cls?" "+cls:"");
 }
 function setSt(el,txt,cls){if(!el)return;el.className="st"+(cls?" "+cls:"");el.textContent=txt.replace(/^[▲◆■·] /,"");}
@@ -1143,27 +1233,28 @@ var ui={};
 ui.toast=(text,kind)=>{
 var err=kind==="err",host=$(err?"toast-alert":"toast-status"),p=mk("button");
 p.type="button";
-p.className="toast"+(err?" err":"");
+)html19";
+
+static const char PD_HTML_20[] =
+R"html20(p.className="toast"+(err?" err":"");
 p.textContent=text;
 p.title="Close";
 const gone=()=>p.remove();
 p.addEventListener("click",gone);
 host.appendChild(p);
 while(host.children.length>3)host.firstChild.remove();
-setTimeout(gone,err?15000:6000);};
+const later=()=>{if(p.matches(":hover,:focus"))setTimeout(later,2000);else gone();};
+setTimeout(later,err?15000:6000);};
 function showDlg(d){
 if(d.open)return;
 if(d.showModal)d.showModal();else d.setAttribute("open","");
 }
 var armCur=null;
 function armPaint(b,on){
-)html19";
-
-static const char PD_HTML_20[] =
-R"html20(if(on){b._t=b.textContent;b._a=b.getAttribute("aria-label");}
+if(on){b._t=b.textContent;b._a=b.getAttribute("aria-label");}
 b.classList.toggle("armed",on);
 b.textContent=on?"Sure? Press again":b._t;
-if(on)b.setAttribute("aria-label",b._armLabel+": press again to confirm");
+if(on)b.setAttribute("aria-label","Sure? Press again: "+b._armLabel);
 else if(b._a)b.setAttribute("aria-label",b._a);
 else b.removeAttribute("aria-label");
 }
@@ -1175,12 +1266,19 @@ if(b===armCur)armCur=null;
 armPaint(b,false);};
 ui.arm=(b,label,onExec)=>{
 if(!b)return;
-if(b._armT){ui.disarm(b);onExec();return;}
+if(b._armT){
+if(Date.now()-b._armAt<500)return;
+ui.disarm(b);
+onExec();
+return;}
 b._armLabel=label;
 ui.disarm(armCur);
 armCur=b;
 armPaint(b,true);
-b._armT=setTimeout(()=>ui.disarm(b),10000);};
+b._armAt=Date.now();
+say("Press again to confirm: "+label);
+b._armT=setTimeout(()=>{ui.disarm(b);say("Cancelled. Nothing changed.");},20000);};
+document.addEventListener("keydown",e=>{if(e.repeat&&e.key==="Enter"&&e.target.closest("button"))e.preventDefault();},true);
 var confirmRes=null;
 ui.confirm=(title,line,actionLabel)=>{
 var d=$("confirm-dlg");
@@ -1265,6 +1363,7 @@ if(n.getAttribute("aria-disabled")!=="true"&&!(need&&!gateAllowed(need)))return;
 e.preventDefault();
 e.stopPropagation();
 gateDenied(n);},true);
+var NO_ANSWER="The box didn’t answer. Try again in a moment.";
 function wire(method,path,bs,up){
 if(up)return new Promise((res,rej)=>{
 var x=new XMLHttpRequest();
@@ -1282,7 +1381,7 @@ o.headers["X-CSRF"]=PD_CSRF;
 if(bs){
 o.headers["Content-Type"]="application/x-www-form-urlencoded";
 o.body=bs;}}
-return fetch(path,o);
+return fetch(path,o).catch(()=>{throw new Error(NO_ANSWER);});
 }
 function httpMethod(method,path,body,quiet,up){
 var bs=typeof body==="string"?body:(body?formBody(body):"");
@@ -1348,6 +1447,8 @@ poll.list.push(e);
 poll.sync();
 return e;};
 function setOnline(ok){
+if(ok&&!sig.online.peek())document.querySelectorAll(".msg").forEach(e=>{if(e.textContent.indexOf(NO_ANSWER)>=0)e.textContent="";});
+if(!ok)setupBanner("");
 sig.online.set(ok);
 $("offline").hidden=ok;
 }
@@ -1369,18 +1470,21 @@ var b=$("e911-route-banner");
 if(!b||!d||typeof d.emergencyRoute==="undefined")return;
 b.style.display=d.emergencyRoute==="none"?"":"none";
 }
+var offReads=0;
 function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
 var t=$("e911-banner-text");
 if(!t)return;
 if(t._def===undefined)t._def=t.textContent;
 var off=d.emergencyRoute===undefined;
+offReads=off?offReads+1:0;
 b.querySelector("a").hidden=off;
+b.setAttribute("role",off?"alert":"status");
 if(off){
-b.style.display=adminState.needsSetup?"none":"";
-t.textContent="The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the box from Settings, Updates.";
+b.style.display=adminState.needsSetup||!adminState.known||offReads<2?"none":"";
+setText(t,"The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the box from Settings, Updates.");
 return;
  }
-t.textContent=d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def;
+setText(t,d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def);
 }
 /* #167: wifiCapable is read from sig.status (applyApCapable in 82-wireless.js). Absent means capable. */
 function fetchCdr(){
@@ -1432,16 +1536,17 @@ sig.trace.set(recs||[]);
 }
 function fetchPhones(){
 if(!canWrite()){sig.book.set([]);return Promise.resolve();}
-return getJson("/api/phones").then(d=>{sig.book.set(d.phones||[]);}).catch(e=>{ui.toast("Could not read your phones: "+e.message,"err");});
+return getJson("/api/phones").then(d=>{sig.book.set(d.phones||[]);}).catch(e=>{if(e.message!==NO_ANSWER)ui.toast("Could not read your phones: "+e.message,"err");});
 }
 function setupBanner(txt){
 var b=$("setup-banner");
 if(!b)return;
-b.textContent=txt;
+setText(b,txt);
 b.style.display=txt?"":"none";
 }
 function fetchAdminStatus(){
 return fetch("/api/admin/status",{credentials:"same-origin"}).then(rj).then(d=>{
+adminState.known=true;
 adminState.needsSetup=!!d.needsSetup;
 adminState.loggedIn=!!d.authenticated;
 adminState.role=d.authenticated?(d.role||"sysop"):"";
@@ -1450,7 +1555,7 @@ adminState.remain=d.sessionRemainingSec||0;
 if(adminState.loggedIn)adminState.expired=false;
 adminChanged();
 setupBanner(adminState.needsSetup?"Phones can’t connect until you choose a password. No call works until then, including 911.":"");
-}).catch(e=>{setupBanner("Could not read admin status: "+e.message);});
+}).catch(e=>{if(sig.online.peek()&&!(e instanceof TypeError))setupBanner("Could not read admin status: "+e.message);});
 }
 function renderAdminBar(){
 var a=adminState;
@@ -1486,13 +1591,14 @@ if(adminState.needsSetup)return;
 var d=$("login-dlg");
 setMsg("login-msg",note||"","");
 showDlg(d);
-$($("login-user").value?"login-pass":"login-user").focus();
+if($("login-user").value!=="admin")$("login-more").open=true;
+$("login-pass").focus();
 }
 function adminLogin(userId,passId,msgId){
 var user=$(userId).value,pass=$(passId).value;
-if(!user||!pass){setMsg(msgId,"Enter your username and password.","");return Promise.resolve(false);}
+if(!user||!pass){setMsg(msgId,"Enter your password.","");return Promise.resolve(false);}
 $(passId).value="";
-return adminSignIn(user,pass,msgId,"That password or username isn’t right.");
+return adminSignIn(user,pass,msgId,"That password isn’t right.");
 }
 function adminSignIn(user,pass,msgId,refused){
 return fetch("/api/admin/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:formBody({username:user,password:pass})}).then(r=>{
@@ -1511,7 +1617,7 @@ adminChanged();
 fetchAdminStatus();
 return true;});
 }).catch(e=>{
-setMsg(msgId,"Login failed: "+e.message,"");
+setMsg(msgId,e instanceof TypeError?NO_ANSWER:"Login failed: "+e.message,"");
 return false;});
 }
 function adminLogout(){
@@ -1544,7 +1650,10 @@ return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdmi
 if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
 $("setup-pass").value=$("setup-pin").value="";
 $("login-user").value=user;
-setMsg("setup-msg","","");
+)html20";
+
+static const char PD_HTML_21[] =
+R"html21(setMsg("setup-msg","","");
 nav.show("add",true);
 return adminState.loggedIn||adminSignIn(user,pass,"login-msg","Log in with your new password.");
 }).then(on=>{if(!on)openLogin("Your password is saved. Log in with it to carry on.");});
@@ -1555,20 +1664,19 @@ return saved?null:fetchAdminStatus().then(()=>{if(!adminState.needsSetup)ui.toas
 }
 var nav={current:"",arg:""};
 nav.render=()=>{
-var setup=adminState.needsSetup,sec=$("sec-"+nav.current),under=sec&&sec.getAttribute("data-under")||nav.current;
-document.body.classList.toggle("wiz",setup||nav.current==="add");
+var setup=adminState.needsSetup,out=!setup&&adminState.known&&!adminState.loggedIn&&/^(add|phone)$/.test(nav.current),sec=$("sec-"+nav.current),under=sec&&sec.getAttribute("data-under")||nav.current;
+document.body.classList.toggle("wiz",setup||(nav.current==="add"&&!out));
+$("need-login").hidden=!out;
 $("view-setup").hidden=!setup;
-SECS.forEach(name=>{$("sec-"+name).hidden=setup||name!==nav.current;});
+SECS.forEach(name=>{$("sec-"+name).hidden=setup||out||name!==nav.current;});
 document.querySelectorAll("#nav [data-sec]").forEach(a=>{
 if(a.getAttribute("data-sec")===under)a.setAttribute("aria-current","page");
 else a.removeAttribute("aria-current");});};
 nav.show=(name,focus,replace)=>{
-var at=String(name).split("/"),arg=decodeURIComponent(at.slice(1).join("/"));
+var at=String(name).split("/"),arg=at.slice(1).join("/");
+try{arg=decodeURIComponent(arg);}catch(e){arg="";}
 name=SECS.indexOf(at[0])<0?SECS[0]:at[0];
-)html20";
-
-static const char PD_HTML_21[] =
-R"html21(var key=name+(arg?"/"+encodeURIComponent(arg):""),changed=nav.key!==key;
+var key=name+(arg?"/"+encodeURIComponent(arg):""),changed=nav.key!==key;
 nav.current=name;
 nav.arg=arg;
 nav.key=key;
@@ -1578,7 +1686,7 @@ if(replace)history.replaceState(null,"","#"+key);
 else location.hash=key;}
 var sec=$("sec-"+name),h=sec.querySelector("h1");
 document.title=(h&&h.textContent||name)+" - Pocket-Dial";
-if(changed){sig.nav.set(key);poll.sync();scrollTo(0,0);}
+if(changed){ui.disarm(armCur);sig.nav.set(key);poll.sync();scrollTo(0,0);}
 if(focus&&!adminState.needsSetup)sec.focus({preventScroll:true});};
 function hashSection(){
 var h=location.hash.slice(1);
@@ -1633,7 +1741,7 @@ document.querySelector("nav b").textContent="Pocket-Dial SBC";
 document.querySelector('.line[data-sec="trunks-numbers"] strong').textContent="3CX";
 document.querySelector('.line[data-sec="trunks-numbers"] small').textContent="The phone system this box connects to";
 document.querySelector("#sec-trunks-numbers h1").textContent="3CX";
-document.querySelector('.line[data-sec="emergency"] small').textContent="911 goes out through 3CX";
+document.querySelector('.line[data-sec="emergency"] small').textContent="911 goes out through 3CX once it is connected";
 )html22";
 #endif
 
@@ -1742,18 +1850,28 @@ if(tag==="button")e.type="button";
 kids.forEach(c=>{if(c)e.append(c);});
 return e;
 }
+function colorOf(c){
+return (COLORS[c]||COLORS[0])[1];
+}
+var PHONE_BODY="M48 44h104c8 0 13 5 15 12l17 84c2 10-4 17-14 17H30c-10 0-16-7-14-17l17-84c2-7 7-12 15-12z";
+var PHONE_TOP="M22 20c0-9 7-14 16-14h22c8 0 12 4 14 10 1 4 4 5 8 5h36c4 0 7-1 8-5 2-6 6-10 14-10h22c9 0 16 5 16 14v18c0 8-5 12-13 12h-26c-7 0-10-3-12-7s-5-6-9-6H82c-4 0-7 2-9 6s-5 7-12 7H35c-8 0-13-4-13-12z";
 function phoneSvg(c,up){
-var k=(COLORS[c]||COLORS[0])[1],keys="";
+var k=colorOf(c),keys="";
 for(var y=0;y<4;y++)for(var x=0;x<3;x++)keys+='<rect x="'+(70+x*22)+'" y="'+(82+y*16)+'" width="16" height="11" rx="3.5" fill="#fff"/>';
 var t=mk("div");
-t.innerHTML='<svg class="set" viewBox="0 0 200 168" aria-hidden="true"><ellipse cx="100" cy="160" rx="84" ry="6" fill="#152238" opacity=".16"/><path d="M48 44h104c8 0 13 5 15 12l17 84c2 10-4 17-14 17H30c-10 0-16-7-14-17l17-84c2-7 7-12 15-12z" fill="'+k+'"/><path d="M17 136l-1 4c-2 10 4 17 14 17h140c10 0 16-7 14-17l-1-4c0 8-6 12-14 12H31c-8 0-14-4-14-12z" fill="#152238" opacity=".2"/><rect x="60" y="73" width="80" height="75" rx="10" fill="#152238" opacity=".22"/>'+keys+'<g'+(up?' transform="translate(0 -8) rotate(-7 100 30)"':"")+'><path d="M22 20c0-9 7-14 16-14h22c8 0 12 4 14 10 1 4 4 5 8 5h36c4 0 7-1 8-5 2-6 6-10 14-10h22c9 0 16 5 16 14v18c0 8-5 12-13 12h-26c-7 0-10-3-12-7s-5-6-9-6H82c-4 0-7 2-9 6s-5 7-12 7H35c-8 0-13-4-13-12z" fill="'+k+'"/><path d="M22 32v6c0 8 5 12 13 12h26c7 0 10-3 12-7s5-6 9-6h36c4 0 7 2 9 6s5 7 12 7h26c8 0 13-4 13-12v-6c0 8-5 11-13 11h-26c-7 0-10-3-12-7s-5-6-9-6H82c-4 0-7 2-9 6s-5 7-12 7H35c-8 0-13-3-13-11z" fill="#152238" opacity=".24"/></g></svg>';
+t.innerHTML='<svg class="set" viewBox="0 0 200 168" aria-hidden="true"><ellipse cx="100" cy="160" rx="84" ry="6" fill="#152238" opacity=".16"/><path d="'+PHONE_BODY+'" fill="'+k+'"/><path d="M17 136l-1 4c-2 10 4 17 14 17h140c10 0 16-7 14-17l-1-4c0 8-6 12-14 12H31c-8 0-14-4-14-12z" fill="#152238" opacity=".2"/><rect x="60" y="73" width="80" height="75" rx="10" fill="#152238" opacity=".22"/>'+keys+'<g'+(up?' transform="translate(0 -8) rotate(-7 100 30)"':"")+'><path d="'+PHONE_TOP+'" fill="'+k+'"/><path d="M22 32v6c0 8 5 12 13 12h26c7 0 10-3 12-7s5-6 9-6h36c4 0 7 2 9 6s5 7 12 7h26c8 0 13-4 13-12v-6c0 8-5 11-13 11h-26c-7 0-10-3-12-7s-5-6-9-6H82c-4 0-7 2-9 6s-5 7-12 7H35c-8 0-13-3-13-11z" fill="#152238" opacity=".24"/></g></svg>';
+return t.firstChild;
+}
+function phoneGhost(){
+var t=mk("div");
+t.innerHTML='<svg class="set" viewBox="0 0 200 168" aria-hidden="true"><g fill="none" stroke="#4f6d82" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"><path d="'+PHONE_BODY+'"/><path fill="#cfe3ef" d="'+PHONE_TOP+'"/></g><path d="M100 84v44M78 106h44" fill="none" stroke="#4f6d82" stroke-width="7" stroke-linecap="round"/></svg>';
 return t.firstChild;
 }
 function phoneIndex(){
 var d=sig.status.peek()||{},m=Object.create(null);
 const at=n=>{
 n=String(n);
-if(!m[n])m[n]={ext:n,name:"",color:(parseInt(n,10)||0)%6,reg:false,addr:"",dnd:false,vm:false,password:false,secured:false,outside:true,fwd:{always:"",busy:"",noanswer:"",timeout:""},st:"",peer:"",caller:false,parked:""};
+if(!m[n])m[n]={ext:n,name:"",color:Math.abs(parseInt(n,10)||0)%6,reg:false,addr:"",dnd:false,vm:false,password:false,secured:false,outside:true,fwd:{always:"",busy:"",noanswer:"",timeout:""},st:"",peer:"",caller:false,parked:""};
 return m[n];
 };
 sig.book.peek().forEach(b=>{Object.assign(at(b.ext),{name:b.name||"",color:b.color,password:!!b.password,secured:!!b.secured,outside:b.outside!==false,saved:true});});
@@ -1785,35 +1903,38 @@ if(/^98\d$/.test(n))return "a group page";
 return SERVICES[n]||n;
 }
 function inCall(p){
-return p.st==="Connected"||p.st==="Invited";
+return p.st==="Connected"||p.st==="Invited"||p.st==="Held";
 }
 function phoneLine(p,m){
 if(p.parked)return ["live","On hold at "+p.parked];
 if(p.st==="Connected")return ["live","Talking to "+nameOf(p.peer,m)];
+if(p.st==="Held")return ["live","On hold"];
 if(p.st==="Invited")return ["live",p.caller?"Calling "+nameOf(p.peer,m):"Ringing…"];
 if(!p.reg)return ["off","Not connected"];
 if(p.dnd)return ["","Do not disturb"];
 if(p.fwd.always)return ["","Sent to "+nameOf(p.fwd.always,m)];
 return ["","Dial "+p.ext];
 }
+var CALL_ON=/^(Connected|Invited|Held)$/;
 function shelfTitle(list,d,m){
-var calls=(d.sessions||[]).filter(s=>s.state==="Connected"||s.state==="Invited");
+var calls=(d.sessions||[]).filter(s=>CALL_ON.test(s.state));
 if(calls.length>1)return calls.length+" calls right now";
 if(calls.length)return nameOf(calls[0].caller,m)+(calls[0].state==="Invited"?" is calling ":" is talking to ")+nameOf(calls[0].callee,m);
 if(!list.length)return "Let’s add your first phone";
 var on=list.filter(p=>p.reg).length;
-if(!on)return list.length===1?"Your phone isn’t connected":"None of your phones are connected";
+if(!on)return list.length===1?phoneName(list[0])+" isn’t connected yet":"None of your phones are connected";
 if(list.length===1)return "One phone down. Add another and call it.";
 return "All quiet";
 }
-var shelfKey="";
+var shelfKey="",shelfNew="";
 function renderBoard(d){
 var hidden=d.rosterVisible===false||!canWrite(),m=phoneIndex(),list=hidden?[]:phoneList();
-var title=hidden?String(d.clientCount||0)+(d.clientCount===1?' phone':' phones')+' registered. Log in to see them.':shelfTitle(list,d,m);
-if($("shelf-title").textContent!==title)$("shelf-title").textContent=title;
+var title=!sig.online.peek()?"Can’t see your phones right now":hidden?"Welcome back":shelfTitle(list,d,m);
+setText($("shelf-title"),title);
+setText($("shelf-say"),title);
 $("shelf-login").hidden=!hidden;
 $("shelf").hidden=hidden;
-$("shelf-hint").textContent=hidden||!list.length?"":"Tap a phone to change it.";
+setText($("shelf-hint"),!sig.online.peek()?"This is how they were before.":hidden?String(d.clientCount||0)+(d.clientCount===1?' phone':' phones')+' connected right now. Log in to see and change them.':!list.length?"":list.some(p=>p.reg)?"Tap a phone to change it.":"Tap it to finish setting it up.");
 var key=JSON.stringify([hidden,list.map(p=>[p.ext,p.name,p.color,phoneLine(p,m),inCall(p),p.caller]),(d.sessions||[]).map(s=>[s.caller,s.callee,s.state])]);
 if(key===shelfKey)return;
 shelfKey=key;
@@ -1821,9 +1942,11 @@ var shelf=$("shelf"),act=document.activeElement,keep=shelf.contains(act)?act.get
 shelf.querySelectorAll(".ph").forEach(e=>e.remove());
 list.forEach(p=>{
 var l=phoneLine(p,m),ringing=p.st==="Invited"&&!p.caller;
-$("cord").before(dom("button",{class:"ph "+l[0]+(ringing?" shake":""),"data-ext":p.ext,"data-go":"phone/"+encodeURIComponent(p.ext)},phoneSvg(p.color,inCall(p)&&!ringing),dom("strong",{text:phoneName(p)}),dom("span",{text:l[1]})));
+if(p.st==="Connected"&&!p.parked&&m[p.peer]&&(d.sessions||[]).length===1)l=["live","Talking"];
+$("cord").before(dom("button",{class:"ph "+l[0]+(ringing?" shake":"")+(p.ext===shelfNew?" new":""),"data-ext":p.ext,"data-go":"phone/"+encodeURIComponent(p.ext)},phoneSvg(p.color,inCall(p)&&!ringing),dom("strong",{text:phoneName(p)}),dom("span",{text:l[1]})));
 });
-var plus=dom("button",{class:"ph","data-go":"add"},dom("div",{class:"plus"},dom("i",{text:"+","aria-hidden":"true"})),dom("strong",{text:"Add a phone"}));
+shelfNew="";
+var plus=dom("button",{class:"ph","data-go":"add"},phoneGhost(),dom("strong",{text:"Add a phone"}));
 $("cord").before(plus);
 if(keep){
 var back=[].find.call(shelf.querySelectorAll(".ph"),e=>(e.getAttribute("data-ext")||"add")===keep);
@@ -1831,35 +1954,51 @@ var back=[].find.call(shelf.querySelectorAll(".ph"),e=>(e.getAttribute("data-ext
  }
 drawCords();
 }
-function cordPath(a,b){
-if(a[0]>b[0]){var t=a;a=b;b=t;}
-var w=a[2]*.42,x0=a[0]+w,x1=b[0]-w;
-if(x1-x0<6){x0=a[0]+w*.2;x1=b[0]+w*.2+1;}
-var len=Math.hypot(x1-x0,b[1]-a[1]),n=Math.max(4,Math.round(len/11)),sag=Math.min(46,len*.28),d="",steps=n*14;
-for(var i=0;i<=steps;i++){
+function cordPath(P){
+var at=[0],i,d="";
+for(i=1;i<P.length;i++)at.push(at[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));
+var len=at[at.length-1],n=Math.max(4,Math.round(len/11)),steps=n*14,k=1;
+for(i=0;i<=steps;i++){
 var u=i/steps,r=u*n*2*Math.PI,f=Math.min(1,u*8,(1-u)*8);
-d+=(i?"L":"M")+(x0+(x1-x0)*u-8*f*Math.sin(r)).toFixed(1)+" "+(a[1]+(b[1]-a[1])*u+sag*4*u*(1-u)+8*f*(Math.cos(r)-1)).toFixed(1);
+while(k<P.length-1&&at[k]<u*len)k++;
+var t=(u*len-at[k-1])/(at[k]-at[k-1]||1);
+d+=(i?"L":"M")+(P[k-1][0]+(P[k][0]-P[k-1][0])*t-8*f*Math.sin(r)).toFixed(1)+" "+(P[k-1][1]+(P[k][1]-P[k-1][1])*t+8*f*(Math.cos(r)-1)).toFixed(1);
  }
 return d;
 }
 function drawCords(){
-var svg=$("cord"),d=sig.status.peek();
+var svg=$("cord"),d=sig.status.peek(),shelf=$("shelf"),cells=[].slice.call(shelf.querySelectorAll(".ph")),far=0;
 svg.textContent="";
-if(!d||$("sec-phones").hidden)return;
-var box=svg.getBoundingClientRect();
+if(!d||!cells.length||shelf.hidden||$("sec-phones").hidden)return;
+var box=svg.getBoundingClientRect(),css=getComputedStyle(shelf),gapY=parseFloat(css.rowGap)||0,first=cells[0].getBoundingClientRect();
+var pitch=first.width+(parseFloat(css.columnGap)||0),last=Math.max(1,Math.round(box.width/pitch))-1;
 const spot=ext=>{
-var e=[].find.call($("shelf").querySelectorAll("[data-ext]"),x=>x.getAttribute("data-ext")===String(ext));
+var e=cells.find(x=>x.getAttribute("data-ext")===String(ext));
 if(!e)return null;
-var r=e.querySelector("svg").getBoundingClientRect();
-return [r.left-box.left+r.width/2,r.top-box.top+r.height*.16,r.width];
+var c=e.getBoundingClientRect(),r=e.querySelector("svg").getBoundingClientRect();
+return {x:r.left-box.left+r.width/2,y:r.top-box.top+r.height*.16,w:r.width*.42,top:c.top-box.top,col:Math.round((c.left-first.left)/pitch)};
 };
 (d.sessions||[]).forEach(s=>{
-var a=spot(s.caller),b=spot(s.callee);
-if(!a||!b||a===b||(s.state!=="Connected"&&s.state!=="Invited"))return;
+var a=spot(s.caller),b=spot(s.callee),P,t;
+if(!a||!b||s.caller===s.callee||!CALL_ON.test(s.state))return;
+if(a.top-b.top>4||(Math.abs(a.top-b.top)<=4&&a.col>b.col)){t=a;a=b;b=t;}
+var row=Math.abs(a.top-b.top)<=4;
+if(row&&b.col-a.col===1){
+var x0=a.x+a.w,x1=b.x-b.w,sag=Math.min(46,(x1-x0)*.28);
+P=[0,.15,.3,.5,.7,.85,1].map(u=>[x0+(x1-x0)*u,a.y+sag*4*u*(1-u)]);
+}else{
+var off=12*far++,lane=b.top-gapY/2+8+off%24,dir=b.col>a.col?1:b.col<a.col?-1:a.col===last&&last?-1:1,g=a.x+dir*pitch/2+off%24;
+if(row)P=[[a.x+a.w,a.y],[g,lane],[b.x-pitch/2,lane],[b.x-b.w,b.y]];
+else if(a.col===b.col)P=[[a.x+dir*a.w,a.y],[g,a.y+6],[g,b.y+6],[b.x+dir*b.w,b.y]];
+else P=[[a.x+dir*a.w,a.y],[g,a.y+6],[g,lane],[b.x-dir*pitch/2,lane],[b.x-dir*pitch/2,b.y+6],[b.x-dir*b.w,b.y]];
+ }
 var p=document.createElementNS("http://www.w3.org/2000/svg","path");
-p.setAttribute("d",cordPath(a,b));
+p.setAttribute("d",cordPath(P));
 svg.append(p);
 });
+}
+function nameFits(name){
+return new TextEncoder().encode(name).length<=32;
 }
 var NAME_IDEAS=["Kitchen","Front desk","Workshop","Office","Upstairs","Garage"];
 function paintPicker(ideas,cols,name,color,pick){
@@ -1886,13 +2025,13 @@ input.dispatchEvent(new Event("input"));
 window.addEventListener("resize",drawCords);
 store.effect(()=>{
 var d=sig.status.get();
-sig.book.get();sig.admin.get();
+sig.book.get();sig.admin.get();sig.online.get();
 if(d)renderBoard(d);
 });
 store.effect(()=>{if(sig.nav.get()==="phones")drawCords();});
 poll.register("/api/phones",15000,d=>{if(d)sig.book.set(d.phones||[]);},"phones");
 $("setup-art").append(phoneSvg(0));
-var add={step:1,ext:"",name:"",color:0,pass:"",wasOn:false,mode:"",poll:0,heard:false,back:"phones"};
+var add={step:1,ext:"",name:"",color:0,pass:"",wasOn:false,mode:"",poll:0,heard:false,back:"phones",way:"",since:0,renew:false,made:0,modeRead:null};
 var addPassFor=null;
 function addFreeExt(){
 var m=phoneIndex(),d=sig.status.peek()||{},used={};
@@ -1903,6 +2042,7 @@ return "";
 function addShow(step){
 add.step=step;
 for(var i=1;i<5;i++)$("add-"+i).hidden=i!==step;
+$("add-step").textContent="Step "+Math.min(step,3)+" of 3";
 clearInterval(add.poll);
 add.poll=0;
 addArt();
@@ -1931,10 +2071,11 @@ var list=phoneList(),p=ext&&phoneIndex()[ext];
 add.heard=false;
 add.pass="";
 add.mode="";
-getJson("/api/registrar").then(r=>{add.mode=r.mode||"";addServer();}).catch(()=>{});
+add.renew=false;
+add.modeRead=getJson("/api/registrar").then(r=>{add.mode=r.mode||"";addServer();}).catch(()=>{});
 if(p){
 Object.assign(add,{ext:p.ext,name:phoneName(p),color:p.color,back:"phone/"+encodeURIComponent(p.ext)});
-if(addPassFor&&addPassFor.ext===p.ext)add.pass=addPassFor.pass;
+if(addPassFor&&addPassFor.ext===p.ext){add.pass=addPassFor.pass;add.renew=true;}
 addPassFor=null;
 return addCode();
  }
@@ -1950,38 +2091,72 @@ addShow(1);
 function addSave(){
 var name=add.name.trim(),ext=add.ext;
 if(!name){setMsg("add-msg","Give it a name first.","");$("add-name").focus();return;}
+if(!nameFits(name)){setMsg("add-msg","That name is too long.","");$("add-name").focus();return;}
 if(!/^\d{2,6}$/.test(ext)){setMsg("add-msg","The number has to be 2 to 6 digits.","");return;}
 if(phoneIndex()[ext]&&phoneIndex()[ext].saved){setMsg("add-msg","Another phone already has number "+ext+".","");return;}
 add.name=name;
-$("add-next").disabled=true;
-post("/api/phones",{extension:ext,name:name,color:add.color}).then(()=>{
-if(add.mode!=="secure")return null;
-var pass=makePassword();
-return post("/api/phones/password",{extension:ext,password:pass}).then(()=>{add.pass=pass;});
-}).then(()=>fetchPhones()).then(()=>addCode()).catch(fm("add-msg","")).then(()=>{$("add-next").disabled=false;});
+)html23";
+
+static const char PD_HTML_24[] =
+R"html24($("add-next").disabled=true;
+post("/api/phones",{extension:ext,name:name,color:add.color}).then(()=>fetchPhones()).then(()=>addCode()).catch(fm("add-msg","")).then(()=>{$("add-next").disabled=false;});
 }
 function addServer(){
 var d=sig.status.peek()||{},p=phoneIndex()[add.ext]||{},ip=d.ip&&d.ip!=="0.0.0.0"?d.ip:location.hostname;
 $("add-server").textContent=ip+(d.port&&d.port!==5060?":"+d.port:"");
 $("add-user").textContent=add.ext;
-$("add-pass").textContent=add.pass||(p.password||add.mode==="secure"?"The one you set for this phone":"Leave blank");
+$("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?"One moment…":"Leave blank");
 return ip;
 }
-function addCode(){
-var ip=addServer(),box=$("add-qr"),p=phoneIndex()[add.ext];
-add.wasOn=!!(p&&p.reg);
-addShow(2);
+var ADD_WAYS={here:"Set up this phone",scan:"Get the app, then scan this",desk:"Type these into the phone"};
+function addWay(way){
+add.way=way;
+add.since=Date.now();
+$("add-which").hidden=!!way;
+Object.keys(ADD_WAYS).forEach(w=>{$("add-way-"+w).hidden=w!==way;});
+$("add-code-title").textContent=ADD_WAYS[way]||(add.renew?add.name+" has a new password":"What kind of phone is "+add.name+"?");
+$("add-code-why").textContent=!way&&add.renew?"Set the phone up again so it gets the new password. Until then it may stop working. What kind of phone is it?":"";
+$("add-slow-app").parentNode.hidden=$("add-slow-new").hidden=way==="desk";
 addWait();
+if(way)addMakeCode();
+if(!$("sec-add").hidden){$("add-code-title").tabIndex=-1;$("add-code-title").focus();}
+}
+function addCode(){
+var p=phoneIndex()[add.ext];
+add.wasOn=!!(p&&p.reg);
+document.querySelector("[data-way=here]").hidden=!(/Mobi|Android|iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1);
+addShow(2);
+addWay("");
+}
+function addNeedPass(ext){
+return Promise.resolve(add.modeRead).then(()=>{
+var p=phoneIndex()[ext]||{};
+if(p.reg||p.password||add.pass||!(p.secured||add.mode==="secure"))return null;
+var pass=makePassword();
+return post("/api/phones/password",{extension:ext,password:pass}).then(()=>{if(add.ext===ext)add.pass=pass;return fetchPhones();});
+});
+}
+function addClear(){
+add.pass="";
+add.made=0;
+$("add-qr").textContent=$("add-pass").textContent="";
+$("add-link").href="#add";
+}
+function addMakeCode(){
+var ext=add.ext,made=add.made=Date.now(),box=$("add-qr");
+$("add-link").href="#add";
 box.textContent="One moment…";
 setMsg("add-code-msg","","");
-return post("/api/phones/code",{extension:add.ext}).then(r=>{
-var url="http://"+ip+(location.port?":"+location.port:"")+r.path;
+return addNeedPass(ext).then(()=>post("/api/phones/code",{extension:ext})).then(r=>{
+if(add.made!==made)return;
+var ip=addServer(),url="http://"+ip+(location.port?":"+location.port:"")+r.path;
 box.textContent="";
 box.append(qrSvg(url,"Setup code for "+add.name));
-$("add-link").href=url;
+$("add-link").href="linphone-config:"+url+".xml";
 }).catch(e=>{
+if(add.made!==made)return;
 box.textContent="";
-box.append(dom("button",{class:"btn w",text:"Try again",onclick:addCode}));
+box.append(dom("button",{class:"btn w",text:"Try again",onclick:addMakeCode}));
 setMsg("add-code-msg","Could not make the code: "+e.message,msgCls(e));
 });
 }
@@ -1989,7 +2164,8 @@ function addWait(){
 if(add.step!==2||$("sec-add").hidden)return;
 var p=phoneIndex()[add.ext],on=!!(p&&p.reg);
 $("add-ring").hidden=!on;
-$("add-wait").textContent=on?"This phone is connected.":"Waiting for the phone to connect…";
+setText($("add-wait"),on?(add.renew?"":"This phone is connected."):add.way?"Waiting for the phone to connect…":"");
+$("add-slow").hidden=on||!add.way||Date.now()-add.since<30000;
 if(!on)add.wasOn=false;
 else if(!add.wasOn)addRing();
 }
@@ -1999,14 +2175,18 @@ add.seen="";
 post("/api/phones/ring",{extension:add.ext}).then(()=>{
 $("add-ring-title").textContent=add.name+" is ringing. Pick it up!";
 $("add-ring-text").textContent="Then say something. You should hear your own voice come back.";
+say(add.name+" is ringing. Pick it up!");
 addShow(3);
 }).catch(e=>{
 add.wasOn=true;
 if(add.step===2)setMsg("add-code-msg","Could not ring it: "+e.message,msgCls(e));
-else addHelp("Could not ring it: "+e.message);
+else addHelp("Could not ring it: "+e.message,true);
 });
 }
-function addHelp(why){
+function addHelp(why,ring){
+$("add-help-title").textContent=ring?"Nobody picked up":"Let’s fix the sound";
+$("add-help-ring").hidden=!ring;
+$("add-help-sound").hidden=!!ring;
 addShow(4);
 setMsg("add-help-msg",why||"","");
 }
@@ -2015,16 +2195,14 @@ if(document.hidden)return;
 if($("sec-add").hidden){addStop();return;}
 getJson("/api/phones/ring").then(r=>{
 if(add.step!==3)return;
-)html23";
-
-static const char PD_HTML_24[] =
-R"html24(var st=r.extension===add.ext?r.state:"idle";
+var st=r.extension===add.ext?r.state:"idle";
 if(st==="answered"&&!add.heard){
 add.heard=true;
 $("add-ring-title").textContent="Say something. Can you hear yourself?";
 $("add-ring-text").textContent="Your voice should come back a moment later.";
+say("Say something. Can you hear yourself?");
 addArt();
-}else if(st==="refused"||(st==="idle"&&!add.heard))addHelp("Nobody picked up.");
+}else if(st==="refused"||(st==="idle"&&!add.heard))addHelp("",true);
 }).catch(()=>{});
 }
 function addStop(){
@@ -2047,10 +2225,13 @@ $("add-name").addEventListener("input",e=>{add.name=e.target.value;addPaint();})
 $("add-name").addEventListener("keydown",e=>{if(e.key==="Enter")addSave();});
 $("add-ext").addEventListener("input",e=>{add.ext=e.target.value.trim();addPaint();});
 $("add-next").addEventListener("click",addSave);
-$("add-back").addEventListener("click",()=>{nav.show(add.back,true);});
+$("add-back").addEventListener("click",()=>{if(add.way)addWay("");else nav.show(add.back,true);});
+$("add-which").addEventListener("click",e=>{var b=e.target.closest("[data-way]");if(b)addWay(b.getAttribute("data-way"));});
+$("add-link").addEventListener("click",e=>{if(e.currentTarget.getAttribute("href")==="#add"){e.preventDefault();setMsg("add-code-msg","One moment, then tap it again.","");}});
+$("add-new-code").addEventListener("click",()=>{add.since=Date.now();addWait();addMakeCode();say("Here is a new code.");});
 $("add-later").addEventListener("click",()=>{nav.show(add.back,true);});
 $("add-ring").addEventListener("click",addRing);
-$("add-yes").addEventListener("click",()=>{ui.toast(add.name+" is ready.","ok");addDone();});
+$("add-yes").addEventListener("click",()=>{shelfNew=add.ext;shelfKey="";addDone();});
 $("add-no").addEventListener("click",()=>{addStop();addHelp("");});
 $("add-again").addEventListener("click",addRing);
 $("add-skip").addEventListener("click",addDone);
@@ -2061,9 +2242,12 @@ sig.admin.get();
 var on=/^add(\/|$)/.test(n);
 if(!on){
 if(addAt&&add.step===3)addStop();
+if(addAt)addClear();
 addAt="";
+addPassFor=null;
 return;
  }
+if(!canWrite()&&add.made){addClear();addWay("");}
 if(!d||!canWrite())return;
 if(addAt===n){addWait();return;}
 addAt=n;
@@ -2073,12 +2257,22 @@ var one={ext:"",edit:false,busy:{},key:"",asking:"",ringing:false};
 function oneBody(more){
 return Object.assign({extension:one.ext},more);
 }
+function oneSay(id,txt,cls){
+var row=id&&$(id)&&$(id).closest(".line"),m=$("one-msg");
+if(row)row.after(m);else $("one-line").after(m);
+setMsg("one-msg",txt,cls);
+}
 function oneSend(id,path,body,done){
 var ext=one.ext;
 one.busy[id]=true;
-setMsg("one-msg","","");
-return post(path,oneBody(body)).then(()=>{if(done)ui.toast(done,"ok");},e=>{if(one.ext===ext)setMsg("one-msg","Not saved: "+e.message,msgCls(e));})
-.then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{delete one.busy[id];one.key="";onePaint();});
+oneSay("","","");
+return post(path,oneBody(body)).then(()=>{if(done)ui.toast(done,"ok");},e=>{if(one.ext===ext)oneSay(id,"Not saved. "+e.message,msgCls(e));})
+.then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{
+delete one.busy[id];
+if($(id))$(id).dataset.ext="";
+one.key="";
+onePaint();
+});
 }
 function oneSwitch(id,on){
 if(!one.busy[id])$(id).setAttribute("aria-checked",String(!!on));
@@ -2117,14 +2311,16 @@ one.key=key;
 var name=phoneName(p),line=phoneLine(p,m);
 $("one-name").textContent=name;
 document.title=name+" - Pocket-Dial";
-$("one-line").textContent=line[0]==="live"?line[1]+".":!p.reg?"Not connected. Show its setup code to connect a phone.":p.dnd?"Not taking calls right now.":p.fwd.always?"Every call goes to "+nameOf(p.fwd.always,m)+".":"Other phones reach it by dialing "+p.ext+".";
+$("one-line").textContent=line[0]==="live"?line[1]+".":!p.reg?"Not connected yet.":p.dnd?"Not taking calls right now.":p.fwd.always?"Every call goes to "+nameOf(p.fwd.always,m)+".":"Other phones reach it by dialing "+p.ext+".";
 var art=$("one-art");
 art.textContent="";
-art.append(phoneSvg(p.color,p.st==="Connected"));
+art.append(phoneSvg(p.color,p.st==="Connected"||p.st==="Held"));
 art.className=(one.ringing||(p.st==="Invited"&&!p.caller)?"shake":"")+(p.reg?"":" ph off");
 $("one-ring").hidden=!p.reg;
+$("one-code").textContent=p.reg?"Show setup code":"Finish setting up";
+$("one-code").className=p.reg?"btn w":"btn btn-primary";
 $("one-ring").textContent=one.ringing?"Stop ringing":"Ring it now";
-$("one-hang").hidden=!inCall(p);
+$("one-hang").hidden=p.st!=="Connected"&&p.st!=="Held";
 oneSwitch("one-dnd",p.dnd);
 oneSwitch("one-vm",p.vm);
 oneSwitch("one-outside",p.outside);
@@ -2140,7 +2336,7 @@ var on=p.password;
 $("one-pw-on").hidden=!on||one.edit;
 $("one-pw-form").hidden=on&&!one.edit;
 $("one-pw-cancel").hidden=!on;
-$("one-pw-why").textContent=on?"Type a new password. The phone has to be set up again with it.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
+$("one-pw-why").textContent=on?"Type a new password. The phone has to be set up again with it.":p.secured?"This box asks this phone for a password, and none was set on this page. If the phone can’t connect, set one here.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
 if(document.activeElement!==$("one-new")&&$("one-new").dataset.ext!==one.ext+name){$("one-new").value=p.name;$("one-new").dataset.ext=one.ext+name;}
 paintPicker(null,$("one-cols"),"",p.color,(k,v)=>oneSaveLook(phoneIndex()[one.ext].name,v));
 $("one-addr").textContent=p.reg&&p.addr?"Number "+p.ext+", connected from "+p.addr:"Number "+p.ext;
@@ -2149,34 +2345,55 @@ function oneSaveLook(name,color){
 if(!canWrite()){openLogin("Log in to change this.");return;}
 oneSend("look","/api/phones",{name:name||"Phone "+one.ext,color:color});
 }
-function oneForward(trigger,target){
+function oneAskEnd(){
+var s=one.asking&&$(one.asking);
 one.asking="";
+if(s&&!$("one-other").hidden)s.focus();
 $("one-other").hidden=true;
+}
+function oneForward(trigger,target){
+oneAskEnd();
 oneSend("one-"+trigger,"/api/forward",{trigger:trigger,target:target});
 }
 ["always","noanswer","busy","timeout"].forEach(t=>{
-$("one-"+t).addEventListener("change",e=>{
-if(e.target.value!=="?"){oneForward(t,e.target.value);return;}
+var s=$("one-"+t),keys=false,wait=false;
+const take=()=>{
+wait=false;
+if(s.value!=="?"){oneForward(t,s.value);return;}
 one.asking="one-"+t;
+s.closest(".line").after($("one-other"));
+setMsg("one-other-msg","","");
 $("one-other").hidden=false;
 $("one-other-num").value="";
 $("one-other-num").focus();
+};
+s.addEventListener("pointerdown",()=>{keys=false;});
+s.addEventListener("keydown",e=>{
+if(e.key==="Enter"&&wait){e.preventDefault();take();}
+else if(e.key!=="Tab"&&e.key!=="Shift")keys=true;
 });
+s.addEventListener("change",()=>{
+if(!keys){take();return;}
+wait=true;
+oneSay("one-"+t,"Press Enter to save.","");
+});
+s.addEventListener("blur",()=>{if(wait)take();});
 });
 $("one-other-save").addEventListener("click",()=>{
 var v=$("one-other-num").value.replace(/[\s().-]/g,"");
-if(!/^[+]?[\d*#]{2,20}$/.test(v)){setMsg("one-msg","That isn’t a number this phone could dial.","");return;}
+if(!/^[+]?[\d*#]{2,20}$/.test(v)){setMsg("one-other-msg","Use digits only, like 1002 or 5550101234.","");$("one-other-num").focus();return;}
 oneForward(one.asking.slice(4),v);
 });
-$("one-other-no").addEventListener("click",()=>{one.asking="";$("one-other").hidden=true;one.key="";onePaint();});
+$("one-other-no").addEventListener("click",()=>{var s=$(one.asking);oneAskEnd();s.dataset.ext="";one.key="";onePaint();});
 $("one-dnd").addEventListener("click",()=>{oneSend("one-dnd","/api/dnd",{on:oneFlip("one-dnd")?1:0});});
 $("one-vm").addEventListener("click",()=>{oneSend("one-vm","/api/voicemail",{on:oneFlip("one-vm")?1:0});});
 $("one-outside").addEventListener("click",()=>{oneSend("one-outside","/api/phones/outside",{on:oneFlip("one-outside")?1:0});});
 $("one-code").addEventListener("click",()=>{nav.show("add/"+encodeURIComponent(one.ext),true);});
-$("one-hang").addEventListener("click",e=>{ui.arm(e.target,"Hang up its call",()=>oneSend("kill","/api/kill",{},"Hung up."));});
+$("one-hang").addEventListener("click",e=>{ui.arm(e.target,"Hang up its call",()=>{$("one-name").focus();oneSend("kill","/api/kill",{},"Hung up.");});});
 $("one-new-save").addEventListener("click",()=>{
 var v=$("one-new").value.trim(),p=phoneIndex()[one.ext];
-if(!v){setMsg("one-msg","A phone needs a name.","");return;}
+if(!nameFits(v)){oneSay("","That name is too long.","");$("one-new").focus();return;}
+if(!v){oneSay("","A phone needs a name.","");$("one-new").focus();return;}
 $("one-new").blur();
 oneSaveLook(v,p.color);
 });
@@ -2185,39 +2402,45 @@ var stop=one.ringing;
 one.ringing=!stop;
 one.key="";
 onePaint();
-post("/api/phones/ring",stop?oneBody({stop:1}):oneBody()).catch(e=>{one.ringing=false;one.key="";onePaint();setMsg("one-msg","Could not ring it: "+e.message,msgCls(e));});
+post("/api/phones/ring",stop?oneBody({stop:1}):oneBody()).catch(e=>{one.ringing=false;one.key="";onePaint();oneSay("","Could not ring it. "+e.message,msgCls(e));});
 });
 $("one-pw-make").addEventListener("click",()=>{$("one-pw").value=makePassword();});
 $("one-pw-change").addEventListener("click",()=>{one.edit=true;onePaint();$("one-pw").focus();});
-$("one-pw-cancel").addEventListener("click",()=>{one.edit=false;$("one-pw").value="";onePaint();});
+$("one-pw-cancel").addEventListener("click",()=>{one.edit=false;$("one-pw").value="";setMsg("one-pw-msg","","");onePaint();$("one-pw-change").focus();});
 $("one-pw-save").addEventListener("click",()=>{
-var v=$("one-pw").value;
+var v=$("one-pw").value,ext=one.ext;
 if(!/^[\x21-\x7e]{8,32}$/.test(v)){setMsg("one-pw-msg","Use 8 to 32 letters, numbers or symbols, with no spaces.","");return;}
 setMsg("one-pw-msg","Saving…","");
 post("/api/phones/password",oneBody({password:v})).then(()=>fetchPhones()).then(()=>{
+if(one.ext!==ext)return;
 one.edit=false;
 $("one-pw").value="";
 setMsg("one-pw-msg","","");
-addPassFor={ext:one.ext,pass:v};
-nav.show("add/"+encodeURIComponent(one.ext),true);
-}).catch(fm("one-pw-msg","Not saved: "));
+addPassFor={ext:ext,pass:v};
+nav.show("add/"+encodeURIComponent(ext),true);
+}).catch(fm("one-pw-msg","Not saved. "));
 });
 $("one-pw-off").addEventListener("click",e=>{ui.arm(e.target,"Turn the password off",()=>{
-post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();}).catch(fm("one-pw-msg","Not changed: "));
+post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
 });});
-$("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
-var name=$("one-name").textContent;
-post("/api/phones/remove",oneBody()).then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{ui.toast(name+" was removed.","ok");nav.show("phones",true);}).catch(fm("one-msg","Not removed: "));
+)html24";
+
+static const char PD_HTML_25[] =
+R"html25($("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
+var name=$("one-name").textContent,ext=one.ext;
+post("/api/phones/remove",oneBody()).then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{ui.toast(name+" was removed.","ok");if(one.ext===ext)nav.show("phones",true);}).catch(e=>oneSay("","Not removed. "+e.message,msgCls(e)));
 });});
 store.effect(()=>{
 var n=sig.nav.get(),here=/^phone\//.test(n);
 sig.status.get();sig.book.get();sig.admin.get();
+if(one.ringing&&one.ext&&(!here||one.ext!==nav.arg)){one.ringing=false;post("/api/phones/ring",oneBody({stop:1})).catch(()=>{});}
 if(!here){one.ext="";return;}
 if(one.ext!==nav.arg){
 Object.assign(one,{ext:nav.arg,edit:false,busy:{},key:"",asking:"",ringing:false});
 $("one-other").hidden=true;
 $("one-pw").value="";
-["one-msg","one-pw-msg"].forEach(i=>setMsg(i,"",""));
+oneSay("","","");
+setMsg("one-pw-msg","","");
 fetchPhones();
  }
 onePaint();
@@ -2248,23 +2471,26 @@ if(t.toDateString()===y.toDateString())return "Yesterday, "+clock;
 return t.toLocaleDateString([],{month:"short",day:"numeric"})+", "+clock;
 }
 function callLine(m,ext,title,sub,val,live){
-var p=m[ext],dot=dom("i",{class:"dot"});
-if(p)dot.style.background=COLORS[p.color][1];
-return dom("div",{class:"line"},dot,dom("span",{style:"flex:1;min-width:0"},dom("strong",{text:title}),dom("small",{text:sub})),dom("span",{class:"val"+(live?" live":""),text:val}));
+var p=m[ext],dot=p?phoneSvg(p.color,live):dom("i",{class:"dot"});
+return dom("div",{class:"line",role:"listitem"},dot,dom("span",{style:"flex:1;min-width:0"},dom("strong",{text:title}),dom("small",{text:sub})),dom("span",{class:"val"+(live?" live":""),text:val}));
 }
 function callsRender(){
 var d=sig.status.get(),c=sig.cdr.get(),m;
 sig.book.get();
 if(!d||$("sec-calls").hidden)return;
 m=phoneIndex();
-var live=(d.sessions||[]).map(s=>[s.caller,nameOf(s.caller,m)+(s.state==="Invited"?" is calling ":" and ")+nameOf(s.callee,m),s.state==="Connected"?"Talking":s.state==="Invited"?"Ringing":String(s.state||""),String(s.duration||"")]);
+var live=(d.sessions||[]).map(s=>[s.caller,nameOf(s.caller,m)+(s.state==="Invited"?" is calling ":" and ")+nameOf(s.callee,m),s.state==="Connected"?"Talking":s.state==="Invited"?"Ringing":s.state==="Held"?"On hold":"",String(s.duration||"")]);
 (d.parkedCalls||[]).forEach(p=>{live.push([p.parkedExt,nameOf(p.parkedExt,m)+" is on the hold shelf",nameOf(p.parker,m)+" put it there. Dial "+p.orbit+" from any phone to pick it up.",fmtClock(p.secondsParked)]);});
-var key=JSON.stringify([live,c,Object.keys(m).map(k=>[k,m[k].name,m[k].color]),Math.floor(Date.now()/6e4)]);
-if(key===callsKey)return;
+var key=JSON.stringify([live.map(l=>l.slice(0,3)),c,Object.keys(m).map(k=>[k,m[k].name,m[k].color]),Math.floor(Date.now()/6e4)]);
+if(key===callsKey){
+live.forEach((l,i)=>{var r=$("calls-now").children[i];if(r)setText(r.querySelector(".val"),l[3]);});
+return;
+ }
 callsKey=key;
 $("calls-now-box").hidden=$("calls-then").hidden=!live.length;
 var now=$("calls-now"),list=$("calls-list");
 now.textContent=list.textContent="";
+list.setAttribute("role",c.auth&&(c.recs||[]).length?"list":"none");
 live.forEach(l=>{now.append(callLine(m,l[0],l[1],l[2],l[3],true));});
 if(!c.auth){
 list.append(dom("p",{text:c.msg||"Log in to view the call log"}),dom("button",{class:"btn btn-primary",text:"Log in",onclick:()=>openLogin("")}));
@@ -2273,7 +2499,7 @@ return;
 setMsg("calls-msg",c.msg||"",c.msg?"err":"");
 (c.recs||[]).forEach(r=>{
 var how=String(r.result||"").toLowerCase();
-list.append(callLine(m,r.caller,nameOf(r.caller,m)+" called "+nameOf(r.callee,m),how==="answered"?"Talked for "+talkTime(r.duration):CALL_WORDS[how]||String(r.result||""),callWhen(r.ageSec)));
+list.append(callLine(m,r.caller,nameOf(r.caller,m)+" called "+nameOf(r.callee,m),callWhen(r.ageSec)+" \u00b7 "+(how==="answered"?"Talked for "+talkTime(r.duration):CALL_WORDS[how]||String(r.result||"")),""));
 });
 if(!list.children.length)list.append(dom("p",{text:"Nothing yet. Calls show up here once two phones have talked."}));
 }
@@ -2311,13 +2537,10 @@ sig.admin.get();
 if(!d)return;
 var route=d.emergencyRoute,bad=healthNow(),rules=(d.dialplan||[]).length,groups=(d.groups||[]).length;
 setVal("set-911",route==="none"?"Not working":route==="anchor"?(d.e911Configured===false?"Nobody is told":"Line is set"):"Phones are off",route==="anchor"&&d.e911Configured!==false?"":"bad");
-setVal("set-line",route==="anchor"?"Set up":"None");
+setVal("set-line",route==="anchor"?"Set up":"");
 setVal("set-rules",canWrite()?rules?rules+(rules===1?" rule":" rules"):"None":"");
 setVal("set-groups",canWrite()&&groups?groups+(groups===1?" group":" groups"):"");
-)html24";
-
-static const char PD_HTML_25[] =
-R"html25(setVal("set-version",d.version||"");
+setVal("set-version",String(d.version||"").split("-")[0]);
 setVal("set-health",bad.length?"Needs a look":"All good",bad.length?"bad":"");
 $("set-wifi-line").hidden=d.wifiCapable===false;
 setVal("set-wifi",setExtra.ap===undefined?"":setExtra.ap?"Locked":"Open",setExtra.ap===false?"bad":"");
@@ -2332,8 +2555,10 @@ var d=sig.status.peek();
 if(d&&d.wifiCapable===false)return;
 getJson("/api/ap-security").then(r=>{setExtra.ap=typeof r.secure==="boolean"?r.secure:undefined;setRender();}).catch(()=>{setExtra.ap=undefined;setRender();});
 });
+var e911Kept=null;
 function fillE911(d){
 if(!d)return;
+if(d.notifyExts!==undefined)e911Kept=String(d.notifyExts).split(/[\s,]+/).filter(Boolean);
 if(d.notifyExts!==undefined)$("e911-exts").value=d.notifyExts;
 if(d.callback!==undefined)$("e911-callback").value=d.callback;
 if(d.location!==undefined)$("e911-location").value=d.location;
@@ -2345,6 +2570,7 @@ if(r.status===401)throw new Error("log in again");
 return rj(r);
 }).then(d=>{
 fillE911(d);
+renderEmergency(sig.status.peek());
 $("e911-save").disabled=false;
 setMsg("e911-msg","","");
 })
@@ -2367,9 +2593,11 @@ $("e911-exts").addEventListener("change",()=>{phoneChips($("e911-pick"),$("e911-
 function renderEmergency(d){
 if(!d)return;
 var set=d.emergencyRoute==="anchor";
+$("sos-none").hidden=set;
 $("sos-title").textContent=set?"911 calls":"Make 911 work";
 $("sos-route").textContent=set?"A line is set. Only a 933 test shows it really works.":d.emergencyRoute===undefined?"The phone part isn’t running, so this can’t be checked.":"Not done. 911 and 933 are refused until it is.";
-$("sos-told").textContent=d.e911Configured?"Done. Someone here gets an alert.":"Not done. Nobody here is told.";
+var m=phoneIndex(),on=(e911Kept||[]).filter(n=>m[n]&&m[n].reg).map(n=>phoneName(m[n]));
+$("sos-told").textContent=!d.e911Configured?"Not done. Nobody here is told.":on.length?"Set. These get an alert: "+on.join(", ")+".":e911Kept?"Nobody on your list is connected right now, so nobody would be told.":"Someone is chosen. Log in to see who.";
 }
 store.effect(()=>{renderEmergency(sig.status.get());});
 store.effect(()=>{
@@ -2418,7 +2646,7 @@ function renderRegistrar(d){
 d=d||{};
 var mode=d.mode||"unknown";
 $("reg-mode-cur").textContent=(d.attached===false)?"the phone part isn’t running":mode==="learn"?"new phones welcome":mode==="secure"?"only with a password":mode;
-if(d.attached!==false&&mode!=="unknown"){$("reg-mode").value=mode;}
+if(d.attached!==false&&mode!=="unknown"){document.querySelectorAll("[name=reg-mode]").forEach(r=>{r.checked=r.value===mode;});}
 var body=$("reg-roster-body");
 body.textContent="";
 var devs=d.devices||[];
@@ -2436,7 +2664,7 @@ var tr=mk("tr");
 devCell(tr,nameOf(x.extension)+" ("+x.extension+")");
 devCell(tr,x.mac);
 var tdS=mk("td");
-var sec=x.state==="secured";
+var known=phoneIndex()[x.extension],sec=x.state==="secured"||!!(known&&known.password);
 tdS.textContent=(sec?"password":"no password")+(sec?"":x.shared?" \u00b7 shared":x.locked?" \u00b7 locked":" \u00b7 unlocked")+(x.online?" \u00b7 online":"");
 tr.appendChild(tdS);
 var tdA=mk("div"),tdW=mk("td");
@@ -2464,7 +2692,8 @@ body.appendChild(tr);
 }
 function devSaveMode(){
 if(!needLogin("reg-msg"))return;
-var mode=$("reg-mode").value;
+var pick=document.querySelector("[name=reg-mode]:checked"),mode=pick&&pick.value;
+if(!mode){setMsg("reg-msg","Pick one first.","");return;}
 const send=()=>{
 post("/api/registrar","mode="+encodeURIComponent(mode))
 .then(t=>{
@@ -2484,7 +2713,8 @@ var send=()=>{
 post("/api/registrar/device","action="+encodeURIComponent(action)+"&target="+encodeURIComponent(target))
 .then(t=>{
 renderRegistrar(devParse(t));
-setMsg("reg-msg","Forgotten.","ok");
+$("reg-known").focus();
+ui.toast("Forgotten.","ok");
 }).catch(fm("reg-msg"));
 };
 if(action==="forget")ui.arm(btn,"Forget",send);else send();
@@ -2495,7 +2725,8 @@ if($("reg-forget-all").getAttribute("aria-disabled")==="true")return;
 ui.arm($("reg-forget-all"),"Forget all",()=>{
 post("/api/registrar/forget-learned","").then(t=>{
 renderRegistrar(devParse(t));
-setMsg("reg-msg","All forgotten.","ok");
+$("reg-known").focus();
+ui.toast("All forgotten.","ok");
 }).catch(fm("reg-msg"));
 });
 }
@@ -2579,7 +2810,10 @@ devSet("zt-refusals",on?d.refusals:null);
 devSet("zt-lastref",on?d.lastRefusal:null);
 devSet("zt-learnonly",on?(d.learnOnly?"yes":"no"):null);
 }
-function devOpenZeroTouch(){
+)html25";
+
+static const char PD_HTML_26[] =
+R"html26(function devOpenZeroTouch(){
 if(!needLogin("zt-msg"))return;
 var lo=$("zt-lo").value.trim(),hi=$("zt-hi").value.trim(),min=$("zt-minutes").value.trim();
 if(!lo||!hi||!min){
@@ -2701,22 +2935,24 @@ var lbl="None";
 var miss=[];
 body.textContent="";
 tnSlots.forEach((s,i)=>{
-if(s.active)lbl="Slot "+(i+1)+(!s.enabled?" (disabled, loopback runs)":s.implemented?"":" (not yet connected)");
+if(s.active)lbl="Place "+(i+1)+(!s.enabled?" (disabled, loopback runs)":s.implemented?"":" (not yet connected)");
 if(s.acceptanceMissing)miss.push(i+1);
 var acts=tnEl("div",0,"row-btns");
-acts.append(tnBtn("btn","Edit","Edit slot "+(i+1),canWrite(),()=>tnEditSlot(i)));
-if(!s.active)acts.append(tnBtn("btn","Use","Use slot "+(i+1),canWrite(),()=>tnActivate(i)));
+acts.append(tnBtn("btn","Edit","Edit place "+(i+1),canWrite(),()=>tnEditSlot(i)));
+if(!s.active)acts.append(tnBtn("btn","Use","Use place "+(i+1),canWrite(),()=>tnActivate(i)));
 var tr=tnEl("tr");
-tr.append(tnEl("td","Slot "+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
+tr.append(tnEl("td",""+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
 body.append(tr);
 });
 $("tn-tapi-active").textContent=lbl;
+$("tn-saved").hidden=!tnSlots.some(s=>s.baseUrl||s.clientId||s.secretSet||s.routeDn||s.enabled);
 $("tn-accept-banner").style.display=miss.length?"":"none";
-$("tn-accept-text").textContent=miss.length?"Slot "+miss.join(", ")+(miss.length>1?" are":" is")+" on, but nobody has accepted the 911 notes for it. It keeps working. Press Edit, then Save, to read and accept them.":"";
+$("tn-accept-text").textContent=miss.length?"Place "+miss.join(", ")+(miss.length>1?" are":" is")+" on, but nobody has accepted the 911 notes for it. It keeps working. Press Edit, then Save, to read and accept them.":"";
 }
 function tnEditSlot(i){
 tnSelectSlot(i);
 setMsg(tnSlotMsg,"","");
+$("tn-tapi-baseurl").focus();
 }
 function tnSecretState(set){
 var el=$("tn-tapi-secret-state");
@@ -2739,8 +2975,12 @@ tnShowTest(tnSelected);
 function tnUpdateEditMeta(){
 if(!tnSlots.length)return;
 var s=tnSlots[tnSelected]||{};
-$("tn-tapi-edit-title").textContent="Provider details, slot "+(tnSelected+1)+(s.active?" (in use)":"");
+$("tn-tapi-edit-title").textContent="Provider details"+(tnSelected||s.active?", place "+(tnSelected+1):"")+(s.active?" (in use)":"");
 tnSetOff("tn-tapi-test",!(canWrite()&&s.active&&s.implemented));
+var has=!!(s.baseUrl||s.clientId||s.secretSet||s.routeDn);
+$("tn-tapi-activate").hidden=!has||s.active;
+$("tn-tapi-test").hidden=$("tn-test-hint").hidden=!(s.active&&s.implemented);
+$("tn-tapi-clear").hidden=!has;
 }
 function tnSaveSlot(){
 if(!tnGuard()||!tnSlots.length)return;
@@ -2765,7 +3005,7 @@ routeDn:$("tn-tapi-routedn").value.trim()
 };
 if(accepted)f.acceptLimitations=String(tnAcceptVer);
 var q=new URLSearchParams(f).toString();
-tnThen(put("/api/telephony-config/"+i,q),tnSlotMsg,"Slot "+(i+1)+" saved.",()=>tnFetchSlots(false));
+tnThen(put("/api/telephony-config/"+i,q),tnSlotMsg,"Saved in place "+(i+1)+".",()=>tnFetchSlots(false));
 }
 function tnActivate(i){
 if(!tnGuard()||!tnSlots.length)return;
@@ -2777,22 +3017,19 @@ tnActivateNow(i,true);
 });
 }
 function tnActivateNow(i,accepted){
-tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Slot "+(i+1)+" is in use now.",()=>tnFetchSlots(true));
+tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Place "+(i+1)+" is in use now.",()=>tnFetchSlots(true).then(()=>{var b=$("tn-tapi-body").querySelectorAll("tr")[i];if(b)b.querySelector("button").focus();}));
 }
 function tnShowTest(i){
 if(i!==tnSelected)return;
 var r=tnTest[i];
 if(!r)return setMsg("tn-test-result","","");
-)html25";
-
-static const char PD_HTML_26[] =
-R"html26(setMsg("tn-test-result",(r.ok?"The test call worked":"The test call failed")+(r.detail?": "+r.detail:"")+" ("+r.at.toLocaleTimeString()+")",r.ok?"ok":"err");
+setMsg("tn-test-result",(r.ok?"The test call worked":"The test call failed")+(r.detail?": "+r.detail:"")+" ("+r.at.toLocaleTimeString()+")",r.ok?"ok":"err");
 }
 function tnTestSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
 var s=tnSlots[i]||{};
-if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Slot "+(i+1)+" has to be in use and connected first.","");
+if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Place "+(i+1)+" has to be in use and connected first.","");
 var btn=$("tn-tapi-test");
 btn.setAttribute("aria-disabled","true");
 btn.textContent="Dialing…";
@@ -2808,7 +3045,7 @@ tnUpdateEditMeta();
 function tnClearSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
-ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Slot "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
+ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Place "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
 }
 function tnFetchTrunk(){
 return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
@@ -3012,6 +3249,7 @@ if(!canWrite()){rtNeedLogin("rt-dp-msg");return;}
 ui.arm(btn,"Delete",()=>{
 post("/api/dialplan","pattern="+encodeURIComponent(r.pattern)+"&target=").then(()=>{
 if($("rt-pattern").readOnly&&$("rt-pattern").value===r.pattern)rtCancelEdit();
+$("rt-form-title").focus();
 setMsg("rt-dp-msg","Rule "+r.pattern+" deleted.","ok");
 fetchStatus();
 }).catch(e=>{
@@ -3027,14 +3265,14 @@ sel.textContent="";
 for(var i=0;i<max;i++){
 var o=mk("option");
 o.value=String(i);
-o.textContent="Slot "+(i+1);
+o.textContent="Place "+(i+1);
 sel.appendChild(o);
  }
 if(!max)throw new Error("this build has no telephony slots");
 var route=Number(d.route)||0;
 sel.value=String(route);
 $("rt-sbc-enabled").checked=!!d.enabled;
-$("rt-sbc-current").textContent=(d.enabled?"On":"Off")+", slot "+(route+1);
+$("rt-sbc-current").textContent=(d.enabled?"On":"Off")+", place "+(route+1);
 rtSbcReady=true;
 rtAria("rt-sbc-save",!canWrite());
 return true;
@@ -3090,6 +3328,7 @@ setMsg("rt-sbc-msg","","status");
 rtSbcLoad();
 }
 function rtShown(){
+rtGate();
 rtRowsSig="";
 rtRenderRules(rtStatusValue());
 rtLoaded=false;
@@ -3819,7 +4058,7 @@ sig.admin.get();
 if(sig.nav.get()==="email"&&canWrite())mntLoadEmail();
 });
 var CON_TRACE_MAX=200;
-var conKey="";
+var conKey="",conSeq=-1;
 function conRows(id,rows){
 var dl=$(id);
 dl.textContent="";
@@ -3847,11 +4086,13 @@ var box=$("con-trace"),end=box.scrollHeight-box.scrollTop-box.clientHeight<40;
 $("con-trace-btn").textContent=on?"Stop watching":"Start watching";
 setMsg("con-trace-state",on&&err?"Lost touch, trying again: "+err:"",err?"err":"");
 box.hidden=!on;
-box.textContent="";
-if(!on)return;
 var list=(recs||[]).slice(-CON_TRACE_MAX);
-if(!list.length)box.append(dom("p",{class:"hint",text:"Nothing yet. Make a call."}));
-list.forEach(r=>{box.append(conTraceLine(r));});
+if(!on||!list.length||list[list.length-1].seq<conSeq){box.textContent="";conSeq=-1;}
+if(!on)return;
+if(!list.length){box.append(dom("p",{class:"hint",text:"Nothing yet. Make a call."}));return;}
+if(conSeq<0)box.textContent="";
+list.filter(r=>r.seq>conSeq).forEach(r=>{box.append(conTraceLine(r));conSeq=r.seq;});
+while(box.children.length>CON_TRACE_MAX)box.firstChild.remove();
 if(end)box.scrollTop=box.scrollHeight;
 }
 function conTraceToggle(){

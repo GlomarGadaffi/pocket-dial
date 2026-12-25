@@ -54,7 +54,7 @@ function renderRegistrar(d){
   d=d||{};
   var mode=d.mode||"unknown";
   $("reg-mode-cur").textContent=(d.attached===false)?"the phone part isn’t running":mode==="learn"?"new phones welcome":mode==="secure"?"only with a password":mode;
-  if(d.attached!==false&&mode!=="unknown"){$("reg-mode").value=mode;}
+  if(d.attached!==false&&mode!=="unknown"){document.querySelectorAll("[name=reg-mode]").forEach(r=>{r.checked=r.value===mode;});}
   var body=$("reg-roster-body");
   body.textContent="";
   var devs=d.devices||[];
@@ -72,7 +72,7 @@ function renderRegistrar(d){
     devCell(tr,nameOf(x.extension)+" ("+x.extension+")");
     devCell(tr,x.mac);
     var tdS=mk("td");
-    var sec=x.state==="secured";
+    var known=phoneIndex()[x.extension],sec=x.state==="secured"||!!(known&&known.password);
     tdS.textContent=(sec?"password":"no password")+(sec?"":x.shared?" \u00b7 shared":x.locked?" \u00b7 locked":" \u00b7 unlocked")+(x.online?" \u00b7 online":"");
     tr.appendChild(tdS);
     var tdA=mk("div"),tdW=mk("td");
@@ -102,7 +102,8 @@ function renderRegistrar(d){
 /* Secure turns away every phone without a password, so the names of those phones come first, then two presses. */
 function devSaveMode(){
   if(!needLogin("reg-msg"))return;
-  var mode=$("reg-mode").value;
+  var pick=document.querySelector("[name=reg-mode]:checked"),mode=pick&&pick.value;
+  if(!mode){setMsg("reg-msg","Pick one first.","");return;}
   const send=()=>{
     post("/api/registrar","mode="+encodeURIComponent(mode))
       .then(t=>{
@@ -124,7 +125,8 @@ function devRegistrarAction(action,target,btn){
     post("/api/registrar/device","action="+encodeURIComponent(action)+"&target="+encodeURIComponent(target))
       .then(t=>{
         renderRegistrar(devParse(t));
-        setMsg("reg-msg","Forgotten.","ok");
+        $("reg-known").focus();
+        ui.toast("Forgotten.","ok");
       }).catch(fm("reg-msg"));
   };
   if(action==="forget")ui.arm(btn,"Forget",send);else send();
@@ -136,7 +138,8 @@ function devForgetLearned(){
   ui.arm($("reg-forget-all"),"Forget all",()=>{
     post("/api/registrar/forget-learned","").then(t=>{
       renderRegistrar(devParse(t));
-      setMsg("reg-msg","All forgotten.","ok");
+      $("reg-known").focus();
+      ui.toast("All forgotten.","ok");
     }).catch(fm("reg-msg"));
   });
 }
