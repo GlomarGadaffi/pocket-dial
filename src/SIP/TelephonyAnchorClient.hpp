@@ -399,6 +399,9 @@ private:
 	bool dropOrphanLeg(const std::string& leg);
 	void armOrphanSweep(uint64_t postSeq, uint64_t armSeq, const std::string& destination);
 	void orphanSweepBody();
+	// #1102: a leg this 911/933 left on 3CX that is not under our direct control. tel_sweep only, no lock.
+	telephony::UncontrolledOrphanWatch _uncontrolledOrphan;
+	void noteUncontrolledLeg(const struct cJSON* elem, telephony::DirectControlField dc);
 	std::atomic<TaskHandle_t> _maintHandle{nullptr};
 	static void maintTaskTrampoline(void* arg);
 	static void maintRefreshTaskTrampoline(void* arg);
