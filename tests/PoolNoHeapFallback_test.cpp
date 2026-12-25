@@ -110,13 +110,13 @@ TEST(PoolNoHeapFallback, TheVirtualPeerPoolRefusesTheMomentItIsSpentAndAllocates
 
 namespace
 {
-	std::string subscribeRaw(int i, int cseq = 1, int expires = 3600)
+	std::string subscribeRaw(int i, int cseq = 1, int expires = 3600, const std::string& target = "102")
 	{
 		const std::string id = "blf-" + std::to_string(i);
-		return "SUBSCRIBE sip:102@server SIP/2.0\r\n"
+		return "SUBSCRIBE sip:" + target + "@server SIP/2.0\r\n"
 		       "Via: SIP/2.0/UDP 192.168.40.9:5060;branch=z9hG4bK" + id + "-" + std::to_string(cseq) + "\r\n"
 		       "From: <sip:101@server>;tag=t" + id + "\r\n"
-		       "To: <sip:102@server>\r\n"
+		       "To: <sip:" + target + "@server>\r\n"
 		       "Call-ID: " + id + "\r\n"
 		       "CSeq: " + std::to_string(cseq) + " SUBSCRIBE\r\n"
 		       "Event: dialog\r\n"
@@ -152,8 +152,9 @@ namespace
 	}
 }
 
-// Every subscription watches 102, and 102 is called while 10 slots are free: fewer
-// than the NOTIFYs that call sets off. The burst used to take the last slot, and
+// Every subscription watches 101, which places a call while 10 slots are free: fewer
+// than the NOTIFYs that call sets off. (The caller's lamp changes on the INVITE; the
+// callee's only once it answers.) The burst used to take the last slot, and
 // the next INVITE off the wire (here a 911) was dropped.
 TEST(PoolNoHeapFallback, ANotifyBurstLeavesSlotsForA911InviteAndIsSentLater)
 {
@@ -182,7 +183,7 @@ TEST(PoolNoHeapFallback, ANotifyBurstLeavesSlotsForA911InviteAndIsSentLater)
 	sent.clear();
 	for (int i = 0; i < POCKETDIAL_MAX_SUBSCRIPTIONS; ++i)
 	{
-		handler.handle(RequestsHandler::getMessageFromPool(subscribeRaw(i), poolAddr()));
+		handler.handle(RequestsHandler::getMessageFromPool(subscribeRaw(i, 1, 3600, "101"), poolAddr()));
 		ASSERT_EQ(notifiesIn(sent), 1) << "subscription " << i << " was not set up";
 		sent.clear();
 	}
