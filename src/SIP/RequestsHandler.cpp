@@ -7013,9 +7013,8 @@ void RequestsHandler::onPrack(std::shared_ptr<SipMessage> data)
 // Issue #172 step 3, RFC 3262 §3 and §7.2: on a relayed call whose caller required 100rel the PBX sent the
 // reliable 180 itself (onRinging), so it is the PRACK's UAS and answers it here; the PRACK is not relayed,
 // the callee never offered 100rel. The echo test's onPrack above is the same answer for the PBX's own dialog.
-// Only the caller PRACKs. isDialogSourceAuthorized() cannot say so: it lets any address through while dest is
-// unset, which is the whole time the callee rings, so the caller's address is checked here and anything
-// else is dropped unanswered and consumes nothing.
+// Only the caller PRACKs. isDialogSourceAuthorized() cannot say so: it lets the ringing callee through
+// too, so the caller's address is checked here and anything else is dropped unanswered and consumes nothing.
 void RequestsHandler::answerForwardedPrack(const std::shared_ptr<SipMessage>& data,
 	const std::shared_ptr<Session>& session)
 {
@@ -7505,10 +7504,10 @@ void RequestsHandler::onBye(std::shared_ptr<SipMessage> data)
 	// as src and the answering handset as dest.
 	//
 	// Only once the call is ANSWERED (dest is the handset, state Connected or
-	// Held). While it still rings (Invited) the session has no dest, so
-	// isDialogSourceAuthorized() above fails open: a BYE from any source naming
-	// the Call-ID would end the call and drop the PSTN leg, with nothing
-	// CANCELling the forked phones, which would ring on. A ringing call is ended
+	// Held). While it still rings (Invited) the session has no dest, and
+	// isDialogSourceAuthorized() above lets a ringing phone through (and, on a PSAP
+	// callback, any source): its BYE would end the call and drop the PSTN leg, with
+	// nothing CANCELling the forked phones, which would ring on. A ringing call is ended
 	// by its own paths (the CANCEL, the no-answer reap, the anchor's Dropped
 	// event), so such a BYE falls through to the code below as before.
 	if (session.has_value() && session.value()->isAnchorInbound() && session.value()->getDest() &&
@@ -8547,9 +8546,9 @@ void RequestsHandler::onRefer(std::shared_ptr<SipMessage> data)
 	// phone name someone else's Call-ID and tear that session down (blind path:
 	// endCall() + a BYE to the victim's peer) or splice it into another dialog
 	// (attended path). Same rule as onBye: an in-dialog REFER must arrive from one
-	// of the dialog's own leg IPs. isDialogSourceAuthorized() fails open on an
-	// unknown or half-set-up session, so a genuinely out-of-dialog REFER still
-	// falls through to the blind-transfer path exactly as before.
+	// of the dialog's own leg IPs. isDialogSourceAuthorized() passes an unknown
+	// session, so a genuinely out-of-dialog REFER still falls through to the
+	// blind-transfer path exactly as before.
 	if (auto referred = getSession(callID); referred.has_value() &&
 		!isDialogSourceAuthorized(referred.value(), data->getSource()))
 	{
@@ -9945,11 +9944,47 @@ static bool ringsAnchorTarget(const Session& s, std::string_view ext)
 	return false;
 }
 
+// #1121: a ring group, hunt group or page rings its pending targets and has no dest until one
+// answers. A ringing member is a party to it, as for ringsAnchorTarget().
+static bool ringsGroupMember(const Session& s, std::string_view ext)
+{
+	if (ext.empty() || !s.isBroadcast() || s.getState() != Session::State::Invited || s.getDest())
+		return false;
+	for (const auto& t : s.getPendingTargets())
+		if (t && t->getNumber() == ext) return true;
+	return false;
+}
+
 bool RequestsHandler::sessionOnExtension(const Session& s, std::string_view ext)
 {
 	return (s.getSrc() && s.getSrc()->getNumber() == ext) ||
 	       (s.getDest() && s.getDest()->getNumber() == ext) ||
-	       ringingCalleeOf(s) == ext || ringsAnchorTarget(s, ext);
+	       ringingCalleeOf(s) == ext || ringsAnchorTarget(s, ext) || ringsGroupMember(s, ext);
+}
+
+// #1121: a member leaves a group that is still ringing. True when another member rings on: only
+// this one was CANCELled and the call continues. False when nobody is left; nothing was sent, and
+// the caller of this ends the call. A group may list a member twice: each pass uses up one entry.
+bool RequestsHandler::leaveRingingGroup(const std::shared_ptr<Session>& s, const std::string& extension)
+{
+	bool othersRing = true;
+	for (int i = 0; i < POCKETDIAL_MAX_CLIENTS && othersRing && ringsGroupMember(*s, extension); ++i)
+	{
+		if (s->isHunt())
+		{
+			othersRing = _forker.huntRingNext(s);
+			continue;
+		}
+		s->removePendingTarget(extension);
+		othersRing = !s->getPendingTargets().empty();
+	}
+	if (!othersRing) return false;
+	const auto invite = s->getInviteMessage();
+	const auto me = findClient(extension);
+	if (!invite || !me.has_value()) return true;
+	if (auto cancel = _forker.buildCancel(invite, me.value()))
+		_outbox.emplace_back(me.value()->getAddress(), std::move(cancel));
+	return true;
 }
 
 void RequestsHandler::endClientCalls(const std::string& extension, const std::string& reason)
@@ -9988,6 +10023,8 @@ void RequestsHandler::endClientCalls(const std::string& extension, const std::st
 				if (!s->getPendingTargets().empty()) continue;
 				releaseFarLeg(*s);
 			}
+			// The last member leaving falls through: CANCEL to it, 480 to the caller, as a plain callee.
+			else if (ringsGroupMember(*s, extension) && leaveRingingGroup(s, extension)) continue;
 			const auto& ssrc = s->getSrc();
 			const auto& sdest = s->getDest();
 			const bool isSrc = ssrc && ssrc->getNumber() == extension;
@@ -13118,7 +13155,7 @@ bool RequestsHandler::isReferSourceTransferorLeg(const std::shared_ptr<Session>&
 	if (!session) return true;
 	const auto src = session->getSrc();
 	const auto dest = session->getDest();
-	if (!src || !dest) return true;   // half-set-up dialog: same as isDialogSourceAuthorized()
+	if (!src || !dest) return true;   // still ringing: isDialogSourceAuthorized() has already vetted the address
 	const bool srcHit = source.sin_addr.s_addr == src->getAddress().sin_addr.s_addr;
 	const bool destHit = source.sin_addr.s_addr == dest->getAddress().sin_addr.s_addr;
 	const bool srcNamed = src->getNumber() == transferor;
@@ -13545,17 +13582,46 @@ bool RequestsHandler::isDialogSourceAuthorized(const std::shared_ptr<Session>& s
 	auto src  = session->getSrc();
 	auto dest = session->getDest();
 
-	// Fail-open for any dialog with a missing leg (half-set-up session).
-	if (!src || !dest)
-	{
-		return true;
-	}
-
 	// Compare source IP only (port-agnostic): a phone may send the BYE from the same
 	// contact IP but a different ephemeral UDP port than the original INVITE.
 	const uint32_t fromIp = source.sin_addr.s_addr;
+
+	// #1121: a call still ringing has no dest (it is set at the answer), so its parties
+	// are the caller and whatever the call is ringing. Rule 5: an emergency session is
+	// never refused on a leg it does not have yet.
+	if (!src || !dest)
+	{
+		return session->isEmergency() ||
+		       (src && fromIp == src->getAddress().sin_addr.s_addr) ||
+		       (dest && fromIp == dest->getAddress().sin_addr.s_addr) ||
+		       isRingingPartyAddress(*session, fromIp);
+	}
+
 	return fromIp == src->getAddress().sin_addr.s_addr ||
 	       fromIp == dest->getAddress().sin_addr.s_addr;
+}
+
+// #1121: is `ip` the address the call was placed from, or that of a phone it is ringing: a
+// pending fork (group, hunt, page, inbound anchor), or the callee or forward target its INVITE went to?
+bool RequestsHandler::isRingingPartyAddress(const Session& session, uint32_t ip) const
+{
+	for (const auto& t : session.getPendingTargets())
+	{
+		if (t && t->getAddress().sin_addr.s_addr == ip) return true;
+	}
+	const auto invite = session.getInviteMessage();
+	const auto forwarded = session.getForwardLegInvite();
+	if (invite && invite->getSource().sin_addr.s_addr == ip) return true;
+	if (forwarded && forwarded->getSource().sin_addr.s_addr == ip) return true;
+	std::string_view callee;
+	if (forwarded) callee = session.getForwardLegTarget();
+	else if (invite) callee = invite->getToNumber();
+	if (callee.empty()) return false;
+	for (const auto& client : _clientPool)
+	{
+		if (client->getNumber() == callee) return client->getAddress().sin_addr.s_addr == ip;
+	}
+	return false;
 }
 
 // ── INFO authorization ───────────────────────────────────────────────────────

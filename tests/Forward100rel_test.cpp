@@ -795,8 +795,7 @@ TEST(Forward100rel, SecondProvisionalWaitsForTheFirstPrackAndThenCarriesTheNextR
 	EXPECT_FALSE(firstTo(rig.sent, kCallerIp, "SIP/2.0 200 OK", "CSeq: 3 PRACK").empty());
 }
 
-// Red on main (Rule 6 and the fail-open source check): while the call rings dest is unset, and
-// isDialogSourceAuthorized() lets any address through then. A PRACK from a third address is not answered
+// While the call rings dest is unset, so the caller's own address is what counts. A PRACK from a third address is not answered
 // and does not retire the provisional.
 TEST(Forward100rel, PrackFromAThirdAddressWhileRingingStaysSilentAndConsumesNothing)
 {
