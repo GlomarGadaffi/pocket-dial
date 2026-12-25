@@ -45,7 +45,9 @@ class AnchorSiblingLocksTest(unittest.TestCase):
     def test_a_leg_that_cannot_be_queued_is_dropped_there_and_then(self):
         drop = body_of(self.cpp, "void TelephonyAnchorClient::dropUnslottedSosLeg(")
         self.assertIn("if (_sweepHandle.load(std::memory_order_acquire))", drop, "no worker: nothing would drain it")
-        self.assertIn("(void)dropCall(leg);", drop[drop.index("return;"):])
+        # Named by its class: a direct call. A virtual one needs a row in tools/ci/task_stacks.json,
+        # because tel_ctl reaches it and its stack must be bounded.
+        self.assertIn("(void)TelephonyAnchorClient::dropCall(leg);", drop[drop.index("return;"):])
 
     def test_the_local_part_of_the_drop_is_kept_and_runs_first(self):
         drop = body_of(self.cpp, "void TelephonyAnchorClient::dropUnslottedSosLeg(")

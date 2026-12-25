@@ -920,7 +920,8 @@ void TelephonyAnchorClient::dropUnslottedSosLeg(const std::string& leg, uint64_t
 	}
 	// No tel_sweep since boot, or no room to record it: drop it here, late, rather than leave it at the PSAP.
 	ESP_LOGE(TAG, "911/933 leg %s got no call slot and its drop cannot be queued: dropping it now (#949)", leg.c_str());
-	(void)dropCall(leg);   // logs its own result
+	// Named by its class, so the call is direct and the stack gate can follow it.
+	(void)TelephonyAnchorClient::dropCall(leg);   // logs its own result
 }
 
 // #949: one drop attempt for one leg dropUnslottedSosLeg() recorded, on tel_sweep. The decisions are
