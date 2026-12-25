@@ -716,6 +716,23 @@ jobs:
             partitions.csv
           retention-days: 7
 
+  # main requires the five Stack Depth Gate checks by name. A matrix job skipped
+  # by its `if:` never expands its matrix, so on a site-only change those names
+  # were never reported and the PR waited forever. This reports them, and runs
+  # only when site-gate positively said that nothing but the site changed.
+  # tests/tools/test_site_only_gate_names.py keeps the two lists the same.
+  stack-depth-gate-site-only:
+    name: "Stack Depth Gate (${{ matrix.slug }}, #457)"
+    needs: site-gate
+    if: ${{ needs.site-gate.result == 'success' && needs.site-gate.outputs.code == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        slug: [esp32s3-eth, esp32-lan8720, esp32s3-wifi, esp32s3-display, constrained-esp32-lan8720]
+    steps:
+      - run: echo "Only the website changed, so there is no firmware to measure."
+
   # Job 2a: Per-task stack depth gate (#457).
   # The worst-case static stack depth of every task against its configured
   # stack (tools/ci/task_stacks.json), on the esp32s3/eth image: the image the
