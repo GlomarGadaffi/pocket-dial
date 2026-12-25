@@ -407,6 +407,38 @@ TEST(TelephonyLogic, TokenExpiringSoonTrueWhenLifetimeUnknown)
 	EXPECT_TRUE(tokenIsExpiringSoon(/*now=*/1000, /*obtained=*/500, /*lifetime=*/0, kMargin));
 }
 
+// ── ControlWsClose (issue #1035) ─────────────────────────────────────────────
+// What a control WebSocket event means once the server has ended the socket with a close frame. The
+// wiring into handleWsEvent() is pinned by tests/tools/test_anchor_ws_server_close.py.
+
+TEST(ControlWsClose, ADropOfAConnectedSocketIsALoss)
+{
+	telephony::ControlWsClose ws;
+	EXPECT_TRUE(ws.isLoss()) << "the first connect of a new client that fails";
+	EXPECT_FALSE(ws.noteUp()) << "a first connect does not end a retry";
+	EXPECT_TRUE(ws.isLoss());
+}
+
+TEST(ControlWsClose, EveryFailedRetryAfterAServerCloseIsNotALoss)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	ws.noteClosed();
+	int losses = 0;
+	for (int retry = 0; retry < 100; ++retry) losses += ws.isLoss() ? 1 : 0;
+	EXPECT_EQ(losses, 0) << "a failed retry must not refuse a 911/933 or stop a live one's media";
+}
+
+TEST(ControlWsClose, AReconnectEndsTheRetryOnceAndTheNextDropIsALoss)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	ws.noteClosed();
+	EXPECT_TRUE(ws.noteUp());
+	EXPECT_TRUE(ws.isLoss());
+	EXPECT_FALSE(ws.noteUp()) << "the retry ended with the first connect after the close";
+}
+
 // ── httpResponseParsed (issues #349 / #350) ─────────────────────────────────
 // The arithmetic (status > 0) needs no test. What these pin is WHY the boundary
 // sits at zero, so that a later "tidy-up" to >= 0 -- because zero looks like it

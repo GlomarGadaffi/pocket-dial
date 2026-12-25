@@ -1,0 +1,2 @@
+# TelephonyAnchorLogic_test.cpp: ControlWsClose x3 (#1035: a drop is a loss, a failed retry after a server close is not, a reconnect ends the retry)
+3

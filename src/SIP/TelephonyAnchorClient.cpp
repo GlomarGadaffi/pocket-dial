@@ -1513,6 +1513,9 @@ bool TelephonyAnchorClient::connectWs()
 	wsCfg.pingpong_timeout_sec = 20;
 	wsCfg.keep_alive_enable    = true;
 	wsCfg.reconnect_timeout_ms = 5000;
+	// #1035: without this a server close frame ends the WS task for good: the auto-reconnect covers only
+	// transport errors. With it the client retries after reconnect_timeout_ms, as it does after a drop.
+	wsCfg.enable_close_reconnect = true;
 	wsCfg.network_timeout_ms   = 10000;
 
 	// #1162: both 4096 B buffers come from PSRAM, not internal DRAM (see psram::MallocScope).
@@ -1539,6 +1542,7 @@ bool TelephonyAnchorClient::connectWs()
 		_wsClient = wsClient;
 	}
 
+	(void)_wsClose.noteUp();   // #1035: a new client starts with no close behind it
 	err = esp_websocket_client_start(wsClient);
 	if (err != ESP_OK)
 	{
@@ -3700,11 +3704,26 @@ void TelephonyAnchorClient::handleWsEvent(int32_t eventId, void* eventData)
 	switch (eventId)
 	{
 		case WEBSOCKET_EVENT_CONNECTED:
-			ESP_LOGI(TAG, "Control channel: Websocket connected");
+		{
+			const bool afterClose = _wsClose.noteUp();   // #1035: not in the log call, which may compile out
+			ESP_LOGI(TAG, "Control channel: Websocket connected%s", afterClose ? " again after a server close" : "");
 			_connected.store(true, std::memory_order_release);
+			break;
+		}
+
+		// #1035: the server ended the socket with a close frame. The client retries by itself
+		// (enable_close_reconnect in connectWs()); calls and their media run over HTTP and stay up.
+		case WEBSOCKET_EVENT_CLOSED:
+			ESP_LOGW(TAG, "Control channel: Websocket closed by the server, reconnecting");
+			_wsClose.noteClosed();
 			break;
 
 		case WEBSOCKET_EVENT_DISCONNECTED:
+			if (!_wsClose.isLoss())   // #1035
+			{
+				ESP_LOGW(TAG, "Control channel: reconnect after a server close failed, retrying");
+				break;
+			}
 			ESP_LOGW(TAG, "Control channel: Websocket disconnected");
 			_connected.store(false, std::memory_order_release);
 			{
@@ -3723,7 +3742,7 @@ void TelephonyAnchorClient::handleWsEvent(int32_t eventId, void* eventData)
 		// (DISCONNECTED fires once; ERROR fires every 5 s after, forever, once the token
 		// is stale). Same check as DISCONNECTED, for the same reason.
 		case WEBSOCKET_EVENT_ERROR:
-			requestRestartIfTokenStale();   // #336
+			if (_wsClose.isLoss()) requestRestartIfTokenStale();   // #336, #1035
 			break;
 
 		case WEBSOCKET_EVENT_DATA:

@@ -354,6 +354,29 @@ inline bool tokenIsExpiringSoon(int64_t nowUs, int64_t obtainedUs, int64_t lifet
 	return age >= (lifetimeUs - marginUs);
 }
 
+// #1035: the control WebSocket after the server ended it with a close frame. The client library reports that
+// as CLOSED, not DISCONNECTED, and (with enable_close_reconnect) retries. Until a retry connects, nothing is
+// taken from the anchor: calls are placed, dropped and carried over HTTP, not over this socket. So the close
+// itself, and every failed retry after it (an ERROR, then a DISCONNECTED), must not refuse a new 911/933, stop
+// the media of a live one, or request the anchor restart, which does both. A drop of a connected socket is
+// still a loss. Written by the WebSocket task, and by connectWs() before that task exists.
+class ControlWsClose
+{
+public:
+	// A server close frame ended the socket.
+	void noteClosed() { _retrying.store(true, std::memory_order_release); }
+
+	// The socket is up, or a new client is about to start: true if it ended a retry after a close.
+	bool noteUp() { return _retrying.exchange(false, std::memory_order_acq_rel); }
+
+	// Does this DISCONNECTED or ERROR report the loss of the control channel (true), or only a failed retry
+	// after a server close (false)?
+	bool isLoss() const { return !_retrying.load(std::memory_order_acquire); }
+
+private:
+	std::atomic<bool> _retrying{false};
+};
+
 // Issues #349/#350: did the transport actually deliver a parsed HTTP response?
 //
 // This is the distinction both of those bugs turned on, and getting it wrong cost

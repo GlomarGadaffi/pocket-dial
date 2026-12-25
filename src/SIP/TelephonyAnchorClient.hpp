@@ -174,6 +174,7 @@ private:
 	telephony::TokenInstallGate _tokenGate;
 
 	esp_websocket_client_handle_t _wsClient   = nullptr;
+	telephony::ControlWsClose     _wsClose;   // #1035: retrying after a server close frame
 	// ── #100: per-call media slot ────────────────────────────────────────────────
 	// The anchor shares ONE control plane (WS + ctrl HTTPS + token) but bridges up to
 	// POCKETDIAL_MAX_ANCHOR_CALLS concurrent calls, each with its OWN media streams. Every
