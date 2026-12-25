@@ -918,6 +918,11 @@ std::shared_ptr<SipMessage> RequestsHandler::getMessageFromPool(const SipMessage
 	return sipmsgpool::getMessageFromPool(source);
 }
 
+std::shared_ptr<SipMessage> RequestsHandler::deferrableMessageFromPool(std::string_view raw, sockaddr_in src)
+{
+	return sipmsgpool::getDeferrableMessageFromPool(raw, src);
+}
+
 std::shared_ptr<SipMessage> RequestsHandler::getMessageFromWire(std::string_view message, sockaddr_in src)
 {
 	return sipmsgpool::getMessageFromWire(message, src);

@@ -1323,6 +1323,7 @@ private:
 	{
 		return getMessageFromPool(raw, src);
 	}
+	std::shared_ptr<SipMessage> deferrableMessageFromPool(std::string_view raw, sockaddr_in src) override;
 	void freeTransactionsForCallId(std::string_view callId) override
 	{
 		_txLayer.freeForCallId(callId);

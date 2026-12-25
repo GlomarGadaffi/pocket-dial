@@ -44,14 +44,21 @@ namespace sipmsgpool
 		// HTTP task while the UDP receive and tick tasks refuse.
 		std::atomic<std::size_t> s_msgRefusals{0};
 
-		std::shared_ptr<SipMessage> acquirePooledMessage()
+		// `keepFree`: refuse unless more than this many slots are free. 0 for every
+		// message except the ones their sender can put off (see the header).
+		std::shared_ptr<SipMessage> acquirePooledMessage(std::size_t keepFree = 0)
 		{
 			std::lock_guard<std::mutex> poolLock(s_msgPoolMutex);
 
+			// Takers are serialized by the lock, so a slot seen free here stays free.
+			const std::shared_ptr<SipMessage>* firstFree = nullptr;
+			std::size_t freeSeen = 0;
 			for (auto& msg : s_messagePool)
 			{
 				if (msg.use_count() == 1)
 				{
+					if (!firstFree) firstFree = &msg;
+					if (++freeSeen <= keepFree) continue;
 					// The mutex serializes TAKERS, but the previous owner released this
 					// slot outside it — typically on the send path once the drained outbox
 					// goes out of scope. use_count() is only an atomic load, so on its own
@@ -65,9 +72,13 @@ namespace sipmsgpool
 					// so what makes this slot invisible to the other task's scan. Callers
 					// initialize it (reset() / operator=) after we return, by which point
 					// they own it exclusively — keeping the critical section to a scan.
-					return msg;
+					return *firstFree;
 				}
 			}
+
+			// Slots are left, but only the reserved ones: a deferral, not a refusal.
+			// The sender retries, so it is neither counted nor logged as exhaustion.
+			if (freeSeen > 0) return nullptr;
 
 			// Pool drawn down: refuse (Issue #409). There is no heap fallback -- desmo's
 			// rule is no dynamic allocation on the hot path, and a drained pool is exactly
@@ -114,6 +125,14 @@ namespace sipmsgpool
 	{
 		std::shared_ptr<SipMessage> msg = acquirePooledMessage();
 		if (!msg) return nullptr;   // acquirePooledMessage() already logged the pressure
+		msg->reset(message, src);
+		return msg;
+	}
+
+	std::shared_ptr<SipMessage> getDeferrableMessageFromPool(std::string_view message, sockaddr_in src)
+	{
+		std::shared_ptr<SipMessage> msg = acquirePooledMessage(POCKETDIAL_MSG_POOL_RESERVE);
+		if (!msg) return nullptr;   // only the reserve is left: the caller retries later
 		msg->reset(message, src);
 		return msg;
 	}
