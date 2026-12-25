@@ -27,7 +27,7 @@ TEST(DashboardSetupBanner, NeedsSetupShowsABannerAndStatusErrorsAreShown)
 		<< "fetchAdminStatus swallows its errors again";
 	EXPECT_NE(body.find("setupBanner(adminState.needsSetup?"), std::string::npos)
 		<< "needsSetup does not drive the banner";
-	EXPECT_NE(body.find("SIP stays off until a real admin login is set"), std::string::npos);
+	EXPECT_NE(body.find("Phones can’t connect until you choose a password."), std::string::npos);
 	EXPECT_NE(body.find("Could not read admin status: "), std::string::npos);
 }
 
@@ -76,14 +76,21 @@ TEST(DashboardSetupBanner, SetupIsOneFormAndChecksThePinBeforeAnythingIsSent)
 	EXPECT_LT(signIn, set);
 }
 
-TEST(DashboardSetupBanner, ChecklistNeverPresentsA911RouteAsATestedCall)
+TEST(DashboardSetupBanner, The911PageNeverPresentsARouteAsATestedCall)
 {
 	const std::string p = page();
-	ASSERT_NE(p.find("id=\"commission\" hidden"), std::string::npos) << "no setup checklist";
+	ASSERT_NE(p.find("<section id=\"sec-emergency\""), std::string::npos) << "no 911 page";
+	EXPECT_NE(p.find("Until all four are done, use a cell phone for emergencies."), std::string::npos);
 	EXPECT_NE(p.find("Done here means a route is set, not that a 911 call was tested."), std::string::npos);
-	const std::string now = body(p, "function commNow(d,cdr){");
+	const std::string now = body(p, "function renderEmergency(d){");
 	EXPECT_NE(now.find("d.emergencyRoute===\"anchor\""), std::string::npos)
 		<< "the 911 step must read the live route";
-	EXPECT_NE(now.find("isPhone(r.caller)&&isPhone(r.callee)"), std::string::npos)
-		<< "an inbound trunk call must not count as a call between two phones";
+	EXPECT_NE(now.find("Only a 933 test shows it really works."), std::string::npos)
+		<< "a route that is set must not read as 911 that works";
+	EXPECT_NE(now.find("d.emergencyRoute===undefined"), std::string::npos)
+		<< "a stopped phone engine must not read as an unfinished step";
+	// The settings list says the same thing in two words: a set route is never called working.
+	const std::string list = body(p, "function setRender(){");
+	EXPECT_NE(list.find("route===\"none\"?\"Not working\""), std::string::npos) << list;
+	EXPECT_EQ(list.find("\"Working\""), std::string::npos) << list;
 }

@@ -203,9 +203,8 @@ session's CSRF token, which is how the dashboard's own `fetch()` calls satisfy l
 * Response: `200 OK`
 * Content-Type: `text/html; charset=utf-8`
 
-The top bar exposes Dial Plan (F2), Groups (F3), Call Log (F4) and SIP Trace (F8) as
-modals alongside Refresh / WiFi / Admin / Interconnect / Help. Anything those modals write
-goes through the ordinary gated routes below, there is no privileged path from the page.
+The menu is Phones, Calls, Dial codes and Settings. Anything the page writes goes through the
+ordinary gated routes below; there is no privileged path from the page.
 
 ### 3.2 GET `/api/status`
 Fetches a read-only snapshot of the registrar, call sessions, and system metrics. Ungated: it needs no session, but some fields are withheld from an unauthenticated caller (below).

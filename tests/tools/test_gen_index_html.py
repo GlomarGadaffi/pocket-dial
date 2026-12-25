@@ -458,7 +458,7 @@ class MinifyTest(unittest.TestCase):
             self.skipTest("web/ not present")
         spa = gen.assemble_spa(web)
         pinned = (b"fetchStatus fetchAdminStatus fetchCdr fetchE911 applyE911 applyEmergencyRoute renderBoard "
-                  b"updateRail renderRegistrar renderWifi setMsg factoryReset startApMode holdConfigMode otaReboot")
+                  b"onePaint addRingPoll makePassword qrSvg healthNow renderEmergency renderRegistrar renderWifi setMsg factoryReset startApMode holdConfigMode otaReboot")
         for name in pinned.split():                  # the page functions the C++ tests slice by name
             m = re.search(rb"^function " + name + rb"\([^)]*\)\{", spa, re.M)
             self.assertIsNotNone(m, name.decode())
@@ -475,21 +475,15 @@ class RealManifestTest(unittest.TestCase):
         if not os.path.isfile(path):
             self.skipTest("web/manifest.txt not present")
         entries = gen.read_manifest(os.path.join(REPO, "web"))
-        names = ["overview", "extensions", "devices", "trunks-numbers", "routing", "call-handling",
-                 "audio", "security", "maintenance", "console"]
-        nums = ["10", "20", "30", "40", "50", "60", "70", "80", "85", "90"]
-        expect = (["index.html", "app.css", "app/00-core.js"]
-                  + ["app/%s-%s.js" % (n, s) for n, s in zip(nums, names)]
-                  + ["sections/%s-%s.html" % (n, s) for n, s in zip(nums, names)])
-        # the feature files split out of 40-trunks-numbers, 60-call-handling and 85-maintenance, spliced in
-        # right after them; the SBC profile copy (05-sbc) sits right after core / first among the fragments
-        for kind, ext in (("app", "js"), ("sections", "html")):
-            expect.insert(expect.index("%s/10-overview.%s" % (kind, ext)), "%s/05-sbc.%s" % (kind, ext))
-            expect.insert(expect.index("%s/40-trunks-numbers.%s" % (kind, ext)) + 1, "%s/41-did.%s" % (kind, ext))
-            expect.insert(expect.index("%s/60-call-handling.%s" % (kind, ext)) + 1, "%s/61-paging.%s" % (kind, ext))
-            expect.insert(expect.index("%s/85-maintenance.%s" % (kind, ext)) + 1, "%s/86-wifi.%s" % (kind, ext))
-        # the setup checklist, split out of 10-overview; its markup lives in the overview fragment
-        expect.insert(expect.index("app/10-overview.js") + 1, "app/15-commission.js")
+        both = ["10-phones", "15-add", "20-phone", "25-calls", "27-settings", "28-emergency", "30-devices",
+                "40-trunks-numbers", "41-did", "50-routing", "60-call-handling", "61-paging", "70-audio",
+                "80-security", "82-wireless", "84-updates", "85-backup", "86-wifi", "87-email", "90-console",
+                "95-reset"]
+        js = ["00-core", "05-sbc", "08-qr"] + both                          # 08-qr draws; it has no markup
+        html = ["05-sbc"] + both
+        html.insert(html.index("27-settings"), "26-codes")                  # 26-codes is text; it has no script
+        expect = (["index.html", "app.css"] + ["app/%s.js" % n for n in js]
+                  + ["sections/%s.html" % n for n in html])
         self.assertEqual(entries, expect)
 
     def test_the_guards_are_the_wifi_paging_and_sbc_profile_files_and_nothing_else(self):
@@ -507,6 +501,7 @@ class RealManifestTest(unittest.TestCase):
         for name in ("41-did", "50-routing", "60-call-handling", "70-audio"):       # 3CX owns these under SBC
             expect["app/%s.js" % name] = (not_sbc,)
             expect["sections/%s.html" % name] = (not_sbc,)
+        expect["sections/26-codes.html"] = (not_sbc,)                       # 3CX has its own dial codes
         self.assertEqual(guards, expect)
 
 
@@ -1113,19 +1108,20 @@ class RealGuardedSourcesTest(unittest.TestCase):
         """What an ESP build with POCKETDIAL_PROFILE_SBC serves: the parts whose #if holds."""
         sbc = b"".join(b for g, b in gen.assemble_segments(self.WEB)
                        if g is None or g == (("POCKETDIAL_PROFILE_SBC", False, gen.ONLY),))
-        self.assertIn(b"POCKET-DIAL SBC", sbc)
-        self.assertIn(b"E911 VIA 3CX", sbc)
+        self.assertIn(b"Pocket-Dial SBC", sbc)
+        self.assertIn(b"911 goes out through 3CX", sbc)
         self.assertIn(b"SBC mode: host-tested only", sbc)
         self.assertEqual(sbc.count(MARKER), 1)
-        for gone in (b"sec-routing", b"sec-call-handling", b"sec-audio", b"tn-did-add", b"paging-slot\">\n<",
+        for gone in (b"sec-routing", b"sec-call-handling", b"sec-audio", b"sec-codes", b"tn-did-add", b"paging-slot\">\n<",
                      b"function tnAddDid(", b"function chLoadMulticast(", b"function rtAria("):
             self.assertNotIn(gone, sbc, gone.decode())
-        for kept in (b"sec-overview", b"sec-extensions", b"sec-trunks-numbers", b"sec-security",
-                     b"sec-maintenance", b"sec-console", b'<div id="did-slot">\n\n</div>'):
+        for kept in (b"sec-phones", b"sec-phone", b"sec-add", b"sec-emergency", b"sec-trunks-numbers",
+                     b"sec-security", b"sec-updates", b"sec-console", b'<div id="did-slot">\n\n</div>'):
             self.assertIn(kept, sbc, kept.decode())
 
     # the `@only` copy's strings: present on an SBC build, absent from every other build AND the host page
-    SBC_STRINGS = (b"POCKET-DIAL SBC", b"E911 VIA 3CX", b"SBC mode: host-tested only", b'window.PD_PRODUCT="')
+    SBC_STRINGS = (b"Pocket-Dial SBC", b"911 goes out through 3CX", b"SBC mode: host-tested only",
+                   b'document.body.classList.add("sbc")')
     # what the ESP build without the profile and the host build keep in each case
     ESP = ("ESP_PLATFORM", "POCKETDIAL_MULTICAST_PAGING=1")        # the value form's belt demands PAGING on ESP
     SBC = ("POCKETDIAL_PROFILE_SBC",)

@@ -228,6 +228,7 @@ function rtLoadAdmin(){
   rtSbcLoad();
 }
 function rtShown(){
+  rtGate();
   rtRowsSig="";
   rtRenderRules(rtStatusValue());
   rtLoaded=false;

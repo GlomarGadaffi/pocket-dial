@@ -2364,14 +2364,14 @@ fetchStatus();
 .catch(fm("e911-msg",""));
 }
 $("e911-exts").addEventListener("change",()=>{phoneChips($("e911-pick"),$("e911-exts"));});
-store.effect(()=>{
-var d=sig.status.get();
+function renderEmergency(d){
 if(!d)return;
 var set=d.emergencyRoute==="anchor";
 $("sos-title").textContent=set?"911 calls":"Make 911 work";
 $("sos-route").textContent=set?"A line is set. Only a 933 test shows it really works.":d.emergencyRoute===undefined?"The phone part isn’t running, so this can’t be checked.":"Not done. 911 and 933 are refused until it is.";
 $("sos-told").textContent=d.e911Configured?"Done. Someone here gets an alert.":"Not done. Nobody here is told.";
-});
+}
+store.effect(()=>{renderEmergency(sig.status.get());});
 store.effect(()=>{
 sig.admin.get();
 $("sos-form").hidden=!canWrite();

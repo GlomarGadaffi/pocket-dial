@@ -1,5 +1,8 @@
 # First-Time Setup Guide
 
+In a hurry, or new to this? Start with the one-page [Quick start](QUICK_START.md). This guide is
+the long version, with every setting and how it works inside.
+
 This guide takes a freshly flashed **pocket-dial** device from power-on to a working
 test call. It assumes a Wi-Fi SoftAP build (the default standalone Access Point mode);
 notes call out where the wired-Ethernet and touch-display variants differ.
@@ -50,7 +53,7 @@ dashboard to `192.168.4.1:80`.
 | Gateway / server IP | `192.168.4.1` | DHCP server default |
 | Hostname (mDNS) | `pocketdial.local` | The default comes from `POCKETDIAL_HOSTNAME` in `src/SIP/SipServer.cpp:30-31`. It is set with `mdns_hostname_set` at `src/SIP/SipServer.cpp:104`, not in `main/esp_main.cpp`. See the note below the table. |
 
-On the `wifi`, `eth` and `lan8720` builds, mDNS is not advertised until setup is complete. The `SipServer` constructor starts mDNS, and `sip_server_task` in `main/esp_main.cpp` creates the `SipServer` only after the credential gate at `main/esp_main.cpp:511-540` has passed. On an unprovisioned wired unit, the only route to the dashboard is the IP address from the router's DHCP table. The `display` build registers mDNS during onboarding and is the exception.
+Before setup is finished the SIP engine is not running, so `main/SetupWait.hpp` announces `pocketdial.local` itself. On the board's own access point, DNS also answers every name with the board's address and the connection checks phones make are redirected, so the setup page opens by itself. Both stop once a password is set.
 
 Steps:
 
@@ -84,7 +87,7 @@ It is off by default on purpose: switching it on forces every phone already
 associated with the access point to be re-paired, so it is never done to a live fleet
 by a firmware update. Enable it deliberately, in one of two ways:
 
-* From the dashboard: *Security* → *Wi-Fi access point security*.
+* From the dashboard: *Settings* → *Lock the Wi-Fi*.
   Tick the box and save. The change takes effect the next time the access point starts.
 * At flash time: the [browser flasher](https://glomargadaffi.github.io/pocket-dial/flasher/)
   can write the setting and the passphrase directly to the board. This is the easiest
@@ -111,7 +114,7 @@ restarting the access point; rotating it drops every associated phone.
 ### Variant: captive-portal onboarding (touch-display build)
 
 The Guition JC3248W535 display build can boot into a **captive-portal onboarding** mode
-that brings up a separate setup AP named **`My-Ap`** (`ONBOARDING_SSID` in
+that brings up a separate setup AP named **`Pocket-Dial-Setup`** (`ONBOARDING_SSID` in
 `main/esp_main_display.cpp`) and shows a join QR code on screen. When you join, the
 device redirects all web traffic to its setup page so you can either join an existing
 Wi-Fi network (Station mode) or stay in Standalone AP mode.
@@ -145,9 +148,8 @@ or, where mDNS resolves:
 http://pocketdial.local
 ```
 
-You should see the operator console (Overview first). It renders live data from
-[`GET /api/status`](API.md#get-apistatus): the server IP/port, uptime, processed/dropped
-packet counters, the list of registered extensions, and any active call sessions.
+You should see the setup page on a new board, or your phones. The page shows live data from
+[`GET /api/status`](API.md#get-apistatus): who is connected, who is talking, and the settings.
 
 **The dashboard is always reachable.** The HTTP listener opens when the server is constructed and stays open for the life of the process, in every provisioning state. There is nothing to unlock, open, or dial first. Firmware built before commit `de1a36e` went dark once a PIN was set, and a `*4887` DTMF star-code reopened it. That mechanism was removed and no longer exists in `src/`. If a colleague or an older runbook tells you to dial in to open the port, they are describing firmware that no longer exists. So a refused connection or a timeout here is always a real fault: wrong address, wrong network, or a board that has not finished booting. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#dashboard-unreachable).
 
@@ -183,16 +185,17 @@ While `admin`/`admin` is still in place, a request with a valid session gets `40
 
 ### Log in and complete setup from the dashboard
 
-Until a real login is set, the dashboard shows only the setup form: a username, a
-password, and an optional phone keypad (DTMF) PIN. Fill it in and press **Save and
-start**. The page signs in with the factory login for you, replaces it, and opens
-Overview.
+Until a real login is set, the dashboard shows only one question: a password. The username is
+`admin` unless you open **Username and keypad PIN**, where an optional phone keypad (DTMF) PIN can
+be set too. Press **Next**. The page signs in with the factory login for you, replaces it, and goes
+straight to setting up the first phone.
 
-Overview then shows a **Commissioning** checklist: the settings to type into a phone, a
-second phone, the 777 echo test, a call between two phones, the 911 route, who is alerted
-on site for a 911 call, and (on Wi-Fi builds) a password for the board's own Wi-Fi. Steps
-are ticked from what the board reports. A ticked 911 route means a route is set, not that a
-911 call was tested. **Hide checklist** puts it away; the **SETUP** button brings it back.
+Setting up a phone has four steps: name and color, a code to scan, a test ring, and "I heard
+myself". The code opens a page on the box that sets up Linphone; it works for 15 minutes. The page
+sees the phone register and rings it. **Not now** and **Finish later** leave at any time.
+
+The red strip stays until a 911 route exists. The **911 calls** page in **Settings** lists what is
+left to do. A route that is set is not a 911 call that was tested: dial 933 for that.
 
 ### Log in and complete setup from the command line
 
@@ -301,7 +304,7 @@ registered extension** at once, injecting auto-answer headers; the first device 
 
 - [ ] Firmware flashed (see [README.md](../README.md#on-a-board) / [OTA.md](OTA.md)).
 - [ ] Powered on; joined Wi-Fi SSID **`esp32-sipserver`** (open), or completed the
-      `My-Ap` captive portal on the display build.
+      `Pocket-Dial-Setup` captive portal on the display build.
 - [ ] Dashboard reachable at `http://192.168.4.1` (or `http://pocketdial.local`).
 - [ ] Logged in with the default credential (`admin`/`admin`) and completed setup
       via `/api/admin/set-credential` (real username + password ≥8 chars).
@@ -318,8 +321,8 @@ registered extension** at once, injecting auto-answer headers; the first device 
 
 ## 7. Optional: E911 notification and a carrier trunk (DEPRECATED)
 
-**E911 notification.** Open **Security** (F8) →
-**E911 notification**. Set the extensions to notify on site when somebody dials 911,
+**E911 notification.** Open **Settings** →
+**911 calls**. Pick the phones to notify on site when somebody dials 911,
 the callback number and the location, then **Save**. The fields refill with what the
 server kept. A factory reset clears these, so set them again after one (#646).
 

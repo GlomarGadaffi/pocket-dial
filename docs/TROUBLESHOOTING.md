@@ -28,14 +28,14 @@ Symptom: The `esp32-sipserver` Wi-Fi network does not appear in your client's Wi
 | Device not powered / still booting | Confirm power (USB-C or PoE). Watch the serial monitor (`idf.py monitor`) for `INFRA: SoftAP SSID:esp32-sipserver channel:1 auth:OPEN  DHCP server active` (`main/esp_main.cpp`; `auth:` reads `WPA2-PSK` when AP security is on). |
 | This is a **wired Ethernet** build | `SIP_TRANSPORT=eth` boards have **no SoftAP**; they join your wired LAN. Reach the dashboard at the device's LAN IP / `pocketdial.local` (see [HARDWARE_SELECTION.md](HARDWARE_SELECTION.md)). |
 | Device is in **Station mode** | If Wi-Fi was configured to join an existing network (`/api/wifi/connect`), it is a client, not an AP. Factory-reset to return to AP/onboarding (see [Forgot the admin password](#forgot-the-admin-password)). |
-| Display build sitting in onboarding | The display variant's onboarding AP is **`My-Ap`**, not `esp32-sipserver` (`ONBOARDING_SSID`, `main/esp_main_display.cpp`). Look for `My-Ap`. |
+| Display build sitting in onboarding | The display variant's onboarding AP is **`Pocket-Dial-Setup`**, not `esp32-sipserver` (`ONBOARDING_SSID`, `main/esp_main_display.cpp`). Look for `Pocket-Dial-Setup`. |
 | 2.4 GHz only | The ESP32 SoftAP is 2.4 GHz, channel 1. Ensure your client shows 2.4 GHz networks. |
 
 The network being *visible but locked* is a different problem; see the next section.
 
 ## Can't join the Wi-Fi network any more
 
-Symptom: `esp32-sipserver` (or `My-Ap`) is in the list but your client asks for a
+Symptom: `esp32-sipserver` (or `Pocket-Dial-Setup`) is in the list but your client asks for a
 password, or rejects the one you have.
 
 The SoftAP can be **WPA2-PSK** instead of open. It is **off by default** and stays off
@@ -47,7 +47,7 @@ across a firmware update. Someone turned it on, or it was set at flash time.
 | The passphrase was rotated | Rotating drops every associated client. Read the current value again; the old one is gone and is not recoverable. |
 | It was set by the browser flasher | The flash-time `cfgseed` record can carry the passphrase. Whoever flashed the board has it. |
 | Wrong/ambiguous characters typed | The generated passphrase is 20 chars from an alphabet with **no** `0`, `O`, `1`, `I`, `L` or `U` (`DeviceConfig.hpp`). A `0` you read off a screen is probably an `O`, and a `1` is probably an `I` or `L`; recheck. |
-| Display build's onboarding AP | **`My-Ap` is WPA2 too**, using the same per-device passphrase (`wifi_init_softap(ONBOARDING_SSID, g_apPsk, false)`, `main/esp_main_display.cpp`). It is shown on the LVGL onboarding screen next to the SSID. |
+| Display build's onboarding AP | **`Pocket-Dial-Setup` is WPA2 too**, using the same per-device passphrase (`wifi_init_softap(ONBOARDING_SSID, g_apPsk, false)`, `main/esp_main_display.cpp`). It is shown on the LVGL onboarding screen next to the SSID. |
 
 Where the passphrase is: the device generates its own, per unit; there is no factory
 default and nothing is baked into the image ([SETUP_GUIDE.md](SETUP_GUIDE.md#turning-on-access-point-security-wpa2)):
@@ -65,11 +65,11 @@ The `eth` build has no SoftAP at all, so none of this applies to it.
 
 ## Captive portal won't open
 
-Symptom: You joined `My-Ap` (display build) but no setup page appears.
+Symptom: You joined `Pocket-Dial-Setup` (display build) but no setup page appears.
 
 | Cause | Fix |
 | :--- | :--- |
-| Never actually associated | `My-Ap` is **WPA2**, keyed with the device's own generated passphrase shown on the onboarding screen (`main/esp_main_display.cpp`). If your client silently failed to join, there is no portal to open; see [Can't join the Wi-Fi network](#cant-join-the-wi-fi-network-any-more). |
+| Never actually associated | `Pocket-Dial-Setup` is **WPA2**, keyed with the device's own generated passphrase shown on the onboarding screen (`main/esp_main_display.cpp`). If your client silently failed to join, there is no portal to open; see [Can't join the Wi-Fi network](#cant-join-the-wi-fi-network-any-more). |
 | OS captive-portal prompt missed | Manually browse to `http://192.168.4.1/`. The device returns a `302` redirect to the portal for any off-host request ([API.md §3](API.md)). |
 | The 5-minute decay window elapsed | The portal has a **300 s decay watchdog** (`CAPTIVE_DECAY_SECONDS`, `main/esp_main_display.cpp`): with no confirmed config it reboots into Standalone AP. Re-join **`esp32-sipserver`** and use `http://192.168.4.1`. |
 | `401`/`403` from `POST /api/configuring` | That route is gated like every other mutating route (`requireAdmin()`). The portal's "I'm still configuring" hold needs a logged-in session; log in with `admin`/`admin` and complete setup first. |

@@ -92,7 +92,7 @@ static void boot_task_create_failed(const char* name)
 // and persisted in NVS — see DeviceConfig.hpp. It is still shown on the LVGL
 // onboarding screen (and encoded into the join QR), which is the whole reason
 // this variant can afford a secret nobody wrote down in advance.
-#define ONBOARDING_SSID "My-Ap"
+#define ONBOARDING_SSID "Pocket-Dial-Setup"
 
 // Standalone (normal operating) AP SSID. Named once because it is now used twice:
 // by the bringup AND by the on-glass credentials splash, which would silently show
