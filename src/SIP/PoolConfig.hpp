@@ -82,7 +82,8 @@
 #define POCKETDIAL_MSG_POOL (POCKETDIAL_MAX_CLIENTS + POCKETDIAL_MAX_SUBSCRIPTIONS + 4)
 #endif
 
-// #1151: pool slots a BLF/MWI NOTIFY may never take, whatever the pool depth. A
+// #1151: pool slots a BLF/MWI NOTIFY burst may never take, whatever the pool depth
+// (the one NOTIFY that answers a SUBSCRIBE is not a burst and draws as usual). A
 // call pins its INVITE's slot for as long as it is up, so on a small pool a NOTIFY
 // burst on top of that could take every slot left, and the next INVITE off the
 // wire -- a 911 among them -- would be dropped until the phone retransmits. Three

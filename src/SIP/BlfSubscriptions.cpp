@@ -105,7 +105,7 @@ std::string BlfSubscriptions::computeDialogState(const std::string& targetAor,
 
 std::shared_ptr<SipMessage> BlfSubscriptions::buildDialogNotify(DialogSubscription& sub,
 	const std::string& state, const std::string& direction, const std::string& dialogId,
-	bool terminated, const char* termReason)
+	bool terminated, const char* termReason, bool deferrable)
 {
 	const std::string& activeIp = _env.localIp();
 	const std::string srcIpPort = activeIp + ":" + std::to_string(_env.serverPort());
@@ -182,9 +182,10 @@ std::shared_ptr<SipMessage> BlfSubscriptions::buildDialogNotify(DialogSubscripti
 	   << "Content-Length: " << body.size() << "\r\n\r\n"
 	   << body;
 
-	// #1151: a NOTIFY can wait for the next refresh(); an INVITE cannot. So one state
-	// change that fans out to every watcher stops short of the pool's reserved slots.
-	return _env.deferrableMessageFromPool(ss.str(), sub.addr);
+	// #1151: refresh() and sweepExpired() can fan out to every watcher and send again
+	// on a later pass; an INVITE cannot wait. So those stop short of the reserved slots.
+	if (deferrable) return _env.deferrableMessageFromPool(ss.str(), sub.addr);
+	return _env.messageFromPool(ss.str(), sub.addr);
 }
 
 void BlfSubscriptions::onSubscribe(const std::shared_ptr<SipMessage>& data)
@@ -334,7 +335,10 @@ void BlfSubscriptions::onSubscribe(const std::shared_ptr<SipMessage>& data)
 	std::string state, dir, dialogId;
 	const std::string token = computeToken(*sub, state, dir, dialogId);
 	const bool terminating = (expires == 0);
-	auto notify = buildDialogNotify(*sub, state, dir, dialogId, terminating, "noresource");
+	// Not deferrable (#1151): it is one message per inbound SUBSCRIBE, not a fan-out,
+	// and nothing sends it later -- an unsubscribe frees the slot below, and refresh()
+	// skips a renewal whose state has not changed.
+	auto notify = buildDialogNotify(*sub, state, dir, dialogId, terminating, "noresource", false);
 	// Same reasoning as refresh(): only bank lastState if the NOTIFY was actually
 	// built, so a pool refusal leaves it empty and the next refresh() retries
 	// rather than treating this state as already delivered (#101A). The
@@ -361,7 +365,7 @@ void BlfSubscriptions::refresh()
 		std::string state, dir, dialogId;
 		const std::string token = computeToken(sub, state, dir, dialogId);
 		if (token == sub.lastState) continue;
-		auto notify = buildDialogNotify(sub, state, dir, dialogId, false, "");
+		auto notify = buildDialogNotify(sub, state, dir, dialogId, false, "", true);
 		// Do NOT record lastState if the pool refused: the token is what suppresses
 		// re-notifying, so banking a state we never sent would leave this watcher's
 		// lamp stale until the target's state changes AGAIN. Leaving it untouched
@@ -381,7 +385,7 @@ void BlfSubscriptions::sweepExpired()
 		if (!sub.used || now < sub.deadline) continue;
 		std::string state, dir, dialogId;
 		computeToken(sub, state, dir, dialogId);
-		auto notify = buildDialogNotify(sub, state, dir, dialogId, true, "timeout");
+		auto notify = buildDialogNotify(sub, state, dir, dialogId, true, "timeout", true);
 		if (!notify)
 		{
 			// Keep the slot one more sweep rather than wiping it after silently

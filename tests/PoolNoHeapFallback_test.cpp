@@ -110,17 +110,17 @@ TEST(PoolNoHeapFallback, TheVirtualPeerPoolRefusesTheMomentItIsSpentAndAllocates
 
 namespace
 {
-	std::string subscribeRaw(int i)
+	std::string subscribeRaw(int i, int cseq = 1, int expires = 3600)
 	{
 		const std::string id = "blf-" + std::to_string(i);
 		return "SUBSCRIBE sip:102@server SIP/2.0\r\n"
-		       "Via: SIP/2.0/UDP 192.168.40.9:5060;branch=z9hG4bK" + id + "\r\n"
+		       "Via: SIP/2.0/UDP 192.168.40.9:5060;branch=z9hG4bK" + id + "-" + std::to_string(cseq) + "\r\n"
 		       "From: <sip:101@server>;tag=t" + id + "\r\n"
 		       "To: <sip:102@server>\r\n"
 		       "Call-ID: " + id + "\r\n"
-		       "CSeq: 1 SUBSCRIBE\r\n"
+		       "CSeq: " + std::to_string(cseq) + " SUBSCRIBE\r\n"
 		       "Event: dialog\r\n"
-		       "Expires: 3600\r\n"
+		       "Expires: " + std::to_string(expires) + "\r\n"
 		       "Content-Length: 0\r\n\r\n";
 	}
 
@@ -220,4 +220,59 @@ TEST(PoolNoHeapFallback, ANotifyBurstLeavesSlotsForA911InviteAndIsSentLater)
 	handler.handle(RequestsHandler::getMessageFromPool(registerRaw("reg-101-again"), poolAddr()));
 	EXPECT_EQ(sentAtOnce + notifiesIn(sent), POCKETDIAL_MAX_SUBSCRIPTIONS)
 		<< "a NOTIFY held back must still reach its watcher";
+}
+
+namespace
+{
+	// Subscribe, then send a second SUBSCRIBE in that dialog with exactly 5 slots free:
+	// it takes one and its 202 another, so its NOTIFY is drawn with only the 3 reserved
+	// slots left. Returns every NOTIFY the second SUBSCRIBE set off.
+	std::vector<std::string> notifiesForSecondSubscribe(int expires)
+	{
+		constexpr size_t kFreeBefore = 5;
+		std::vector<std::shared_ptr<SipMessage>> sent;   // unsent messages keep their slots
+		RequestsHandler handler("192.168.40.1", 5060,
+			[&sent](const sockaddr_in&, std::shared_ptr<SipMessage> m) { sent.push_back(std::move(m)); });
+		handler.handle(RequestsHandler::getMessageFromPool(subscribeRaw(0), poolAddr()));
+		EXPECT_EQ(notifiesIn(sent), 1) << "the subscription was not set up";
+		sent.clear();
+
+		std::vector<std::shared_ptr<SipMessage>> held;
+		for (size_t i = 0; i < static_cast<size_t>(POCKETDIAL_MSG_POOL); ++i)
+		{
+			auto m = RequestsHandler::getMessageFromPool(registerRaw("hold"), poolAddr());
+			if (!m) break;
+			held.push_back(std::move(m));
+		}
+		EXPECT_GT(held.size(), kFreeBefore);
+		if (held.size() <= kFreeBefore) return {};
+		held.resize(held.size() - kFreeBefore);
+
+		handler.handle(RequestsHandler::getMessageFromPool(subscribeRaw(0, 2, expires), poolAddr()));
+		std::vector<std::string> notifies;
+		for (const auto& m : sent)
+		{
+			std::string raw = m->toString();
+			if (raw.rfind("NOTIFY ", 0) == 0) notifies.push_back(std::move(raw));
+		}
+		return notifies;
+	}
+}
+
+// The unsubscribe frees the subscription at once, so a NOTIFY held back here is lost.
+TEST(PoolNoHeapFallback, AnUnsubscribeGetsItsTerminatedNotifyWithOnlyTheReserveLeft)
+{
+	const std::vector<std::string> notifies = notifiesForSecondSubscribe(0);
+	ASSERT_EQ(notifies.size(), 1u);
+	EXPECT_NE(notifies[0].find("Subscription-State: terminated;reason=noresource\r\n"), std::string::npos)
+		<< notifies[0];
+}
+
+// The watched state has not changed, so refresh() would never send this one later.
+TEST(PoolNoHeapFallback, ARenewalGetsItsNotifyWithOnlyTheReserveLeft)
+{
+	const std::vector<std::string> notifies = notifiesForSecondSubscribe(3600);
+	ASSERT_EQ(notifies.size(), 1u);
+	EXPECT_NE(notifies[0].find("Subscription-State: active;expires="), std::string::npos)
+		<< notifies[0];
 }

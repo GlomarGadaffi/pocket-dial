@@ -237,9 +237,10 @@ an out-of-memory abort. Each pool degrades in its own well-behaved way:
   one message per paged target. The sizing rationale is in
   `src/SIP/PoolConfig.hpp:69-79`.
 * **Message pool nearly drained: BLF/MWI NOTIFYs wait (#1151).** The last
-  `POCKETDIAL_MSG_POOL_RESERVE` (3) free slots are never given to a NOTIFY, so a
-  lamp update that fans out to every watcher cannot take the slots the next INVITE
-  and its answers need. The held-back NOTIFYs go out on later passes: lamps can lag
+  `POCKETDIAL_MSG_POOL_RESERVE` (3) free slots are never given to a lamp update or
+  an expiry NOTIFY, so one that fans out to every watcher cannot take the slots the
+  next INVITE and its answers need. The single NOTIFY that answers a SUBSCRIBE
+  (new, renewal or unsubscribe) is not held back. The held-back NOTIFYs go out on later passes: lamps can lag
   by a few seconds on a small pool. This is not counted in `msgPoolRefusals`. The
   build fails if `POCKETDIAL_MAX_SUBSCRIPTIONS` exceeds `POCKETDIAL_MSG_POOL`; the
   `SIP_CONSTRAINED` profile sets both to 8.
