@@ -743,6 +743,12 @@ namespace
 		std::mutex mutex;
 		// One web-side hash at a time; see hashSecretOneAtATime() for what it is and its lock order.
 		std::mutex hashMutex;
+		// One credential change at a time, the NVS write included, so that write can run with
+		// `mutex` released (#986). Taken by the three setters and clearCredential() only.
+		// LOCK ORDER: storeMutex, then mutex, never the other way round, and never with
+		// hashMutex held. The SIP/tick task takes `mutex` inside RequestsHandler::_mutex, so
+		// it must never take this one: it would wait for a flash write.
+		std::mutex storeMutex;
 
 		// In-memory mirror of the stored credentials. On ESP this is loaded from
 		// NVS on first access; on host it IS the credential (host has no NVS).
@@ -816,8 +822,8 @@ namespace
 	// state().mutex, and nothing is taken while it is held. A thread that waited here holding
 	// state().mutex would stall beginDtmfPinVerify for as many hashes as are queued ahead of it.
 	// Its callers are HttpServer's login and credential handlers, on http_conn threads. The SIP,
-	// tick and DTMF-worker paths never take it, and neither does clearCredential() (it runs on
-	// tick for a DTMF factory reset).
+	// tick and DTMF-worker paths never take it, and neither does clearCredential() (a factory
+	// reset must not wait for a queue of hashes).
 	std::string hashSecretOneAtATime(const std::string& salt, const std::string& secret)
 	{
 #if !(defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO))
@@ -941,8 +947,10 @@ namespace
 #endif
 	}
 
-	// Caller must hold state().mutex.
-	bool persistLoginCredentialLocked(const AuthState& s)
+	// The writers below take the new values, not AuthState: the caller holds state().storeMutex
+	// and NOT state().mutex, which the SIP/tick task takes inside RequestsHandler::_mutex (#986).
+	bool persistLoginCredential(const std::string& username, const std::string& salt,
+		const std::string& hash)
 	{
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO)
 		nvs_handle_t h;
@@ -950,21 +958,24 @@ namespace
 		{
 			return false;
 		}
-		bool ok = (nvs_set_str(h, "admin_user", s.username.c_str()) == ESP_OK) &&
-		          (nvs_set_str(h, "admin_pw_salt", s.pwSalt.c_str()) == ESP_OK) &&
-		          (nvs_set_str(h, "admin_pw_hash", s.pwHash.c_str()) == ESP_OK) &&
+		bool ok = (nvs_set_str(h, "admin_user", username.c_str()) == ESP_OK) &&
+		          (nvs_set_str(h, "admin_pw_salt", salt.c_str()) == ESP_OK) &&
+		          (nvs_set_str(h, "admin_pw_hash", hash.c_str()) == ESP_OK) &&
 		          (nvs_commit(h) == ESP_OK);
 		nvs_close(h);
 		return ok;
 #else
 		// Host: the in-memory AuthState IS the store. Nothing else to do.
-		(void)s;
+		(void)username;
+		(void)salt;
+		(void)hash;
 		return true;
 #endif
 	}
 
-	// Caller must hold state().mutex.
-	bool persistOwnerCredentialLocked(const AuthState& s)
+	// Caller must hold state().storeMutex, and not state().mutex.
+	bool persistOwnerCredential(const std::string& username, const std::string& salt,
+		const std::string& hash)
 	{
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO)
 		nvs_handle_t h;
@@ -972,20 +983,22 @@ namespace
 		{
 			return false;
 		}
-		bool ok = (nvs_set_str(h, "owner_user", s.ownerUsername.c_str()) == ESP_OK) &&
-		          (nvs_set_str(h, "owner_pw_salt", s.ownerPwSalt.c_str()) == ESP_OK) &&
-		          (nvs_set_str(h, "owner_pw_hash", s.ownerPwHash.c_str()) == ESP_OK) &&
+		bool ok = (nvs_set_str(h, "owner_user", username.c_str()) == ESP_OK) &&
+		          (nvs_set_str(h, "owner_pw_salt", salt.c_str()) == ESP_OK) &&
+		          (nvs_set_str(h, "owner_pw_hash", hash.c_str()) == ESP_OK) &&
 		          (nvs_commit(h) == ESP_OK);
 		nvs_close(h);
 		return ok;
 #else
-		(void)s;
+		(void)username;
+		(void)salt;
+		(void)hash;
 		return true;
 #endif
 	}
 
-	// Caller must hold state().mutex.
-	bool persistDtmfPinLocked(const AuthState& s)
+	// Caller must hold state().storeMutex, and not state().mutex.
+	bool persistDtmfPin(const std::string& salt, const std::string& hash)
 	{
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO)
 		nvs_handle_t h;
@@ -993,13 +1006,14 @@ namespace
 		{
 			return false;
 		}
-		bool ok = (nvs_set_str(h, "admin_pin_salt", s.pinSalt.c_str()) == ESP_OK) &&
-		          (nvs_set_str(h, "admin_pin_hash", s.pinHash.c_str()) == ESP_OK) &&
+		bool ok = (nvs_set_str(h, "admin_pin_salt", salt.c_str()) == ESP_OK) &&
+		          (nvs_set_str(h, "admin_pin_hash", hash.c_str()) == ESP_OK) &&
 		          (nvs_commit(h) == ESP_OK);
 		nvs_close(h);
 		return ok;
 #else
-		(void)s;
+		(void)salt;
+		(void)hash;
 		return true;
 #endif
 	}
@@ -1163,10 +1177,10 @@ namespace
 		       (gb.lockoutUntilMs != 0 && nowMs() < gb.lockoutUntilMs);
 	}
 
-	// Caller must hold state().mutex.
+	// Caller must hold state().storeMutex, and not state().mutex.
 	// #450: reports success. A key that is already absent counts as erased; a
 	// namespace that was never created means there is nothing to erase.
-	bool eraseCredentialLocked()
+	bool eraseCredential()
 	{
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO)
 		nvs_handle_t h;
@@ -1223,54 +1237,50 @@ namespace AdminAuth
 		}
 		std::string hash = hashSecretOneAtATime(salt, password);
 
+		// #986: held to the end, across the NVS write, so changes stay one at a time and what is
+		// checked here is still true when the new credential is applied. s.mutex is not held for
+		// the write: until it has succeeded, everyone else sees the old credential.
 		AuthState& s = state();
-		std::lock_guard<std::mutex> lock(s.mutex);
-		loadCredentialLocked(s);
+		std::lock_guard<std::mutex> store(s.storeMutex);
+		{
+			std::lock_guard<std::mutex> lock(s.mutex);
+			loadCredentialLocked(s);
+
+			// Issue #173: the collision guard must be symmetric with
+			// setOwnerCredential()'s (found in review) — a sysop renaming
+			// themselves to the owner's username would route their own logins to
+			// the owner bucket/principal and lock the real sysop identity out,
+			// the same ambiguity setOwnerCredential() already refuses in the
+			// other direction.
+			if (s.ownerProvisioned && username == s.ownerUsername)
+			{
+				return false;
+			}
+		}
 
 		// A factory reset runs: refuse, with nothing changed and nothing persisted. It is checked
-		// here, under s.mutex, because both reset doors call resetguard::begin() BEFORE
-		// clearCredential(), and clearCredential() takes s.mutex. This section either comes first,
-		// and the clear then wipes what it committed, or second, and begin() has already happened
-		// (the mutex orders them), so allowed() is false. Without it a setter whose hash straddled
-		// the reset would commit after the clear. The scope also lets the reset's
+		// here, under s.storeMutex, because the HTTP reset door calls resetguard::begin() BEFORE
+		// clearCredential(), and clearCredential() takes s.storeMutex. This section either comes
+		// first, and the clear then wipes what it committed, or second, and begin() has already
+		// happened (the mutex orders them), so allowed() is false. Without it a setter whose hash
+		// straddled the reset would commit after the clear. The scope also lets the reset's
 		// waitForWritersIdle() wait out a persist already in flight (the DTMF door never calls
-		// clearCredential()); it lives to the end of the function, past persist*Locked().
+		// clearCredential()); it lives to the end of the function, past the persist.
 		resetguard::WriteScope resetWrite;
 		if (!resetWrite.allowed())
 		{
 			return false;
 		}
-
-		// Issue #173: the collision guard must be symmetric with
-		// setOwnerCredential()'s (found in review) — a sysop renaming
-		// themselves to the owner's username would route their own logins to
-		// the owner bucket/principal and lock the real sysop identity out,
-		// the same ambiguity setOwnerCredential() already refuses in the
-		// other direction.
-		if (s.ownerProvisioned && username == s.ownerUsername)
+		if (!persistLoginCredential(username, salt, hash))
 		{
-			return false;
+			return false;   // the in-memory credential was never touched
 		}
 
-		std::string prevUsername = s.username;
-		std::string prevSalt = s.pwSalt;
-		std::string prevHash = s.pwHash;
-		bool        prevProvisioned = s.provisioned;
-
+		std::lock_guard<std::mutex> lock(s.mutex);
 		s.username = username;
-		s.pwSalt = salt;
-		s.pwHash = hash;
+		s.pwSalt = std::move(salt);
+		s.pwHash = std::move(hash);
 		s.provisioned = true;
-
-		if (!persistLoginCredentialLocked(s))
-		{
-			// Roll back the in-memory state if persistence failed.
-			s.username = prevUsername;
-			s.pwSalt = prevSalt;
-			s.pwHash = prevHash;
-			s.provisioned = prevProvisioned;
-			return false;
-		}
 
 		// A credential (re)set clears brute-force accounting for every client
 		// (shared table — also affects the DTMF PIN's accounting, which is
@@ -1387,9 +1397,23 @@ namespace AdminAuth
 		}
 		std::string hash = hashSecretOneAtATime(salt, password);
 
+		// The NVS write runs with s.mutex released, as in setLoginCredential() (see there).
 		AuthState& s = state();
-		std::lock_guard<std::mutex> lock(s.mutex);
-		loadCredentialLocked(s);
+		std::lock_guard<std::mutex> store(s.storeMutex);
+		{
+			std::lock_guard<std::mutex> lock(s.mutex);
+			loadCredentialLocked(s);
+
+			// The two principals must be distinguishable — see authenticate()'s
+			// principal-selection comment for why a shared username would make
+			// lockout accounting and "which role did I just log in as" both
+			// ambiguous. Compared as stored (case-sensitive), same as every other
+			// identity string in this file.
+			if (username == s.username)
+			{
+				return false;
+			}
+		}
 
 		// Refused while a factory reset runs, as in setLoginCredential() (see there).
 		resetguard::WriteScope resetWrite;
@@ -1397,35 +1421,16 @@ namespace AdminAuth
 		{
 			return false;
 		}
-
-		// The two principals must be distinguishable — see authenticate()'s
-		// principal-selection comment for why a shared username would make
-		// lockout accounting and "which role did I just log in as" both
-		// ambiguous. Compared as stored (case-sensitive), same as every other
-		// identity string in this file.
-		if (username == s.username)
+		if (!persistOwnerCredential(username, salt, hash))
 		{
 			return false;
 		}
 
-		std::string prevUsername = s.ownerUsername;
-		std::string prevSalt = s.ownerPwSalt;
-		std::string prevHash = s.ownerPwHash;
-		bool        prevProvisioned = s.ownerProvisioned;
-
+		std::lock_guard<std::mutex> lock(s.mutex);
 		s.ownerUsername = username;
-		s.ownerPwSalt = salt;
-		s.ownerPwHash = hash;
+		s.ownerPwSalt = std::move(salt);
+		s.ownerPwHash = std::move(hash);
 		s.ownerProvisioned = true;
-
-		if (!persistOwnerCredentialLocked(s))
-		{
-			s.ownerUsername = prevUsername;
-			s.ownerPwSalt = prevSalt;
-			s.ownerPwHash = prevHash;
-			s.ownerProvisioned = prevProvisioned;
-			return false;
-		}
 
 		// Same "a credential (re)set clears brute-force accounting" contract as
 		// setLoginCredential() — whoever just authenticated to set this has
@@ -1607,9 +1612,14 @@ namespace AdminAuth
 		}
 		std::string hash = hashSecretOneAtATime(salt, pin);
 
+		// The NVS write runs with s.mutex released, as in setLoginCredential() (see there). The
+		// load comes first, so that no other thread's first load can read NVS halfway through it.
 		AuthState& s = state();
-		std::lock_guard<std::mutex> lock(s.mutex);
-		loadCredentialLocked(s);
+		std::lock_guard<std::mutex> store(s.storeMutex);
+		{
+			std::lock_guard<std::mutex> lock(s.mutex);
+			loadCredentialLocked(s);
+		}
 
 		// Refused while a factory reset runs, as in setLoginCredential() (see there).
 		resetguard::WriteScope resetWrite;
@@ -1617,22 +1627,15 @@ namespace AdminAuth
 		{
 			return false;
 		}
-
-		std::string prevSalt = s.pinSalt;
-		std::string prevHash = s.pinHash;
-		bool        prevSet = s.dtmfPinSet;
-
-		s.pinSalt = salt;
-		s.pinHash = hash;
-		s.dtmfPinSet = true;
-
-		if (!persistDtmfPinLocked(s))
+		if (!persistDtmfPin(salt, hash))
 		{
-			s.pinSalt = prevSalt;
-			s.pinHash = prevHash;
-			s.dtmfPinSet = prevSet;
 			return false;
 		}
+
+		std::lock_guard<std::mutex> lock(s.mutex);
+		s.pinSalt = std::move(salt);
+		s.pinHash = std::move(hash);
+		s.dtmfPinSet = true;
 
 		s.attempts = {};
 		s.globalFailures = 0;
@@ -1823,14 +1826,22 @@ namespace AdminAuth
 
 	bool clearCredential()
 	{
+		// #986: the erase runs with s.mutex released. s.storeMutex keeps every setter out until
+		// the in-memory copy is cleared too. Loaded first, so that no other thread's first load
+		// can read NVS halfway through the erase.
 		AuthState& s = state();
-		std::lock_guard<std::mutex> lock(s.mutex);
+		std::lock_guard<std::mutex> store(s.storeMutex);
+		{
+			std::lock_guard<std::mutex> lock(s.mutex);
+			loadCredentialLocked(s);
+		}
 
-		bool erased = eraseCredentialLocked();
+		bool erased = eraseCredential();
 #if !(defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO))
 		if (g_failNextErase) { g_failNextErase = false; erased = false; }
 #endif
 
+		std::lock_guard<std::mutex> lock(s.mutex);
 		s.username.clear();
 		s.pwSalt.clear();
 		s.pwHash.clear();

@@ -51,6 +51,24 @@ SETTERS = (
 )
 
 
+STORE_LOCK = "std::lock_guard<std::mutex> store(s.storeMutex);"
+STATE_LOCK = "std::lock_guard<std::mutex> lock(s.mutex);"
+
+
+def state_lock_held_at(body, pos):
+    """Whether a STATE_LOCK guard declared before `pos` is still in scope there."""
+    for m in re.finditer(re.escape(STATE_LOCK), body[:pos]):
+        depth, held = 0, True
+        for c in body[m.end():pos]:
+            depth += (c == "{") - (c == "}")
+            if depth < 0:
+                held = False
+                break
+        if held:
+            return True
+    return False
+
+
 class TheLoginHashesWithTheMutexReleased(unittest.TestCase):
     def setUp(self):
         self.auth = code("Helpers/AdminAuth.cpp")
@@ -123,8 +141,8 @@ class TheSettersHashBeforeTheyLock(unittest.TestCase):
             self.assertEqual(b.count(HASH), 1, name)
             self.assertNotIn("hashSecret(", b, name)
             self.assertLess(b.index("randomHex(32)"), b.index(HASH), name)
-            self.assertLess(b.index(HASH), b.index("std::lock_guard<std::mutex> lock(s.mutex);"), name)
-            self.assertLess(b.index("std::lock_guard<std::mutex> lock(s.mutex);"), b.index("persist"), name)
+            self.assertLess(b.index(HASH), b.index(STORE_LOCK), name)
+            self.assertLess(b.index(HASH), b.index(STATE_LOCK), name)
 
     def test_the_rng_is_guarded_now_that_the_salt_is_drawn_outside_the_mutex(self):
         b = func_body(self.auth, r"void fillRandom\(")
@@ -176,9 +194,44 @@ class TheHashMutexIsTakenByHashersOnly(unittest.TestCase):
                 self.assertNotIn(bad, b, sig)
 
 
+class TheNvsWriteRunsWithTheMutexReleased(unittest.TestCase):
+    """#986: state().mutex is taken by the SIP/tick task inside RequestsHandler::_mutex, so no
+    credential write or erase may run under it. The host has no NVS, so a host test can park a
+    setter only just before its write; clearCredential() has no such seam and is pinned here."""
+
+    WRITERS = (
+        ("setLoginCredential", r"bool setLoginCredential\(", "persistLoginCredential("),
+        ("setOwnerCredential", r"bool setOwnerCredential\(", "persistOwnerCredential("),
+        ("setDtmfPin", r"bool setDtmfPin\(", "persistDtmfPin("),
+        ("clearCredential", r"bool clearCredential\(", "eraseCredential("),
+    )
+
+    def setUp(self):
+        self.auth = code("Helpers/AdminAuth.cpp")
+
+    def test_the_write_holds_the_store_mutex_and_not_the_state_mutex(self):
+        for name, sig, write in self.WRITERS:
+            b = func_body(self.auth, sig)
+            self.assertEqual(b.count(write), 1, name)
+            at = b.index(write)
+            self.assertEqual(b.count(STORE_LOCK), 1, name)
+            store = b.index(STORE_LOCK)
+            self.assertEqual(b[:store].count("{"), b[:store].count("}"), name + ": held to the end")
+            self.assertLess(store, b.index(STATE_LOCK), name + ": lock order")
+            self.assertLess(b.index("loadCredentialLocked(s);"), at, name + ": loaded before the write")
+            self.assertFalse(state_lock_held_at(b, at), name + ": NVS under state().mutex")
+            self.assertIsNone(re.search(r"\bs\.\w+\s*=[^=]", b[:at]), name + ": write first, then apply")
+            applied = re.search(r"\bs\.\w+\s*=[^=]|\bs\.\w+\.clear\(", b[at:])
+            self.assertIsNotNone(applied, name)
+            self.assertTrue(state_lock_held_at(b, at + applied.start()), name + ": applied under state().mutex")
+
+    def test_only_the_setters_and_the_clear_take_the_store_mutex(self):
+        self.assertEqual(self.auth.count("storeMutex"), 5, "the member and four guards")
+
+
 class TheSettersRefuseWhileAResetRuns(unittest.TestCase):
-    """Both reset doors call resetguard::begin() before clearCredential(), and clearCredential()
-    takes state().mutex. A setter's check under that mutex therefore either runs first (and the
+    """The HTTP reset door calls resetguard::begin() before clearCredential(), and clearCredential()
+    takes state().storeMutex. A setter's check under that mutex therefore either runs first (and the
     clear wipes what it committed) or second (and the guard is already up). Outside the mutex, or
     after the commit, a setter whose hash straddled the reset could commit after the clear."""
 
@@ -195,7 +248,7 @@ class TheSettersRefuseWhileAResetRuns(unittest.TestCase):
             b = func_body(self.auth, sig)
             self.assertEqual(b.count("resetguard::WriteScope resetWrite;"), 1, name)
             self.assertEqual(b.count("if (!resetWrite.allowed())"), 1, name)
-            lock = b.index("std::lock_guard<std::mutex> lock(s.mutex);")
+            lock = b.index(STORE_LOCK)
             scope = b.index("resetguard::WriteScope resetWrite;")
             check = b.index("if (!resetWrite.allowed())")
             self.assertLess(b.index(HASH), lock, name + ": hash first, outside the mutex")
@@ -205,9 +258,8 @@ class TheSettersRefuseWhileAResetRuns(unittest.TestCase):
             self.assertIn("return false;", b[check:check + 80], name)
             # nothing of the state is touched before the check, and the persist is after it
             self.assertIsNone(re.search(r"\bs\.\w+\s*=[^=]", b[:check]), name + ": nothing assigned before the check")
-            self.assertLess(check, b.index("std::string prev"), name)
             self.assertLess(check, b.index("persist"), name)
-            # declared at function level, so it is still held while persist*Locked() runs
+            # declared at function level, so it is still held while the persist runs
             before = b[:scope]
             self.assertEqual(before.count("{"), before.count("}"), name + ": not inside an inner block")
 
