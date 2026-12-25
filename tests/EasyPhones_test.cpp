@@ -906,6 +906,24 @@ TEST_F(EasyPhones, ASetupLinkGivesABrowserAPageAndLinphoneItsSettings)
 		EXPECT_EQ(bodyOf(http("GET", path, "", app)), bodyOf(xml)) << app;
 }
 
+// The iPhone app (6.2.5) puts https:// in front of any linphone-config: link that lacks it, so
+// that button can never work there. Its own code scanner takes our link as it is.
+TEST_F(EasyPhones, AnIphoneIsToldToScanWithTheAppInsteadOfAButtonThatCannotWork)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	const std::string path = between(bodyOf(http("POST", "/api/phones/code", "extension=101")), "{\"path\":\"", "\"");
+	for (const char* apple : {"iPhone; CPU iPhone OS 26_2 like Mac OS X", "iPad; CPU OS 16_7 like Mac OS X", "Macintosh; Intel Mac OS X 10_15_7"})
+	{
+		const std::string page = http("GET", path, "", std::string("User-Agent: Mozilla/5.0 (") + apple + ") AppleWebKit/605.1.15\r\n");
+		EXPECT_EQ(status(page), 200) << apple;
+		EXPECT_EQ(page.find("linphone-config:"), std::string::npos) << apple;
+		EXPECT_NE(page.find("<b>Scan QR code</b>"), std::string::npos) << page;
+	}
+	const std::string android = http("GET", path, "", "User-Agent: Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/143.0\r\n");
+	EXPECT_NE(android.find("href=\"linphone-config:"), std::string::npos) << android;
+	EXPECT_EQ(android.find("Scan QR code"), std::string::npos) << android;
+}
+
 TEST_F(EasyPhones, ASetupLinkForAPhoneWithoutAPasswordCarriesNone)
 {
 	ASSERT_NO_FATAL_FAILURE(login());

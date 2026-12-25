@@ -44,6 +44,7 @@ namespace SetupLink
 		std::string_view token;
 		std::string_view ha1;        // empty: the phone has no password
 		std::string_view realm;
+		bool apple{false};           // an iPhone or iPad is reading the page
 	};
 
 	// Each writes into `buf` and returns the length, or 0 when it does not fit.

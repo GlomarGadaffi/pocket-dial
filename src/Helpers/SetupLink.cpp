@@ -183,8 +183,16 @@ std::size_t writePage(char* buf, std::size_t cap, const Page& p)
 		"Use your normal Wi-Fi or cell data to get the app, then join the box's Wi-Fi again and scan the code again.</p>"
 		"<a class=\"go get\" href=\"https://apps.apple.com/app/linphone/id360065638\">iPhone</a>"
 		"<a class=\"go get\" href=\"https://play.google.com/store/apps/details?id=org.linphone\">Android</a>"
-		"<h2>2. Set it up</h2><p>Be on the same Wi-Fi as the box.</p>"
-		"<a class=\"go\" href=\"linphone-config:http://").text(p.httpHost).raw("/p/").text(p.token)
+		"<h2>2. Set it up</h2><p>Be on the same Wi-Fi as the box.</p>");
+	if (p.apple)
+	{
+		// The app puts https:// in front of a linphone-config: link that lacks it, so the button
+		// below fails on every iPhone. The app's own scanner takes the code as it is.
+		w.raw("<p>Open Linphone and say yes to what it asks. Tap <b>Scan QR code</b>, then point it at the same code again.</p>"
+			"<p>The code works for 15 minutes.</p>").raw(kTail);
+		return w.done();
+	}
+	w.raw("<a class=\"go\" href=\"linphone-config:http://").text(p.httpHost).raw("/p/").text(p.token)
 		.raw(".xml\">Set up this phone</a>"
 		"<p>Nothing happened? Check that the Linphone app is installed, then tap the button again.</p>"
 		"<p>This page works for 15 minutes.</p>").raw(kTail);

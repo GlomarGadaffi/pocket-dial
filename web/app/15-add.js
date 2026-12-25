@@ -78,13 +78,21 @@ function addServer(){
   $("add-server").textContent=ip+(d.port&&d.port!==5060?":"+d.port:"");
   $("add-user").textContent=add.ext;
   $("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?(p.reg?"It already has one. To change it, set a new one on this phone’s page.":"One moment…"):"Leave blank");
+  $("add-i-server").textContent=$("add-server").textContent;
+  $("add-i-user").textContent=add.ext;
+  /* Linphone won't sign in with an empty password, and a box that asks for none takes any. */
+  var pass=$("add-pass").textContent;
+  $("add-i-pass").textContent=pass==="Leave blank"?"Any word will do":pass;
   return ip;
 }
+/* Linphone on an iPhone can't use the link of the "Set up this phone" button: it puts https:// in front of it. An iPad says it is a Mac. */
+function addIsApple(){return /iPhone|iPad/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;}
 /* Which kind of phone is it? The answer picks what step 2 shows. "" asks. */
 var ADD_WAYS={here:"Set up this phone",scan:"Get the app, then scan this",desk:"Type these into the phone"};
 function addWay(way){
   add.way=way;
   add.since=Date.now();
+  $("add-type").hidden=!($("add-tap").hidden=addIsApple());
   $("add-which").hidden=!!way;
   Object.keys(ADD_WAYS).forEach(w=>{$("add-way-"+w).hidden=w!==way;});
   $("add-code-title").textContent=ADD_WAYS[way]||(add.renew?add.name+" has a new password":"What kind of phone is "+add.name+"?");
@@ -115,7 +123,7 @@ function addNeedPass(ext){
 function addClear(){
   add.pass="";
   add.made=0;
-  $("add-qr").textContent=$("add-pass").textContent="";
+  $("add-qr").textContent=$("add-pass").textContent=$("add-i-pass").textContent="";
   $("add-link").href="#add";
 }
 function addMakeCode(){
