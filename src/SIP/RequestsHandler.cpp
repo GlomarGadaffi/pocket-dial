@@ -10529,7 +10529,7 @@ RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extens
 {
 	const bool release = how != EndCalls::HangUp;
 	std::vector<std::pair<bool, std::string>> localLogs;
-	PhoneEdit done;
+	PhoneEdit done = PhoneEdit::NotSaved;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
 		done = endEstablishedCallsOf(extension, how);
