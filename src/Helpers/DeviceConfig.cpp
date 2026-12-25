@@ -571,15 +571,13 @@ namespace DeviceConfig
 
 }
 
+#if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
 namespace
 {
-	// ---------------------------------------------------------------------
-	// WiFi station config readback (issue #186). Host-only mirror: on ESP
-	// these functions never cache anything (see the .hpp comment on why), so
-	// there is nothing here for the ESP branch to use. Kept separate from
-	// ConfigState deliberately — its `loaded`-once cache is the wrong shape
-	// for a value other writers can change out from under it.
-	// ---------------------------------------------------------------------
+	// WiFi station config readback (issue #186). Host-only mirror, compiled out
+	// on ESP: there these functions never cache anything (see the .hpp comment on
+	// why). Kept separate from ConfigState deliberately: its `loaded`-once cache is
+	// the wrong shape for a value other writers can change out from under it.
 	std::mutex& wifiMirrorMutex()
 	{
 		static std::mutex m;
@@ -597,6 +595,7 @@ namespace
 		return w;
 	}
 }
+#endif
 
 namespace DeviceConfig
 {

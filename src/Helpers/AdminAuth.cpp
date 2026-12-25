@@ -227,7 +227,7 @@ namespace
 	}
 
 	// Plain SHA-256 over a byte buffer, as a fixed 32-byte array. Thin wrapper
-	// around the Sha256 class above, used by the HMAC/PBKDF2/GCM helpers below.
+	// around the Sha256 class above; pbkdf2Sha256() hashes an over-long password with it.
 	std::array<uint8_t, 32> sha256Bytes(const uint8_t* data, size_t len)
 	{
 		Sha256 sha;
@@ -235,47 +235,6 @@ namespace
 		std::array<uint8_t, 32> out;
 		sha.finalize(out.data());
 		return out;
-	}
-
-	// ---------------------------------------------------------------------
-	// HMAC-SHA256 (RFC 2104). Block size 64 bytes, output 32 bytes.
-	// ---------------------------------------------------------------------
-	std::array<uint8_t, 32> hmacSha256(const uint8_t* key, size_t keyLen,
-		const uint8_t* msg, size_t msgLen)
-	{
-		constexpr size_t kBlock = 64;
-		std::array<uint8_t, kBlock> keyBlock{};   // zero-padded
-
-		if (keyLen > kBlock)
-		{
-			auto hashed = sha256Bytes(key, keyLen);
-			std::copy(hashed.begin(), hashed.end(), keyBlock.begin());
-		}
-		else if (keyLen > 0)
-		{
-			std::copy(key, key + keyLen, keyBlock.begin());
-		}
-
-		std::array<uint8_t, kBlock> ipad{};
-		std::array<uint8_t, kBlock> opad{};
-		for (size_t i = 0; i < kBlock; ++i)
-		{
-			ipad[i] = static_cast<uint8_t>(keyBlock[i] ^ 0x36);
-			opad[i] = static_cast<uint8_t>(keyBlock[i] ^ 0x5c);
-		}
-
-		Sha256 inner;
-		inner.update(ipad.data(), ipad.size());
-		inner.update(msg, msgLen);
-		std::array<uint8_t, 32> innerDigest;
-		inner.finalize(innerDigest.data());
-
-		Sha256 outer;
-		outer.update(opad.data(), opad.size());
-		outer.update(innerDigest.data(), innerDigest.size());
-		std::array<uint8_t, 32> result;
-		outer.finalize(result.data());
-		return result;
 	}
 
 	// ---------------------------------------------------------------------
@@ -1994,8 +1953,8 @@ namespace AdminAuth
 		// The password is the HMAC key for every one of the `iterations` calls,
 		// so K ^ ipad and K ^ opad — and the SHA-256 compression of each as the
 		// first 64-byte block — are identical every time. Hash them ONCE here and
-		// copy the two mid-states per iteration instead of calling hmacSha256(),
-		// which rebuilt both pads and ran four compressions per call. This halves
+		// copy the two mid-states per iteration instead of running a whole HMAC,
+		// which rebuilds both pads and runs four compressions per call. This halves
 		// the per-iteration work (two compressions instead of four) and is the
 		// standard PBKDF2 optimisation every real implementation makes.
 		std::array<uint8_t, kBlock> keyBlock{};
