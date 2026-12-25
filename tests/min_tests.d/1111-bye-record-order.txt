@@ -1,0 +1,2 @@
+# StrictByeTest in tests/tools/test_anchor_scenarios.py: one Python unittest case (#1111); no gtest cases
+0

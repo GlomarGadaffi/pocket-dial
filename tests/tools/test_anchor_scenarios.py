@@ -403,6 +403,25 @@ class StrictByeTest(AgentCase):
         self.assertEqual(a.bye_481, [])
         self.assertTrue(dlg.ended.is_set())
 
+    def test_the_record_is_complete_when_each_bye_answer_goes_out(self):
+        """#1111: the peer may read the record as soon as it has the answer, so nothing may follow the send."""
+        a, dlg, ftag, bye = self.call_in(strict_dialogs=True)
+        at_send, real_send = [], a._send
+
+        def send(text, addr=None):
+            if "CSeq: 2 BYE" in text:           # not the INVITE's 200, which is resent until ACKed
+                at_send.append((int(text.split()[1]), len(a.bye_481),
+                                [b["status"] for b in dlg.bye_log], dlg.ended.is_set()))
+            real_send(text, addr)
+        a._send = send
+        self.assertEqual(bye("not-the-tag", dlg.local_tag), 481)
+        self.assertEqual(bye(ftag, dlg.local_tag), 200)
+        dlg.close()                             # forgets the dialog: the next BYE matches nothing
+        self.assertEqual(bye(ftag, dlg.local_tag), 481)
+        self.assertEqual(at_send, [(481, 1, [481], False),
+                                   (200, 1, [481, 200], True),
+                                   (481, 2, [481, 200], True)])
+
     def test_reject_invites_refuses_and_records(self):
         p = self.peer(lambda *x: None)
         a = self.agent(p, reject_invites=486)
