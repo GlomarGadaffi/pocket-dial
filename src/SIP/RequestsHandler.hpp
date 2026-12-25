@@ -1846,7 +1846,7 @@ private:
 	// runs from inside sweepVoicemailLegs()'s live iteration over
 	// _sessions (an unordered_map), and erasing the CURRENT element mid-
 	// range-for is undefined behavior. The caller queues the callID into
-	// the SAME deferred _vmExpired list the wall-clock deadline check uses,
+	// the SAME deferred _teardown list the wall-clock deadline check uses,
 	// processed only after that iteration completes.
 	bool handleVoicemailSdJobDone(int slot, const std::string& callID,
 		const std::shared_ptr<Session>& session);
@@ -1872,7 +1872,7 @@ private:
 	bool dispatchVoicemailMenuCommand(int slot, const std::string& callID,
 		const std::shared_ptr<Session>& session, const VoicemailMenu::Result& initial);
 	// The BYE-then-teardown steps sweepVoicemailLegs()'s deadline-expiry
-	// path already used, factored out so its own _vmExpired loop is the only
+	// path already used, factored out so its own _teardown loop is the only
 	// caller -- see dispatchVoicemailMenuCommand()'s doc comment for why a
 	// menu-driven hangup must go through that SAME deferred list instead of
 	// calling this directly.
@@ -3241,19 +3241,18 @@ private:
 	// entries, O(log n) string compares cost nothing measurable.
 	std::map<std::string, std::shared_ptr<Session>, std::less<>> _sessions;
 
-	// #1112: the calls each tick() sweep is about to end, collected before it acts.
-	// Guarded by _mutex. One per sweep, so no sweep can disturb another's; every
-	// buffer is taken at construction. POCKETDIAL_MAX_SESSIONS is the real bound:
+	// #1112: the calls a tick() sweep is about to end, collected before it acts.
+	// Guarded by _mutex. One list for all five sweeps (no answer, anchor audio, media,
+	// session timers, voicemail): they run one after another in tick(), none starts
+	// another, and each clears it first. The buffers are taken at construction and held
+	// for good, about 128 B of internal DRAM a session, so a list per sweep would cost
+	// that five times. POCKETDIAL_MAX_SESSIONS is the real bound:
 	// every _sessions key is the Call-ID of its own _sessionPool slot, and
 	// allocateSession() never hands out a slot whose Call-ID is still a key.
 	using SweepList = CallIdList<POCKETDIAL_MAX_SESSIONS, SipLimits::kMaxCallIdLine>;
-	SweepList _ringExpired;      // tick(): no answer, no ACK, no 487
-	SweepList _anchorDegraded;   // tick(): anchor audio writes keep failing
-	SweepList _rtpSilent;        // tick(): no RTP on any leg
-	SweepList _timerExpired;     // sweepSessionTimers()
-	SweepList _vmExpired;        // sweepVoicemailLegs()
+	SweepList _teardown;
 	// Pushes `callID`, or logs and counts that it could not: that call is left up.
-	void noteForTeardown(SweepList& list, const std::string& callID, const char* sweep);
+	void noteForTeardown(const std::string& callID, const char* sweep);
 	// #906: a connected 911/933 with failing anchor audio: reported once, never ended.
 	void reportDegradedEmergency(Session& session);
 

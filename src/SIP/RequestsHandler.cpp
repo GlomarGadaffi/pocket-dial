@@ -4476,9 +4476,9 @@ bool RequestsHandler::dispatchVoicemailMenuCommand(int slot, const std::string& 
 	return hangUp;
 }
 
-void RequestsHandler::noteForTeardown(SweepList& list, const std::string& callID, const char* sweep)
+void RequestsHandler::noteForTeardown(const std::string& callID, const char* sweep)
 {
-	if (list.push(callID)) return;
+	if (_teardown.push(callID)) return;
 	// Not reachable: the list is as long as the session pool (see SweepList).
 	// Said at 1, 2, 4, 8, ... because the same call would be refused again on every tick.
 	const uint32_t n = _sweepKeysRefused.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -4514,7 +4514,7 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 		}
 	}
 
-	_vmExpired.clear();
+	_teardown.clear();
 	for (const auto& [callID, session] : _sessions)
 	{
 		if (!session->isVoicemail()) continue;
@@ -4554,7 +4554,7 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 				// Deferred, same as the wall-clock expiry check below --
 				// see dispatchVoicemailMenuCommand()'s doc comment for why
 				// this must never call endCall() from inside this loop.
-				noteForTeardown(_vmExpired, callID, "voicemail");
+				noteForTeardown(callID, "voicemail");
 				continue;
 			}
 
@@ -4577,7 +4577,7 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 				// #1112: the leg would stay PlaybackDone and be retried on every tick, the
 				// caller talking to nobody, until the deadline. End the call instead.
 				queueLog("Voicemail: recording could not start for " + extension + ", ending the call", true);
-				noteForTeardown(_vmExpired, callID, "voicemail");
+				noteForTeardown(callID, "voicemail");
 				continue;
 			}
 		}
@@ -4587,11 +4587,11 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 		// hits onCallerRtp()'s byte-cap and never sends a BYE either.
 		if (session->isVoicemailDeadlineExpired(now))
 		{
-			noteForTeardown(_vmExpired, callID, "voicemail");
+			noteForTeardown(callID, "voicemail");
 		}
 	}
 
-	for (const auto& callID : _vmExpired)
+	for (const auto& callID : _teardown)
 	{
 		auto it = _sessions.find(callID);
 		if (it == _sessions.end()) continue;
@@ -11680,7 +11680,7 @@ void RequestsHandler::tick()
 		// no-answer/ACK-deadline reap below). Poll the armed sessions and act on
 		// any that have run past their ring deadline without connecting. Collected
 		// first so we don't mutate _sessions while iterating it.
-		_ringExpired.clear();
+		_teardown.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			// A CONNECTED outbound anchor whose ACK deadline (ANCHOR_ACK_TIMEOUT)
@@ -11713,10 +11713,10 @@ void RequestsHandler::tick()
 			    (session->getState() == Session::State::Invited || connectedAbandonedAnchor || cancelledCallee))
 #endif
 			{
-				noteForTeardown(_ringExpired, callID, "no answer");
+				noteForTeardown(callID, "no answer");
 			}
 		}
-		for (const auto& callID : _ringExpired)
+		for (const auto& callID : _teardown)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -12032,10 +12032,10 @@ void RequestsHandler::tick()
 		// bridge writes audio once connected -- MediaBridge::writeAudio()
 		// failures are identical for both call directions past that point.
 		//
-		// Collected first, same reasoning as _ringExpired above: endCall()
+		// Collected first, same reasoning as the no-answer sweep above: endCall()
 		// erases from _sessions, so acting while iterating it would invalidate
 		// the iterator.
-		_anchorDegraded.clear();
+		_teardown.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			if (!session->isAnchor()) continue;
@@ -12057,10 +12057,10 @@ void RequestsHandler::tick()
 				// the call is the only line out. Reported here, once per call: a report
 				// changes no session, so it needs no list (#1112).
 				if (session->isEmergency()) reportDegradedEmergency(*session);
-				else noteForTeardown(_anchorDegraded, callID, "anchor audio");
+				else noteForTeardown(callID, "anchor audio");
 			}
 		}
-		for (const auto& callID : _anchorDegraded)
+		for (const auto& callID : _teardown)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -12164,7 +12164,7 @@ void RequestsHandler::tick()
 		// (a sendonly/inactive leg legitimately sends nothing; the watch
 		// restarts on resume). A 911/933 (Session::isEmergency()) gets the 4 h
 		// bound instead (#741): never cut while either leg carries audio.
-		_rtpSilent.clear();
+		_teardown.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			if (session->getState() != Session::State::Connected)
@@ -12204,10 +12204,10 @@ void RequestsHandler::tick()
 			                                           : std::chrono::steady_clock::duration(kRtpInactivityTimeout);
 			if (session->rtpSilence(legA, legB, now) >= limit)
 			{
-				noteForTeardown(_rtpSilent, callID, "media");
+				noteForTeardown(callID, "media");
 			}
 		}
-		for (const auto& callID : _rtpSilent)
+		for (const auto& callID : _teardown)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -13798,7 +13798,7 @@ static constexpr std::chrono::minutes kReapRefusalLogInterval{5};
 
 void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point now)
 {
-	_timerExpired.clear();
+	_teardown.clear();
 	for (const auto& [callID, session] : _sessions)
 	{
 		if (session->getSessionExpiresSeconds() == 0) continue;
@@ -13863,11 +13863,11 @@ void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point n
 
 		if (expired)
 		{
-			noteForTeardown(_timerExpired, callID, "session timer");
+			noteForTeardown(callID, "session timer");
 		}
 	}
 
-	for (const auto& callID : _timerExpired)
+	for (const auto& callID : _teardown)
 	{
 		auto it = _sessions.find(callID);
 		if (it == _sessions.end()) continue;
