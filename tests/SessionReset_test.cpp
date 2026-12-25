@@ -95,6 +95,22 @@ TEST(SessionReset, ClearsDegradedReported)
 	EXPECT_TRUE(s.markDegradedReported()) << "a recycled slot must report a degraded 911/933 again";
 }
 
+// #1148: one log line per interval, starting with the first call even at clock zero.
+TEST(SessionReset, ReapRefusalLogIsDueOncePerIntervalAndAgainOnARecycledSlot)
+{
+	using std::chrono::minutes;
+	using std::chrono::seconds;
+	Session s;
+	const std::chrono::steady_clock::time_point t0{};
+	EXPECT_TRUE(s.reapRefusalLogDue(t0, minutes(5)));
+	EXPECT_FALSE(s.reapRefusalLogDue(t0 + seconds(1), minutes(5)));
+	EXPECT_FALSE(s.reapRefusalLogDue(t0 + seconds(299), minutes(5)));
+	EXPECT_TRUE(s.reapRefusalLogDue(t0 + seconds(300), minutes(5)));
+	EXPECT_FALSE(s.reapRefusalLogDue(t0 + seconds(301), minutes(5)));
+	s.reset("next", nullptr);
+	EXPECT_TRUE(s.reapRefusalLogDue(t0 + seconds(302), minutes(5))) << "a recycled slot must log its own first refusal";
+}
+
 TEST(SessionReset, ClearsCancelledLegExt)
 {
 	Session s;

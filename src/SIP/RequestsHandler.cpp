@@ -13673,6 +13673,10 @@ void RequestsHandler::armSessionTimer(Session* session,
 	session->armSessionTimer(secs, kPbxIsRefresher, std::chrono::steady_clock::now());
 }
 
+// #1148: how often the sweep repeats, per Call-ID, that it is keeping an expired
+// emergency pair up. The sweep runs once a second.
+static constexpr std::chrono::minutes kReapRefusalLogInterval{5};
+
 void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point now)
 {
 	std::vector<std::string> toExpire;
@@ -13729,9 +13733,16 @@ void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point n
 
 		// Rule 5: a spliced pair with an emergency session in it is not reaped from
 		// either leg: ending one half would leave the other up on dead air.
-		if (isSplicedPair(session) && pairHasEmergency(session)) continue;
+		// #1148: only a phone's BYE ends it, so say when its timer has run out.
+		const bool expired = now >= session->getSessionExpiry();
+		if (isSplicedPair(session) && pairHasEmergency(session))
+		{
+			if (expired && session->reapRefusalLogDue(now, kReapRefusalLogInterval))
+				queueLog("[session timer] expired, not reaped (emergency pair kept up): " + callID, true);
+			continue;
+		}
 
-		if (now >= session->getSessionExpiry())
+		if (expired)
 		{
 			toExpire.push_back(callID);
 		}
