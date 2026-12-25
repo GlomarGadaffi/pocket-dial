@@ -642,15 +642,15 @@ void ui_set_onboarding_mode(bool onboarding, const char* ssid, const char* pass)
         lv_obj_set_style_text_font(prompt_lbl, UI_FONT, LV_PART_MAIN);
         lv_label_set_text(prompt_lbl,
             "1. Scan the QR to join Wi-Fi\n"
-            "2. Open http://192.168.4.1/\n"
-            "   to point me at your network");
+            "2. The setup page opens by itself.\n"
+            "   If not: http://192.168.4.1/");
         lv_obj_set_style_text_align(prompt_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_align(prompt_lbl, LV_ALIGN_BOTTOM_MID, 0, -54);
 
         // Once online, all config is in the web dashboard.
         onboarding_hint = lv_label_create(onboarding_modal);
         lv_obj_set_style_text_font(onboarding_hint, UI_FONT, LV_PART_MAIN);
-        lv_label_set_text(onboarding_hint, "then open pocketdial.local");
+        lv_label_set_text(onboarding_hint, "Later, open pocketdial.local");
         lv_obj_set_style_text_align(onboarding_hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_align(onboarding_hint, LV_ALIGN_BOTTOM_MID, 0, -14);
     }

@@ -15,7 +15,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_timer.h"
-#include "mdns.h"
+#include "SetupWait.hpp"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
@@ -992,11 +992,7 @@ extern "C" void app_main(void) {
         // mDNS so the portal also answers at http://pocketdial.local/ (station/standalone
         // modes get mDNS from the SIP server; the captive portal has no SIP server, so do it
         // here). Matches the SipServer hostname/service for consistency.
-        if (mdns_init() == ESP_OK) {
-            mdns_hostname_set("pocketdial");
-            mdns_instance_name_set("Pocket-Dial Setup");
-            mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
-        }
+        setupwait::announceSetupPage(TAG);
 
         ESP_LOGI(TAG, "Captive onboarding active at http://192.168.4.1/ or pocketdial.local (decays in %ds)", CAPTIVE_DECAY_SECONDS);
         if (xTaskCreatePinnedToCore(&captive_decay_task, "decay_task", 3072, NULL, 3, NULL, 0) != pdPASS)
