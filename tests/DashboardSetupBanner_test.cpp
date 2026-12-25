@@ -94,3 +94,12 @@ TEST(DashboardSetupBanner, The911PageNeverPresentsARouteAsATestedCall)
 	EXPECT_NE(list.find("route===\"none\"?\"Not working\""), std::string::npos) << list;
 	EXPECT_EQ(list.find("\"Working\""), std::string::npos) << list;
 }
+
+// Before setup there is no route strip, so this banner is the only 911 warning on the page.
+TEST(DashboardSetupBanner, LosingTheBoxDoesNotTakeTheSetupWarningDown)
+{
+	const std::string online = body(page(), "function setOnline(ok){");
+	ASSERT_FALSE(online.empty());
+	EXPECT_NE(online.find("if(!ok&&!adminState.needsSetup)setupBanner(\"\");"), std::string::npos) << online;
+	EXPECT_NE(online.find("if(back)fetchAdminStatus();"), std::string::npos) << online;
+}

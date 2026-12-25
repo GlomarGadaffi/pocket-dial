@@ -367,8 +367,11 @@ poll.register=(path,ms,fn,always)=>{
 /* ---- fetchers owned by core; sections subscribe to the signals ---- */
 function setOnline(ok){
  if(ok&&!sig.online.peek())document.querySelectorAll(".msg").forEach(e=>{if(e.textContent.indexOf(NO_ANSWER)>=0)e.textContent="";});
- if(!ok)setupBanner("");
+ var back=ok&&!sig.online.peek();
+ /* The setup warning says no call works, 911 included: it stays up while the box is away. */
+ if(!ok&&!adminState.needsSetup)setupBanner("");
  sig.online.set(ok);
+ if(back)fetchAdminStatus();
  $("offline").hidden=ok;
 }
 function fetchStatus(){

@@ -1448,8 +1448,10 @@ poll.sync();
 return e;};
 function setOnline(ok){
 if(ok&&!sig.online.peek())document.querySelectorAll(".msg").forEach(e=>{if(e.textContent.indexOf(NO_ANSWER)>=0)e.textContent="";});
-if(!ok)setupBanner("");
+var back=ok&&!sig.online.peek();
+if(!ok&&!adminState.needsSetup)setupBanner("");
 sig.online.set(ok);
+if(back)fetchAdminStatus();
 $("offline").hidden=ok;
 }
 function fetchStatus(){
@@ -1648,12 +1650,12 @@ setMsg("setup-msg","Saving…","");
 if(!ok)return null;
 return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
 if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
-$("setup-pass").value=$("setup-pin").value="";
-$("login-user").value=user;
 )html20";
 
 static const char PD_HTML_21[] =
-R"html21(setMsg("setup-msg","","");
+R"html21($("setup-pass").value=$("setup-pin").value="";
+$("login-user").value=user;
+setMsg("setup-msg","","");
 nav.show("add",true);
 return adminState.loggedIn||adminSignIn(user,pass,"login-msg","Log in with your new password.");
 }).then(on=>{if(!on)openLogin("Your password is saved. Log in with it to carry on.");});
@@ -2105,7 +2107,7 @@ function addServer(){
 var d=sig.status.peek()||{},p=phoneIndex()[add.ext]||{},ip=d.ip&&d.ip!=="0.0.0.0"?d.ip:location.hostname;
 $("add-server").textContent=ip+(d.port&&d.port!==5060?":"+d.port:"");
 $("add-user").textContent=add.ext;
-$("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?"One moment…":"Leave blank");
+$("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?(p.reg?"It already has one. To change it, set a new one on this phone’s page.":"One moment…"):"Leave blank");
 return ip;
 }
 var ADD_WAYS={here:"Set up this phone",scan:"Get the app, then scan this",desk:"Type these into the phone"};
@@ -2422,11 +2424,11 @@ nav.show("add/"+encodeURIComponent(ext),true);
 });
 $("one-pw-off").addEventListener("click",e=>{ui.arm(e.target,"Turn the password off",()=>{
 post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
-});});
 )html24";
 
 static const char PD_HTML_25[] =
-R"html25($("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
+R"html25(});});
+$("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
 var name=$("one-name").textContent,ext=one.ext;
 post("/api/phones/remove",oneBody()).then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{ui.toast(name+" was removed.","ok");if(one.ext===ext)nav.show("phones",true);}).catch(e=>oneSay("","Not removed. "+e.message,msgCls(e)));
 });});
@@ -2808,12 +2810,12 @@ devSet("zt-unclaimed",on?d.unclaimed:null);
 devSet("zt-free",on?d.free:null);
 devSet("zt-refusals",on?d.refusals:null);
 devSet("zt-lastref",on?d.lastRefusal:null);
-devSet("zt-learnonly",on?(d.learnOnly?"yes":"no"):null);
-}
 )html25";
 
 static const char PD_HTML_26[] =
-R"html26(function devOpenZeroTouch(){
+R"html26(devSet("zt-learnonly",on?(d.learnOnly?"yes":"no"):null);
+}
+function devOpenZeroTouch(){
 if(!needLogin("zt-msg"))return;
 var lo=$("zt-lo").value.trim(),hi=$("zt-hi").value.trim(),min=$("zt-minutes").value.trim();
 if(!lo||!hi||!min){

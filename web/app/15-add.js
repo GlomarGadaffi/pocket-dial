@@ -77,7 +77,7 @@ function addServer(){
   var d=sig.status.peek()||{},p=phoneIndex()[add.ext]||{},ip=d.ip&&d.ip!=="0.0.0.0"?d.ip:location.hostname;
   $("add-server").textContent=ip+(d.port&&d.port!==5060?":"+d.port:"");
   $("add-user").textContent=add.ext;
-  $("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?"One moment…":"Leave blank");
+  $("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?(p.reg?"It already has one. To change it, set a new one on this phone’s page.":"One moment…"):"Leave blank");
   return ip;
 }
 /* Which kind of phone is it? The answer picks what step 2 shows. "" asks. */
