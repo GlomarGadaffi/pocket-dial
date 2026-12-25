@@ -813,6 +813,27 @@ TEST(MakecallLegRemovedAfterCheck, TheLegsEntryOutlivesTheRingAndAllocatesNothin
 // found no leg, makeCall() gave up, and 3CX's leg 509 rang the far end, was
 // answered, and came back as a phantom inbound call.
 
+TEST(UnreadMakecall, ASentRequestWithNoStatusReadIsUnread)
+{
+	EXPECT_TRUE(makecallResponseUnread(/*postOk=*/false, /*requestSent=*/true, -1));
+	EXPECT_TRUE(makecallResponseUnread(false, true, 0));
+}
+
+TEST(UnreadMakecall, ASuccessStatusWhoseBodyReadFailedIsUnread)
+{
+	// 3CX said yes, then the read of the body carrying result.id failed: the call is up.
+	EXPECT_TRUE(makecallResponseUnread(false, true, 200)) << "a call 3CX accepted was failed as declined";
+	EXPECT_TRUE(makecallResponseUnread(false, true, 299));
+}
+
+TEST(UnreadMakecall, ARefusalAnUnsentRequestOrAReadResponseIsNotUnread)
+{
+	for (const int status : {199, 300, 401, 403, 404, 500, 503})
+		EXPECT_FALSE(makecallResponseUnread(false, true, status)) << status;
+	EXPECT_FALSE(makecallResponseUnread(false, /*requestSent=*/false, -1)) << "nothing reached 3CX";
+	EXPECT_FALSE(makecallResponseUnread(/*postOk=*/true, true, 200)) << "the response names the leg";
+}
+
 TEST(UnreadMakecall, ALegTheListShowsIsAdopted)
 {
 	EXPECT_EQ(unreadMakecallStep(/*legListed=*/true, 0), UnreadMakecallStep::Adopt);

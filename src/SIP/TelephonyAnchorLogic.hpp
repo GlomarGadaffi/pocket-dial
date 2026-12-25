@@ -377,6 +377,16 @@ inline bool httpResponseParsed(int status)
 	return status > 0;
 }
 
+// #349: may 3CX have placed the call of a makecall POST that httpPostBody() reported as
+// failed? Two ways: no status line was read, or a 2xx was read and the body after it was not
+// (httpPostBody() fails a 2xx only for that). The 2xx is 3CX's yes; only the leg's id is lost.
+// Any other status is 3CX's no, and a POST that never went out placed nothing.
+inline bool makecallResponseUnread(bool postOk, bool requestSent, int status)
+{
+	if (postOk || !requestSent) return false;
+	return !httpResponseParsed(status) || (status >= 200 && status < 300);
+}
+
 // Issue #902: a 403 on the media GET stream is an authorisation answer, not a
 // readiness one (404/424). Every 403 counts, before the far end answers or after
 // it (desmo, 2026-10-09: fail fast before the answer too), consecutively; any other
