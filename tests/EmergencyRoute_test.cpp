@@ -1040,6 +1040,43 @@ TEST(EmergencyCallback, AnAnchorCallbackWithinThirtyMinutesIsAnEmergencyCall)
 	EXPECT_TRUE(s.value()->isEmergency()) << "29 min after the 911, a call to 101 is a PSAP callback";
 }
 
+// #949 item 2: the anchor is told of a 911/933 dial, so its event worker announces a possible
+// callback without waiting for a caller lookup. It must be told for as long as the engine's own
+// window is open.
+TEST(EmergencyCallback, TheAnchorIsToldOfA911DialSoItDoesNotHoldTheCallbacksRing)
+{
+	using std::chrono::steady_clock;
+	Bench b;
+	b.handler->handle(makeRegister("102", kOtherIp));
+	b.handler->handle(makeCall("101", kHandsetIp, "102", "er-949-plain"));
+	ASSERT_TRUE(b.handler->getSession("Call-ID: er-949-plain").has_value()) << b.dump();
+	EXPECT_EQ(b.loopback()->emergencyDialNotesForTest(), 0u) << "control: an ordinary call opens nothing";
+	EXPECT_FALSE(b.loopback()->emergencyDialMarkForTest().open(steady_clock::now()));
+
+	ASSERT_NO_FATAL_FAILURE(dial911AndHangUp(b));
+	EXPECT_EQ(b.loopback()->emergencyDialNotesForTest(), 1u);
+	EXPECT_TRUE(b.loopback()->emergencyDialMarkForTest().open(steady_clock::now())) << "open after the 911 has ended";
+}
+
+TEST(EmergencyCallback, TheDialMarkIsOpenForExactlyTheCallbackWindow)
+{
+	pbx::EmergencyDialMark mark;
+	pbx::EmergencyCallbacks ext;
+	const std::chrono::steady_clock::time_point t0{std::chrono::hours(5)};
+	EXPECT_FALSE(mark.open(t0)) << "never dialed";
+
+	mark.note(t0);
+	ext.note("101", t0);
+	const auto last = t0 + pbx::kEmergencyCallbackWindow - std::chrono::steady_clock::duration(1);
+	EXPECT_TRUE(ext.open("101", last));
+	EXPECT_TRUE(mark.open(last)) << "never closed while an extension's window is open";
+	EXPECT_FALSE(ext.open("101", t0 + pbx::kEmergencyCallbackWindow));
+	EXPECT_FALSE(mark.open(t0 + pbx::kEmergencyCallbackWindow));
+
+	mark.note(t0 + std::chrono::minutes(20));
+	EXPECT_TRUE(mark.open(t0 + std::chrono::minutes(45))) << "a later 911 extends it";
+}
+
 TEST(EmergencyCallback, AnInternalCallbackWithinThirtyMinutesIsAnEmergencyCall)
 {
 	Bench b;

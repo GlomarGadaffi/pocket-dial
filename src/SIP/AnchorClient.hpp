@@ -8,6 +8,7 @@
 // G.711 audio into an active call. LoopbackAnchorClient (same directory) is a working
 // reference implementation that echoes audio back to the caller.
 
+#include <chrono>
 #include <string>
 #include <string_view>
 #include <functional>
@@ -78,6 +79,11 @@ public:
 	// control connection a PSAP callback's answer needs. May join the leg's rx task, so
 	// it is never called under the engine's lock. Default: nothing held locally.
 	virtual void releaseRemovedLeg(const std::string& ownLeg) { (void)ownLeg; }
+
+	// #949: an extension dialed 911/933 at `now`, by whatever route, so a PSAP may call
+	// back within pbx::kEmergencyCallbackWindow. Called under the engine's lock: store the
+	// time and return, no lock, no I/O, no allocation. Default: nothing depends on it.
+	virtual void noteEmergencyDialed(std::chrono::steady_clock::time_point now) { (void)now; }
 
 	// Accept an inbound call the external system is delivering (mirror of makeCall).
 	// Call this once the local extension has accepted; participantId is from CallEvent::Incoming.

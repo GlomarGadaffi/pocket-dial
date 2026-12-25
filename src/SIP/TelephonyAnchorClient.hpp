@@ -3,6 +3,7 @@
 
 #include "AnchorClient.hpp"
 #include "RecentIdRing.hpp"   // Issue #554
+#include "EmergencyCall.hpp"  // #949: pbx::EmergencyDialMark
 #include "ParkedTaskReap.hpp" // Issue #553: pd::ReapDecision
 #include "RtpTaskSlots.hpp"   // #1116: pd::rtpslots::kSweepStackBytes
 #include "AnchorWedge.hpp"    // Issue #667: pd::anchorSlotLooksWedged
@@ -23,6 +24,7 @@
 #include "PsramTask.hpp"      // #479: pd::StaticTaskSlot (the slot's tel_media_rx stack + TCB)
 #include "TelephonyAnchorLogic.hpp"   // #379: telephony::AnchorOwnLegs
 #include "SosStatusGet.hpp"           // #948: telephony::SosBodyArena, SosWitness
+#include "UnslottedDrop.hpp"   // #949
 #endif
 
 #include "PoolConfig.hpp"     // #100: POCKETDIAL_MAX_ANCHOR_CALLS (per-call slot count)
@@ -45,6 +47,7 @@ public:
 	bool makeCall(const std::string& destination, std::string* ownLegOut = nullptr) override;
 	bool ownLegRemovedSinceNamed(const std::string& ownLeg) override;   // #1095
 	void releaseRemovedLeg(const std::string& ownLeg) override;         // #1103
+	void noteEmergencyDialed(std::chrono::steady_clock::time_point now) override { _emergencyDial.note(now); }   // #949
 	bool answerCall(const std::string& participantId) override;
 	bool dropCall(const std::string& participantId) override;
 	void setEventCallback(EventCallback cb) override;
@@ -87,6 +90,9 @@ private:
 
 	std::atomic<bool> _running{false};
 	std::atomic<bool> _connected{false};
+	// #949: when an extension last dialed 911/933. While it is open an inbound call may be a PSAP calling
+	// back, so the event worker announces it without the caller lookup. Atomic, no lock.
+	pbx::EmergencyDialMark _emergencyDial;
 	// #465: cached "Bearer <token>" once per token fetch, avoiding per-request heap allocation; guarded by _mutex.
 	// #951: reserved once by init() for the longest token accepted, so the install assigns inside its
 	// capacity and _mutex never covers a reallocation; its storage is PSRAM where there is any. It is the
@@ -400,7 +406,15 @@ private:
 	// The hold covers only these, and the sweep drops only one of these (Rule 5 review of #1040).
 	telephony::PendingSeenIds<8, telephony::kParticipantIdBytes> _pendingSeen;
 	// The sweep's drop: a fresh-client POST, never performCtrl()'s _ctrlMutex, so answerCall() cannot queue behind it.
-	bool dropOrphanLeg(const std::string& leg);
+	// statusOut: the HTTP status, <= 0 when no response was read (#949).
+	bool dropOrphanLeg(const std::string& leg, int64_t budgetUs = telephony::kOrphanOpBudgetUs, int* statusOut = nullptr);
+	// #949: a 911/933's own leg when no call slot came free. On the 911's thread it only records the leg, so no request
+	// and no _ctrlMutex holds back the 503 and the NOT ROUTED notice; tel_sweep drops it (unslottedDropBody), and tick()
+	// wakes it again until 3CX has answered. Only with no tel_sweep, or no room, is it dropCall() there and then.
+	// postSeq: the makecall's, for _ownLegs.
+	void dropUnslottedSosLeg(const std::string& leg, uint64_t postSeq);
+	void unslottedDropBody();
+	telephony::UnslottedDropQueue _unslottedDrops;   // guarded by _mutex, but for pending()
 	void armOrphanSweep(uint64_t postSeq, uint64_t armSeq, const std::string& destination);
 	void orphanSweepBody();
 	// #1102: a leg this 911/933 left on 3CX that is not under our direct control. tel_sweep only, no lock.

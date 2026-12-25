@@ -1185,4 +1185,30 @@ TEST(RemoveTarget, TheDecisionAllocatesNothing)
 	EXPECT_EQ(allocs, 0u) << "the WS worker's Remove decision runs after init: no heap";
 }
 
+// #949 item 2: the handsets ring only after the label is settled, so the lookup (a GET behind the
+// shared status lock) must not run at all while the call may be a PSAP calling back.
+TEST(InboundCallerForRing, NoLookupWhileAPsapCallbackMayArrive)
+{
+	int lookups = 0;
+	const std::string label = telephony::inboundCallerForRing("", true, [&] { ++lookups; return std::string("5551234"); });
+	EXPECT_EQ(lookups, 0) << "a possible PSAP callback waited for a display name";
+	EXPECT_EQ(label, "") << "announced with what the event carried; the engine shows PSTN";
+}
+
+TEST(InboundCallerForRing, ControlOutsideTheWindowTheLookupStillNamesTheCaller)
+{
+	int lookups = 0;
+	EXPECT_EQ(telephony::inboundCallerForRing("", false, [&] { ++lookups; return std::string("5551234"); }), "5551234");
+	EXPECT_EQ(lookups, 1);
+}
+
+TEST(InboundCallerForRing, ALabelTheEventCarriedIsUsedAsIsInOrOutOfTheWindow)
+{
+	int lookups = 0;
+	auto lookup = [&] { ++lookups; return std::string("other"); };
+	EXPECT_EQ(telephony::inboundCallerForRing("5559999", true, lookup), "5559999");
+	EXPECT_EQ(telephony::inboundCallerForRing("5559999", false, lookup), "5559999");
+	EXPECT_EQ(lookups, 0);
+}
+
 }  // namespace
