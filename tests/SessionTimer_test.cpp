@@ -287,6 +287,42 @@ TEST(SessionTimer, NoSessionExpiresHeaderArmsNothing)
 	EXPECT_FALSE(session->isRefresher());
 }
 
+// #1148: the emergency skip in the sweep is for a spliced pair only. A plain emergency
+// call (one session, no peer) whose timer ran out is reaped as before: one BYE per phone.
+TEST(SessionTimer, AnExpiredPlainEmergencyCallIsStillReaped)
+{
+	std::vector<std::pair<sockaddr_in, std::shared_ptr<SipMessage>>> sent;
+	RequestsHandler handler(kServerIp, 5060,
+		[&sent](const sockaddr_in& addr, std::shared_ptr<SipMessage> msg) {
+			sent.emplace_back(addr, std::move(msg));
+		});
+	registerBothLegs(handler);
+	auto session = runCallAnsweredWith(handler, "timer-911",
+		"Session-Expires: 1800;refresher=uas\r\n");
+	ASSERT_TRUE(session != nullptr);
+	ASSERT_EQ(session->getState(), Session::State::Connected);
+	ASSERT_TRUE(session->getPeerCallID().empty());
+	session->setEmergency(true);
+	session->armSessionTimer(1800, false, std::chrono::steady_clock::now() - std::chrono::hours(2));
+
+	sent.clear();
+	handler.forceNextTickForTest();
+	handler.tick();
+
+	size_t toCaller = 0, toCallee = 0, total = 0;
+	for (const auto& [addr, msg] : sent)
+	{
+		if (!msg || msg->toString().rfind("BYE ", 0) != 0) continue;
+		++total;
+		if (addr.sin_addr.s_addr == inet_addr("192.168.40.10")) ++toCaller;
+		if (addr.sin_addr.s_addr == inet_addr("192.168.40.20")) ++toCallee;
+	}
+	EXPECT_EQ(toCaller, 1u);
+	EXPECT_EQ(toCallee, 1u);
+	EXPECT_EQ(total, 2u);
+	EXPECT_FALSE(handler.getSession("Call-ID: timer-911").has_value());
+}
+
 // ── Issue #199 root cause 2: capability advertisement on OPTIONS ─────────────
 
 TEST(SessionTimer, OptionsAdvertisesTheMethodsAndOptionTagsThisPbxReallyHandles)

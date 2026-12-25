@@ -380,6 +380,17 @@ public:
 		_nextRefresh   = now + std::chrono::seconds(secs / 2);
 	}
 	void setNextRefresh(std::chrono::steady_clock::time_point t) { _nextRefresh = t; }
+	// #1148: the timer sweep logs an expired emergency pair it keeps up. True the first
+	// time and again once `interval` has passed since the last true. The flag, not a zero
+	// time point, means "never": the clock starts near zero at boot.
+	bool reapRefusalLogDue(std::chrono::steady_clock::time_point now,
+	                       std::chrono::steady_clock::duration interval)
+	{
+		if (_reapRefusalLogged && now - _reapRefusalLoggedAt < interval) return false;
+		_reapRefusalLogged = true;
+		_reapRefusalLoggedAt = now;
+		return true;
+	}
 	const std::string& getDialogFrom() const { return _dialogFrom; }
 	const std::string& getDialogTo()   const { return _dialogTo;   }
 	void setDialogHeaders(std::string from, std::string to) {
@@ -548,6 +559,8 @@ private:
 	bool _isRefresher = false;
 	std::chrono::steady_clock::time_point _nextRefresh{};
 	std::chrono::steady_clock::time_point _sessionExpiry{};
+	bool _reapRefusalLogged = false;                              // #1148
+	std::chrono::steady_clock::time_point _reapRefusalLoggedAt{}; // #1148
 	// From/To dialog headers (with tags) captured from the 200 OK that established
 	// the call — used to build server-originated BYEs on session timer expiry.
 	std::string _dialogFrom;
