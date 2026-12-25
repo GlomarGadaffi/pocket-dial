@@ -1,7 +1,7 @@
 // OutboundLegStatus_test.cpp -- #949 item 1 (Rule 5): the tel_wsw worker's status read for an
 // outbound leg. TelephonyAnchorClient.cpp is ESP-only, so these drive src/SIP/SosStatusGet.hpp,
 // the code the worker calls. Owner ruling (#949, 2026-10-20): on an emergency slot an empty or
-// failed read is UNKNOWN, not "not Connected" and not answered.
+// failed read is UNKNOWN, not "not Connected" and not answered. Item 3's bounded drop is at the end.
 
 #include <gtest/gtest.h>
 
@@ -104,6 +104,29 @@ TEST(OutboundLegStatus, ControlANonEmergencySlotIsUnchanged)
 	EXPECT_EQ(empty.pauses, 0);
 	EXPECT_EQ(outboundStep("", false), OutboundStep::Dialing);
 	EXPECT_EQ(outboundStep("Dialing", false), OutboundStep::Dialing);
+}
+
+// #949 item 3: the drop of a 911/933 leg that got no call slot, on the 911's own thread.
+TEST(UnslottedSosLegDrop, StopsAtTheFirstSuccess)
+{
+	int attempts = 0;
+	EXPECT_TRUE(dropUnslottedLeg([&] { ++attempts; return true; }));
+	EXPECT_EQ(attempts, 1);
+}
+
+TEST(UnslottedSosLegDrop, AFailedAttemptIsRetriedOnce)
+{
+	int attempts = 0;
+	EXPECT_TRUE(dropUnslottedLeg([&] { return ++attempts == 2; }));
+	EXPECT_EQ(attempts, 2);
+}
+
+TEST(UnslottedSosLegDrop, IsBoundedSoTheRefusalIsNotHeldBack)
+{
+	int attempts = 0;
+	EXPECT_FALSE(dropUnslottedLeg([&] { ++attempts; return false; }));
+	EXPECT_EQ(attempts, 2);
+	EXPECT_EQ(kUnslottedDropAttempts * kOrphanOpBudgetUs, 3'000'000) << "what the attempts can add before the 503";
 }
 
 }  // namespace

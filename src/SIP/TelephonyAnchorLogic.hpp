@@ -1605,6 +1605,18 @@ inline bool jsonStringField(char* json, std::size_t len, std::string_view key, s
 	}
 }
 
+// The caller label an inbound call is announced with (#949, Rule 5). The handsets ring only
+// after this returns. lookup() is a status GET that waits for the shared status lock behind
+// any other GET and then runs its own, all for a display name. While a PSAP callback may
+// arrive (callbackWindowOpen) it is not run at all: the label is what the event carried, and
+// an empty one shows as "PSTN". Whether a call is a callback never depends on the label.
+template <class LookupFn>
+std::string inboundCallerForRing(const std::string& carried, bool callbackWindowOpen, LookupFn&& lookup)
+{
+	if (!carried.empty() || callbackWindowOpen) return carried;
+	return lookup();
+}
+
 }  // namespace telephony
 
 #endif // TELEPHONY_ANCHOR_LOGIC_HPP

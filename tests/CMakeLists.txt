@@ -435,6 +435,7 @@ add_executable(sip_parser_tests
     # bounded claim (src/SIP/SosStatusGet.hpp), the code the anchor client's sos lane calls.
     SosStatusGet_test.cpp
     # #949 item 1: the worker's outbound status read: sos lane for an emergency slot, "" is UNKNOWN there.
+    # Item 3: the bounded drop of a 911 leg that got no call slot.
     OutboundLegStatus_test.cpp
     # #862: the token-body arena and its bounded field scanner (the #948 contract).
     TokenBodyArena_test.cpp

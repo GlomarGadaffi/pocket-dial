@@ -697,7 +697,8 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 					// ringing 911 is never reaped (#712). Drop it while _outboundPending
 					// still hides its upserts, and fail the call: the engine answers the
 					// caller 503 and tells the notify list NOT ROUTED.
-					dropCall(ownLeg);
+					// #949: never dropCall() here, it waits on _ctrlMutex behind other calls' I/O.
+					dropUnslottedSosLeg(ownLeg);
 					if (ownLegOut) ownLegOut->clear();
 					return false;
 				}
@@ -872,7 +873,7 @@ bool TelephonyAnchorClient::dropOrphanLeg(const std::string& leg)
 		if (!_connected.load(std::memory_order_acquire)) return false;
 		baseUrl = _baseUrl;
 		sourceDn = _sourceDn;
-		_droppedLegs.add(leg);
+		if (!_droppedLegs.contains(leg)) _droppedLegs.add(leg);   // a retry (#949) takes one entry, not two
 	}
 	const std::string dropUrl = baseUrl + "/callcontrol/" + sourceDn + "/participants/" + leg + "/drop";
 	std::string resp;
@@ -880,8 +881,29 @@ bool TelephonyAnchorClient::dropOrphanLeg(const std::string& leg)
 	// One overall deadline for the drop: a restart wanted meanwhile waits at most about this (kOrphanOpBudgetUs).
 	const int64_t deadlineUs = esp_timer_get_time() + telephony::kOrphanOpBudgetUs;
 	const bool ok = httpPostBody(dropUrl, "application/json", "{}", resp, &status, nullptr, deadlineUs);
-	if (!ok) ESP_LOGE(TAG, "orphan sweep: drop request failed for participant %s (status=%d) (#977)", leg.c_str(), status);
+	if (!ok) ESP_LOGE(TAG, "orphan drop: request failed for participant %s (status=%d) (#977)", leg.c_str(), status);
 	return ok;
+}
+
+// #949 (Rule 5): see the header. The local part is dropCall()'s: tombstone the leg (#554 (b)), keep it ours
+// (#379), stop what a refused rx start may have left keyed. The request is dropOrphanLeg()'s, on its own client.
+void TelephonyAnchorClient::dropUnslottedSosLeg(const std::string& leg)
+{
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		_droppedLegs.add(leg);
+		_ownLegs.refresh(leg, esp_timer_get_time());
+	}
+	stopMediaStreams(leg);
+	if (telephony::dropUnslottedLeg([&] { return dropOrphanLeg(leg); }))
+	{
+		ESP_LOGI(TAG, "dropped 911/933 leg %s that got no call slot (#949)", leg.c_str());
+	}
+	else
+	{
+		ESP_LOGE(TAG, "911/933 leg %s got no call slot and its drop failed %d times: it may still be up on 3CX (#949)",
+		         leg.c_str(), telephony::kUnslottedDropAttempts);
+	}
 }
 
 bool TelephonyAnchorClient::answerCall(const std::string& participantId)
@@ -3473,8 +3495,13 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 				// Caller ID: the WS event's attached_data is often null on a route point, so fall
 				// back to the participant resource (party_caller_id/name) for a real number/name
 				// instead of the generic "PSTN" label. Blocking GET — fine on this worker task.
-				std::string caller = w.callerId;
-				if (caller.empty()) caller = getParticipantCaller(controlLeg);
+				// #949 (Rule 5): not while a PSAP callback may arrive. The ring waits on that GET, and
+				// on _statusMutex behind any other one, for a label only.
+				const bool mayBeCallback = _emergencyDial.open(std::chrono::steady_clock::now());
+				const std::string caller = telephony::inboundCallerForRing(w.callerId, mayBeCallback,
+					[&] { return getParticipantCaller(controlLeg); });
+				if (caller.empty() && mayBeCallback)
+					ESP_LOGI(TAG, "Inbound %s: caller lookup skipped, 911/933 dialed recently (#949)", controlLeg.c_str());
 				ESP_LOGI(TAG, "Inbound call on DN %s: participant %s caller '%s'",
 				         _sourceDn.c_str(), controlLeg.c_str(), caller.c_str());
 				if (evCb)

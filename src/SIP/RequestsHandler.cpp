@@ -5176,7 +5176,9 @@ void RequestsHandler::routeEmergencyCall(std::shared_ptr<SipMessage> data,
 			if (!unverifiedSrc.empty()) s->second->setUnverifiedSource(data->getSource());   // #1127
 		}
 		// #659: opens this extension's PSAP callback window.
-		_emergencyCallbacks.note(caller->getNumber(), std::chrono::steady_clock::now());
+		const auto dialedAt = std::chrono::steady_clock::now();
+		_emergencyCallbacks.note(caller->getNumber(), dialedAt);
+		_anchorClient->noteEmergencyDialed(dialedAt);   // #949: one atomic store
 	};
 	bool placed = false;
 	bool codecRejected = noRelayableCodec;   // #1107: nothing to route; the 503 below names the codec

@@ -647,6 +647,22 @@ inline constexpr int64_t kOrphanOpBudgetUs = 1'500'000;
 inline constexpr int     kOrphanOpCapMs    = 1500;
 static_assert(kOrphanOpBudgetUs < 2'000'000, "shorter than the client's usual three 2 s steps");
 
+// #949: the drop of a 911/933 leg that never got a call slot runs on the 911's own thread, before its 503 and its
+// NOT ROUTED notice. Each attempt has the deadline above, so this many bound what the drop adds to that refusal. The
+// second replaces the retry performCtrl() made: one stalled handshake does not leave the leg at the PSAP.
+inline constexpr int kUnslottedDropAttempts = 2;
+
+// drop() makes one attempt, true when the leg was dropped. True as soon as one succeeds.
+template <class DropFn>
+bool dropUnslottedLeg(DropFn&& drop)
+{
+	for (int i = 0; i < kUnslottedDropAttempts; ++i)
+	{
+		if (drop()) return true;
+	}
+	return false;
+}
+
 // Does the sweep go on? A restart wanted (a WS drop with a stale token, #336) ends the sweep between operations: it
 // reads nothing more and starts no drop. The restart itself does not wait for an operation in flight (it runs on
 // tel_maint, the sweep on tel_sweep).

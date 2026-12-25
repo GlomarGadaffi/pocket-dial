@@ -2,7 +2,7 @@
 
 This document records, for each hold #949 lists, who holds which lock across what I/O, how long the code allows that to last, which emergency path waits behind it, what a fix would cost, and what the first red test is.
 
-Status: Proposed, for vote. Design only: no source, no tests, no hardware. Hold 1 was fixed on main by #1088 after this was written; holds 2 and 3 are not fixed.
+Status: Proposed, for vote. Design only: no source, no tests, no hardware. Hold 1 was fixed on main by #1088 after this was written. Holds 2 and 3 were fixed later, in ways the options below do not list exactly: hold 2 skips the caller lookup while any extension's callback window is open (option B's effect, with the engine telling the anchor of each 911/933 dial), and hold 3 drops the leg on a fresh client under a deadline, without `_ctrlMutex`. Neither has a bench measurement.
 
 Source of the issue: #949, found during #941. Operator rule (comment on #949, 2026-10-09): reproduce each hold and measure its wall time before any fix.
 

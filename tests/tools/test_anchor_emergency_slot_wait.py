@@ -78,11 +78,12 @@ class AnchorEmergencySlotWaitTest(unittest.TestCase):
         tail = self.make_call[self.make_call.index("all %d call slots busy"):]
         branch = tail[:tail.index("if (primed && (waitedUs > 0 || adopted))")]
         self.assertRegex(branch, r"if \(emergency\)\s*\{", "an unprimed 911/933 must take a branch of its own")
-        self.assertIn("dropCall(ownLeg);", branch,
+        # #949: through its own drop, never dropCall(): test_anchor_sibling_locks.py.
+        self.assertIn("dropUnslottedSosLeg(ownLeg);", branch,
                       "the 3CX leg must be dropped, or it reaches the PSAP with nobody on it")
         self.assertIn("ownLegOut->clear()", branch, "a failed call names no leg for the engine to bind")
         self.assertIn("return false;", branch, "the call must fail, so the engine refuses it and reports NOT ROUTED")
-        self.assertLess(branch.index("dropCall(ownLeg);"), branch.index("return false;"),
+        self.assertLess(branch.index("dropUnslottedSosLeg(ownLeg);"), branch.index("return false;"),
                         "the drop runs before the return releases _outboundPending")
 
 

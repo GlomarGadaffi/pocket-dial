@@ -3,6 +3,7 @@
 
 #include "AnchorClient.hpp"
 #include "RecentIdRing.hpp"   // Issue #554
+#include "EmergencyCall.hpp"  // #949: pbx::EmergencyDialMark
 #include "ParkedTaskReap.hpp" // Issue #553: pd::ReapDecision
 #include "RtpTaskSlots.hpp"   // #1116: pd::rtpslots::kSweepStackBytes
 #include "AnchorWedge.hpp"    // Issue #667: pd::anchorSlotLooksWedged
@@ -45,6 +46,7 @@ public:
 	bool makeCall(const std::string& destination, std::string* ownLegOut = nullptr) override;
 	bool ownLegRemovedSinceNamed(const std::string& ownLeg) override;   // #1095
 	void releaseRemovedLeg(const std::string& ownLeg) override;         // #1103
+	void noteEmergencyDialed(std::chrono::steady_clock::time_point now) override { _emergencyDial.note(now); }   // #949
 	bool answerCall(const std::string& participantId) override;
 	bool dropCall(const std::string& participantId) override;
 	void setEventCallback(EventCallback cb) override;
@@ -87,6 +89,9 @@ private:
 
 	std::atomic<bool> _running{false};
 	std::atomic<bool> _connected{false};
+	// #949: when an extension last dialed 911/933. While it is open an inbound call may be a PSAP calling
+	// back, so the event worker announces it without the caller lookup. Atomic, no lock.
+	pbx::EmergencyDialMark _emergencyDial;
 	// #465: cached "Bearer <token>" once per token fetch, avoiding per-request heap allocation; guarded by _mutex.
 	// #951: reserved once by init() for the longest token accepted, so the install assigns inside its
 	// capacity and _mutex never covers a reallocation; its storage is PSRAM where there is any. It is the
@@ -397,6 +402,9 @@ private:
 	telephony::PendingSeenIds<8, telephony::kParticipantIdBytes> _pendingSeen;
 	// The sweep's drop: a fresh-client POST, never performCtrl()'s _ctrlMutex, so answerCall() cannot queue behind it.
 	bool dropOrphanLeg(const std::string& leg);
+	// #949: a 911/933's drop of its own leg when no call slot came free. On the 911's thread, so it takes no
+	// _ctrlMutex either: another call's stalled drop or answer cannot hold back the 503 and the NOT ROUTED notice.
+	void dropUnslottedSosLeg(const std::string& leg);
 	void armOrphanSweep(uint64_t postSeq, uint64_t armSeq, const std::string& destination);
 	void orphanSweepBody();
 	std::atomic<TaskHandle_t> _maintHandle{nullptr};
