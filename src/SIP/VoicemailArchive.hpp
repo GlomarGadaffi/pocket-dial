@@ -91,6 +91,8 @@ public:
 	virtual void wipe() = 0;
 };
 
+enum class MailboxErase : uint8_t { Done, More, Failed };
+
 // ── WriterQueue: the enqueue/dequeue mechanics, decoupled from FreeRTOS ─────
 // Same shape and thread-safety contract as cdrarchive::WriterQueue (see that
 // class's doc comment) -- a LEAF lock, safe to take from inside
@@ -134,7 +136,16 @@ private:
 void drainAll(WriterQueue& queue, Sink& sink, uint8_t* const* stagingBufs,
 	const std::function<void(const QueuedRecording&)>& afterWrite = nullptr);
 
+#if !defined(_WIN32)
+// Deletes one mailbox, <root>/<extension>: its index first, so no message can be listed or played
+// from then on, then at most `maxFiles` of its files. More: call again. Failed: something is
+// still there that would not go. A mailbox that never existed is Done. Blocking file I/O: never
+// on the SIP thread, and only while nothing else has a file of the mailbox open.
+MailboxErase eraseMailbox(const char* root, const char* extension, size_t maxFiles);
+#endif
+
 #if defined(PD_ETH_HAS_SD)
+inline constexpr const char* kArchiveDir = "/sdcard/vm";   // what productionSink() writes under
 // The production Sink: writes /sdcard/vm/<extension>/<name>.wav.tmp, closes
 // it, renames to .wav, THEN appends the metadata index row -- in that order
 // (#194 prereq 1b's write-order rule: a crash mid-write leaves an orphaned

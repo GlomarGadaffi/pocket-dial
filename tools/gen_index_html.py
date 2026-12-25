@@ -74,10 +74,10 @@ WHAT STAYS BYTE FOR BYTE
 ------------------------
 From the existing header, this tool keeps verbatim:
   1. the top comment block through `struct HtmlPart {...};`
-  2. everything from the `// Issue #159 (SMTP client)` comment above PD_HTML_8
-     through the end of `)html9";` (the two standalone setup pages).
+  2. everything from the `// Issue #164 (ITSP SIP trunk)` comment above PD_HTML_9
+     through its `#endif // POCKETDIAL_HAS_TRUNK` (the standalone trunk page).
 Everything between and after is regenerated. The SPA parts are numbered
-0..7, 10, 11, ... : 8 and 9 belong to the standalone pages and are never reused,
+0..7, 10, 11, ... : 8 (the email page, now a section of the SPA) and 9 (the trunk page) are never reused,
 and CGA_INDEX_HTML_PARTS lists the SPA parts only.
 
 CONSTRAINTS ENFORCED (each one fails loudly, nothing is silently adjusted)
@@ -120,9 +120,9 @@ DEFAULT_OUT = os.path.join(REPO, "src", "Helpers", "index_html.h")
 
 PART_CAP = 16000                      # bytes of content per part (cap 16384 - 384)
 MARKER = b"__PD_CSRF__"
-STANDALONE_IDS = (8, 9)               # PD_HTML_8 / PD_HTML_9 are the standalone pages
-STANDALONE_START = b"// Issue #159 (SMTP client)"
-STANDALONE_END = b')html9";\n'
+RESERVED_IDS = (8, 9)                 # 8 was the standalone email page; 9 is the standalone trunk page
+STANDALONE_START = b"// Issue #164 (ITSP SIP trunk)"
+STANDALONE_END = b')html9";\n#endif // POCKETDIAL_HAS_TRUNK\n'
 
 KEEP_JS_COMMENT = b"/* #167"          # pinned: tests/DashboardE911Form_test.cpp finds this after applyE911
 
@@ -513,7 +513,7 @@ def split_parts(spa, cap=PART_CAP):
 def part_ids(count):
     ids = []
     for i in itertools.count():
-        if i in STANDALONE_IDS:
+        if i in RESERVED_IDS:
             continue
         ids.append(i)
         if len(ids) == count:
@@ -537,9 +537,8 @@ def extract_regions(old):
     standalone = old[s:e]
     if s < m.end():
         raise GenError("existing header: standalone region starts before `struct HtmlPart`")
-    for n in STANDALONE_IDS:
-        if b"static const char PD_HTML_%d[] =" % n not in standalone:
-            raise GenError("existing header: PD_HTML_%d missing from the preserved standalone region" % n)
+    if b"static const char PD_HTML_9[] =" not in standalone:
+        raise GenError("existing header: PD_HTML_9 missing from the preserved standalone region")
     return head, standalone
 
 

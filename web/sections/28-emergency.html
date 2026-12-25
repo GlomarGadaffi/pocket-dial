@@ -1,0 +1,25 @@
+<button class="back" data-go="settings">Settings</button>
+<h1 id="sos-title">Make 911 work</h1>
+<p class="m">Your phones can call each other on their own. To reach 911 they need an outside line, and you have to sign up for one yourself. Right now the only kind that works is a 3CX phone system that has a phone provider.</p>
+<div class="box" id="sos-none"><b>Don’t have that? Then leave this as it is, and keep a cell phone close by for emergencies.</b> The red strip stays, so nobody forgets.</div>
+<div class="box">
+  <div class="line"><span><strong>1. Connect your outside line</strong><small id="sos-route">Sign in with the details your provider gave you</small></span><a class="btn w" href="#trunks-numbers">Open</a></div>
+  <div class="line"><span><strong>2. Give your provider your street address</strong><small>They pass it to 911, so help is sent to the right place. This box can’t do that for you.</small></span></div>
+  <div class="line"><span><strong>3. Choose who is told</strong><small id="sos-told">When someone dials 911, these phones get an alert</small></span></div>
+  <div class="line"><span><strong>4. Test it: dial 933</strong><small>A recording reads your address back. It never calls 911.</small></span></div>
+</div>
+<p><b>Until all four are done, use a cell phone for emergencies.</b> Even then, this page can’t prove that 911 works. Dial 933 to check.</p>
+
+<div id="sos-form">
+<h2>Who is told</h2>
+<div class="box">
+  <p class="m">These phones get an alert when someone dials 911, so someone can meet the ambulance.</p>
+  <div class="chips" id="e911-pick" role="group" aria-label="Phones that get an alert when someone dials 911"></div>
+  <details><summary>Type numbers instead</summary><div class="field"><label for="e911-exts">Phone numbers to alert</label><input id="e911-exts" type="text" autocomplete="off" placeholder="1001, 1002"></div></details>
+  <div class="field"><label for="e911-callback">Number 911 can call you back on</label><input id="e911-callback" type="text" inputmode="tel" autocomplete="off"></div>
+  <div class="field"><label for="e911-location">Where this box is</label><input id="e911-location" type="text" autocomplete="off" placeholder="12 Oak Street, back office"></div>
+  <p class="hint">This goes in the alert. It is not sent to 911.</p>
+  <div class="btns"><button class="btn btn-primary" id="e911-save" disabled onclick="saveE911()">Save</button></div>
+  <div class="msg" id="e911-msg"></div>
+</div>
+</div>

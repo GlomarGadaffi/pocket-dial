@@ -164,6 +164,14 @@ public:
 		return false;
 	}
 
+	// Any window at all, its extension registered or not.
+	bool anyOpen(std::chrono::steady_clock::time_point now) const
+	{
+		for (const Mark& m : _marks)
+			if (m.len != 0 && now - m.at < kEmergencyCallbackWindow) return true;
+		return false;
+	}
+
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
 	// Test-only: move every mark `d` into the past.
 	void ageForTest(std::chrono::steady_clock::duration d) { for (Mark& m : _marks) m.at -= d; }

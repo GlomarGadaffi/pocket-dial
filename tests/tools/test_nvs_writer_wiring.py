@@ -66,7 +66,7 @@ class CallersStageInsteadOfWriting(unittest.TestCase):
         self.assertEqual(d.count('_cfg.setForwardLocked(callerExt, "always"'), 2, "the *72 and *73 sites")
         self.assertNotIn('"forwards"', d, "the DTMF codes must not write the key themselves")
         b = body("SIP/PbxFeatureConfig.cpp",
-                 r"void PbxFeatureConfig::setForwardLocked\(const std::string& extension, "
+                 r"bool PbxFeatureConfig::setForwardLocked\(const std::string& extension, "
                  r"const std::string& trigger, const std::string& target\)")
         self.assertIn("persistForwards()", b)
         for bad in NVS_CALLS:

@@ -31,7 +31,7 @@ The source of truth for the claims here is `src/Helpers/AdminAuth.{hpp,cpp}`, `H
   is (§5.1). On `wifi`/`eth`/`lan8720` builds the *SIP* stack, by contrast, is held down at
   boot until an admin credential is committed; the `display` build deliberately is not
   (§5.1, "up usable, secure later").
-- Persistence: ESP-IDF NVS flash, in two namespaces.
+- Persistence: ESP-IDF NVS flash. The namespaces that matter most here:
   - `"storage"` holds WiFi mode/SSID/password, the SoftAP security flag and passphrase
     (`ap_secure`, `ap_psk`), a captive-portal `decayed` flag, the one-way `provisioned`
     boot flag, and the admin credentials. The sysop credential is `admin_user`,
@@ -41,6 +41,9 @@ The source of truth for the claims here is `src/Helpers/AdminAuth.{hpp,cpp}`, `H
   - `"pbxcfg"` holds PBX config, including the registrar admission mode `reg_mode` and the
     DTMF admin extension `admin_ext` (default `1001`). `reg_mode` lives in `pbxcfg`, not
     `storage`. Read the current mode with `GET /api/registrar`.
+  - `"phones"` holds the owner's list of phones: name, color, whether the phone must prove its password, and whether
+    it rings for outside calls. The passwords themselves are HA1s in `sipauth`. If the record cannot be read, every
+    extension with a stored password is asked for it.
 - Crypto available: mbedTLS on-device (SHA-256, `esp_random()` hardware CSPRNG). The
   admin module ships its own self-contained SHA-256 so the credential format is identical
   on device and on the host/CI simulator.
@@ -156,12 +159,13 @@ These routes reach a handler with no `requireAdmin()` call. The list comes from 
 
 - `GET /` (and `/index.html`), the dashboard shell.
 - `GET /config/<mac>.cfg`.
+- `GET /p/<token>` and `GET /p/<token>.xml`, the setup links. The token is the credential (§5.7).
 - `GET /api/status`.
 - `GET /metrics`.
 - `GET /api/wifi/scan`.
 - `GET /api/admin/status`.
 - `GET /api/ota/status`.
-- `GET /setup/trunk` and `GET /setup/email`, the setup shells.
+- `GET /setup/trunk`, a setup shell, and `GET /setup/email`, a redirect to the dashboard.
 - `POST /api/admin/login` and `POST /api/admin/logout`, which are gated only by `requireSameOrigin()`.
 
 The sensitive reads are not in this class. `/api/pcap`, `/api/trace`, `/api/diagnostics/pcap`, `/api/registrar`, `/api/telephony-config`, `/api/did-mapping`, `/api/ap-security` and `/api/moh` all require a session. They serve raw SIP bytes, credential-adjacent config, or the AP passphrase in clear.
@@ -174,7 +178,7 @@ Per endpoint:
 - `GET /config/<mac>.cfg` returns a Yealink provisioning file for any MAC in the Learn-mode adopted-device registry. It includes the extension number and the server IP, but not the SIP password. `src/SIP/ProvisioningConfig.hpp` emits `account.1.password =` empty.
 - `GET /api/cdr` requires a session (#207), as `GET /api/trace` does. The call log it covers is the site's recent call history: caller, callee, start time and duration for every call in the ring.
 - `GET /api/status` withholds the extension roster from an unauthenticated caller, along with the dial plan. `clientCount` and `rosterVisible` stay visible, so a client can tell "nobody is registered" from "you may not see who is". Live session details and parked-call rows need a session (#539). An unauthenticated caller gets only `sessionCount`, `oldestSessionSec` and `parkedCount`. The login form needs this endpoint to exist, but it does not need the roster. The roster matters for E-4, whose spoofed `From:` needs the admin extension number. `/api/status` also reports unlabelled operational numbers: `freeHeap`, `minFreeHeap`, `minFreeHeapSpiram`, `resetReason` and the `stackHwm_*` fields (per-task stack headroom). These carry no extension number, peer address, call content or credential, so they stay ungated, in the same class as `/metrics`.
-- `GET /setup/trunk` and `GET /setup/email` are ungated shells, in the same class as `GET /`. The page renders no configuration. Its fields are fetched from gated APIs (`GET /api/email` and `GET /api/trunk`). Stored secrets are redacted to `hasPassword` and `hasGsaKey` booleans and are never echoed, even to an authenticated caller, matching the `secretSet` discipline in `TelephonyApiConfig`. That covers the SMTP AUTH password and the Workspace service-account private key.
+- `GET /setup/trunk` is an ungated shell, in the same class as `GET /`, and `GET /setup/email` redirects to the dashboard. The pages render no configuration. Their fields are fetched from gated APIs (`GET /api/email` and `GET /api/trunk`). Stored secrets are redacted to `hasPassword` and `hasGsaKey` booleans and are never echoed, even to an authenticated caller, matching the `secretSet` discipline in `TelephonyApiConfig`. That covers the SMTP AUTH password and the Workspace service-account private key.
 - `POST /api/admin/login` and `POST /api/admin/logout` call `requireSameOrigin()` and nothing else. The login route is always reachable, which is why §5.2 matters.
 
 ## 5. Detailed Notes on Key Threats
@@ -295,6 +299,9 @@ once every 30 minutes never expires at all**, there is no absolute cap to fall b
 so an operator who suspects theft has to act rather than wait it out.
 
 ### 5.4 Captive-portal / DNS-spoof phishing
+The headless Wi-Fi build answers DNS the same way on its own access point, but only until the first password is
+chosen; then the DNS server stops. During that time anybody on the access point can also finish the setup (§5.1).
+
 In onboarding mode the device answers **all** DNS queries with its own IP (port 53) to
 trigger the OS captive-portal prompt. On an open AP an attacker could stand up a competing
 portal/AP to phish the WiFi password or the admin login. The same-origin check prevents a
@@ -353,6 +360,19 @@ fixes (SIP-over-TLS, SRTP) are expensive on a constrained MCU and add key-manage
 **link-layer fix (WPA2 on the SoftAP) encrypts everything (dashboard, SIP, and RTP) at
 once**, which is why it is the top recommendation below.
 
+
+### 5.7 Setup links
+
+`POST /api/phones/code` (session and CSRF) makes a link that sets up one phone without a login. Whoever has the link
+can read that phone's number, name and, if it has a password, its digest hash (HA1), which is enough to register and
+call as that phone.
+
+- The token is 24 characters from the CSPRNG (about 138 bits), kept in RAM only, compared in constant time.
+- It lasts 15 minutes. A new link, a changed password, removing the phone, a factory reset or a restart ends it.
+- It is never logged: the request log shows `/p`.
+- **Residual risk:** the link and the file travel over plain HTTP, so somebody who can read the traffic during those
+  15 minutes (an open access point, §5.6) can copy them. It is not used up by the first fetch, because the page and
+  the app each fetch it. Use WPA2, and change the phone's password if a link got out.
 
 ## 6. The TLS Question (HTTPS for the dashboard), answered honestly
 
@@ -448,7 +468,7 @@ Physical and firmware supply-chain risks are addressed durably by Secure Boot v2
 
 The digest machinery is shipped and reachable from the operator side. `SipDigest.{hpp,cpp}`, `SipSecretStore.{hpp,cpp}`, the `Registrar::Mode` state machine and its NVS persistence are all on `main`. `Registrar::loadMode()` runs from the `RequestsHandler` constructor, so a persisted mode is honoured at boot.
 
-**Warning:** Secure mode is not a deployable control today. The mode setting is reachable (below), but the per-extension secret has no per-device write path. `SipSecretStore::setSecret()` and `generateSecret()` have no callers outside the file and the test suite. Secrets reach the store only through the config restore. `setHa1()` and `clearSecret()` are called from `POST /api/config/import`, and only when the restored file carries an `extensionSecrets` list. Restoring that list requires the password and the owner role. `cfgseed` cannot carry a secret. So `Registrar::secure()` refuses a device whose extension has no secret. It logs the refusal and leaves the device unsecured. `admitSecure()` rejects a REGISTER for an extension with no secret as *Extension Not Provisioned*. Setting `reg_mode = 2` (secure) before every extension has a secret therefore locks the whole fleet out rather than protecting it. The `409` and `confirm=LOCKOUT` guard below exists to prevent that. The strongest mode that can run today is `learn`, whose residual risks are S-4 and E-3 below. See [LEARN_MODE.md](LEARN_MODE.md) Step 4.
+The per-extension secret is set with `POST /api/phones/password`. That also asks the phone for it in `learn` mode, at every REGISTER and every call, before any device row exists and whatever its MAC. The digest is the proof, so a MAC lock left from an earlier phone does not refuse it. A 911 or 933 call is placed before any challenge. Turning the password off erases it, returns the extension's Secured device rows to Learned, so the phone is not asked for something that is gone; it is refused in `secure` mode. A MAC lock stays, because without a password it is all that keeps another device off the number. If the lock belongs to an earlier phone, the current one is refused until that device is forgotten. For 30 minutes after a phone calls 911, its password cannot be changed and the phone cannot be removed, so the callback still finds it. Secrets also reach the store through the config restore: `setHa1()` and `clearSecret()` run from `POST /api/config/import` when the restored file carries an `extensionSecrets` list, which requires the password and the owner role. Such a restore ends every setup link, so an old link cannot hand out a new secret. A restore asks a phone for a password only if one is stored after it. `cfgseed` cannot carry a secret. `Registrar::secure()` refuses a device whose extension has no secret, and `admitSecure()` rejects a REGISTER for an extension with no secret as *Extension Not Provisioned*, so setting `reg_mode = 2` (secure) before every extension has a secret still locks out every phone without one.
 
 Two operator paths write `reg_mode`.
 
@@ -483,7 +503,7 @@ Learn mode adopts an existing fleet trust-on-first-use, keyed by device MAC. The
 
 | ID | Threat | Mitigation | Residual risk |
 |----|--------|-----------|---------------|
-| I-6 | **Per-extension digest secret recoverable from flash.** The exposure applies to any stored secret. Secrets reach the store only through the config restore today (see the warning in §9). Unlike the admin passwords and DTMF PIN (one-way salted, iterated SHA-256, I-5), digest auth must recompute the response. The secret store therefore holds **HA1 = MD5(ext:realm:secret)**, a recoverable-equivalent bearer credential, not a one-way hash. Anyone who can read HA1 can authenticate as that extension, because HA1 is directly usable in the digest computation. The cleartext secret is not needed. | HA1 is never returned in the clear over HTTP and never logged. It lives in a **separate NVS store** from `AdminAuth`, mirroring the per-MAC `prov` layout ([PROVISIONING.md](PROVISIONING.md) §5). The config export carries HA1 only inside its password-encrypted `secretsEnc` block, which requires the owner role. Offline recovery from flash requires a **physical NVS read**, the same precondition as I-3 and I-5. | **HA1 is a bearer credential at rest, weaker at rest than the one-way admin hash by necessity of the protocol.** This pairs directly with the flash-encryption and Secure Boot v2 item (T-4, I-3, I-5). Encrypting NVS at rest is the durable fix, and the secret store inherits it. Until flash encryption lands, a physical attacker who reads NVS obtains usable extension credentials. The export password is the only protection on the encrypted block. |
+| I-6 | **Per-extension digest secret recoverable from flash.** The exposure applies to any stored secret. Secrets reach the store through the phones page and the config restore (§9). Unlike the admin passwords and DTMF PIN (one-way salted, iterated SHA-256, I-5), digest auth must recompute the response. The secret store therefore holds **HA1 = MD5(ext:realm:secret)**, a recoverable-equivalent bearer credential, not a one-way hash. Anyone who can read HA1 can authenticate as that extension, because HA1 is directly usable in the digest computation. The cleartext secret is not needed. | HA1 is never returned in the clear over HTTP and never logged. It lives in a **separate NVS store** from `AdminAuth`, mirroring the per-MAC `prov` layout ([PROVISIONING.md](PROVISIONING.md) §5). The config export carries HA1 only inside its password-encrypted `secretsEnc` block, which requires the owner role. Offline recovery from flash requires a **physical NVS read**, the same precondition as I-3 and I-5. | **HA1 is a bearer credential at rest, weaker at rest than the one-way admin hash by necessity of the protocol.** This pairs directly with the flash-encryption and Secure Boot v2 item (T-4, I-3, I-5). Encrypting NVS at rest is the durable fix, and the secret store inherits it. Until flash encryption lands, a physical attacker who reads NVS obtains usable extension credentials. The export password is the only protection on the encrypted block. |
 
 ### 9.4 Registrar-mode transitions
 

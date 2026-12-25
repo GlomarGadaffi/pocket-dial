@@ -1223,12 +1223,21 @@ TEST(Dashboard, HttpMethodSurfacesTheServersErrorMessage)
 	EXPECT_NE(body.find("handleAuthExpired()"), std::string::npos) << body;
 }
 
-TEST(Dashboard, SecureIsDisabledUntilASipPasswordCanBeSet)
+// Passwords can be set on each phone's page now, so Secure is offered. Turning it on cuts off
+// every phone without a password: the page names those phones first and asks for a second press.
+TEST(Dashboard, SecureNamesThePhonesItWouldCutOffAndNeedsTwoPresses)
 {
 	const std::string page = indexPage();
-	EXPECT_NE(page.find("<option value=\"secure\" disabled>"), std::string::npos);
-	EXPECT_NE(jsFunction(page, "renderRegistrar").find("b.disabled=true"), std::string::npos);
-	EXPECT_NE(page.find("needs a SIP password (not yet supported)"), std::string::npos);
+	EXPECT_NE(page.find("name=\"reg-mode\" value=\"secure\">"), std::string::npos);
+	EXPECT_NE(page.find("Phones that have none stop working until you set one on their page."), std::string::npos);
+	const std::string save = jsFunction(page, "devSaveMode");
+	const size_t names = save.find("filter(p=>!p.password&&!p.secured).map(phoneName)");
+	const size_t arm = save.find("ui.arm($(\"reg-mode-save\")");
+	ASSERT_NE(names, std::string::npos) << save;
+	ASSERT_NE(arm, std::string::npos) << save;
+	EXPECT_LT(names, arm);
+	EXPECT_NE(page.find("\"/api/phones/password\""), std::string::npos)
+		<< "Secure is offered but no page can set a password";
 }
 
 TEST(Registrar, MutatingEndpointsRequireTheCsrfToken)

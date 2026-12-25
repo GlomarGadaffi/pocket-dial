@@ -20,6 +20,8 @@
 #if defined(_WIN32) || defined(_WIN64)
 #include <WinSock2.h>
 #include <ws2tcpip.h>
+// Winsock spells poll() WSAPoll().
+inline int poll(pollfd* fds, unsigned long count, int timeoutMs) { return ::WSAPoll(fds, count, timeoutMs); }
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>

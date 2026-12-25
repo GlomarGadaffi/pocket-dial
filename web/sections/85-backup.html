@@ -1,0 +1,18 @@
+<button class="back" data-go="settings">Settings</button>
+<h1>Backup</h1>
+<h2>Save a copy</h2>
+<div class="box">
+  <p>Downloads your settings as a file. Keep it somewhere safe.</p>
+  <div class="field"><label for="mnt-exp-pw">Password for the file, if you want saved passwords in it too</label><input type="password" id="mnt-exp-pw" autocomplete="new-password" placeholder="12 or more characters" data-needs="owner"></div>
+  <p class="hint">Without one, passwords and provider secrets are left out and you type them again later.</p>
+  <button class="btn btn-primary" id="mnt-exp-btn" data-needs="login">Save a backup</button>
+  <div class="msg" id="mnt-exp-msg"></div>
+</div>
+<h2>Bring one back</h2>
+<div class="box">
+  <p>What’s in the file replaces what’s on the box. Anything the box can’t take back is listed.</p>
+  <div class="field"><label for="mnt-imp-file">Backup file (.json)</label><input type="file" id="mnt-imp-file" accept=".json,application/json" data-needs="login"></div>
+  <div class="field"><label for="mnt-imp-pw">Its password, if it has one</label><input type="password" id="mnt-imp-pw" autocomplete="off" data-needs="owner"></div>
+  <button class="btn" id="mnt-imp-btn" data-needs="login">Bring it back</button>
+  <div class="msg" id="mnt-imp-msg"></div>
+</div>

@@ -204,7 +204,7 @@ public:
 	// Test-only (#410): serve one static page onto `sock` ON THE CALLING THREAD,
 	// for a request carrying `cookieHeader`, so a test can count the page's heap
 	// allocations with a per-thread AllocGuard (the real server answers on a
-	// connection thread the guard cannot see). `page`: 0 = "/", 8 = /setup/email,
+	// connection thread the guard cannot see). `page`: 0 = "/",
 	// 9 = /setup/trunk. csrfForTest() does only the token derivation for the same
 	// request, built the same way, so allocs(page) - allocs(token) is exactly
 	// what serving the page costs on top of looking up its token.
@@ -293,6 +293,7 @@ private:
 		std::string_view cookie;    // value of the Cookie: header, if present
 		std::string_view csrf;      // value of the X-CSRF: header, if present
 		std::string_view userAgent; // value of the User-Agent: header, if present (Issue #234)
+		bool linphone = false;      // X-Linphone-Provisioning: present: the app wants its settings file
 		// Peer address, filled from getpeername() in handleClient(). Used only as
 		// the brute-force accounting key for /api/admin/login, never for authz:
 		// a source address is trivially spoofable on the shared link (see
@@ -455,6 +456,25 @@ private:
 	// Class A sweep: set per-extension call forwarding (always/busy/noanswer) and
 	// configure ring/hunt groups. Mutating (same-origin + auth gated), mirroring DND.
 	void sendApiForward(int sock, const std::string& body);
+
+	// The phones page (docs/plans/2026-12-24-easy-ui.md).
+	// Both are off handleClient's own frame, which the config import runs on top of.
+	bool answerConnectionCheck(int sock, const HttpRequest& req);   // true: answered
+	bool routePhones(int sock, const HttpRequest& req);             // true: one of the routes below
+	void sendApiPhones(int sock);
+	void sendApiPhonePut(int sock, const std::string& body);
+	void sendApiPhoneRemove(int sock, const std::string& body);
+	void sendApiPhonePassword(int sock, const std::string& body);
+	void sendApiPhoneOutside(int sock, const std::string& body);
+	void sendApiPhoneRing(int sock, const std::string& body);
+	void sendApiPhoneRingStatus(int sock);
+	void sendApiPhoneCode(int sock, const std::string& body);
+	void sendSetupLink(int sock, const HttpRequest& req);   // GET /p/<token>[.xml]: the token is the credential
+	// The `extension` parameter, once it can be a phone; otherwise answers 400 and returns empty.
+	std::string phoneParam(int sock, const std::string& body, bool adding);
+	RequestsHandler* phoneSystem(int sock);
+	std::string ownAddress() const;    // what a phone on the network reaches this box by
+	std::string ownHttpHost() const;   // the same, with the port when it is not 80
 	void sendApiGroup(int sock, const std::string& body);
 	// Issue #69: upsert/delete one dial-plan rule. Same gate and same shape as
 	// sendApiGroup — validation lives in RequestsHandler::setDialRule; this only
@@ -545,14 +565,12 @@ private:
 	// `hasPassword` and never the password itself -- see TrunkConfigStore.hpp.
 	void sendApiTrunkConfig(int sock);
 	void sendApiTrunkConfigSet(int sock, const std::string& body);
-	// GET /setup/email's standalone page (PD_HTML_8 -- NOT part of the "/"
-	// SPA's CGA_INDEX_HTML_PARTS assembly). Ungated like sendHtml(), for the
-	// same reason: the shell alone discloses nothing, and the dashboard's own
-	// convention is that only the DATA endpoints are session-gated (see
-	// docs/THREAT_MODEL.md §4 E-2).
-	void sendEmailSetupHtml(int sock, const HttpRequest& req);
+	// GET /setup/email: 302 to the dashboard's own email page.
+	void sendEmailSetupRedirect(int sock);
 
-	// Issue #164: the standalone /setup/trunk admin page (PD_HTML_9).
+	// Issue #164: the standalone /setup/trunk admin page (PD_HTML_9). Ungated like
+	// sendHtml(): the shell alone discloses nothing, only the DATA endpoints are
+	// session-gated (docs/THREAT_MODEL.md §4 E-2).
 	void sendTrunkSetupHtml(int sock, const HttpRequest& req);
 
 	void sendApiMohStatus(int sock);

@@ -1,0 +1,15 @@
+<button class="back" data-go="settings">Settings</button>
+<h1>Wi-Fi</h1>
+<div id="ap-security-section">
+<h2>The box’s own Wi-Fi</h2>
+<div class="box">
+  <p>When the box makes its own Wi-Fi, your calls travel over it. Left open, anyone nearby can join and listen in.</p>
+  <div class="line"><span><strong>Right now</strong></span><span id="ap-mode" class="val">—</span></div>
+  <label class="opt"><input type="checkbox" id="ap-secure"> Lock it with a password</label>
+  <div class="field"><label for="ap-psk">Wi-Fi password</label><div class="btns" style="margin:0"><input id="ap-psk" type="password" autocomplete="off" style="flex:1 1 220px;width:auto"><button class="btn" id="ap-psk-reveal" aria-pressed="false" aria-controls="ap-psk" onclick="secTogglePsk()">Show</button></div></div>
+  <p class="hint" id="ap-break-note">8 to 63 characters. Phones already on this Wi-Fi have to join again with the password. It starts the next time the box turns its Wi-Fi on.</p>
+  <div class="btns"><button class="btn btn-primary" id="ap-save" onclick="saveApSecurity()">Save</button><button class="btn" id="ap-regen" onclick="regenApPsk()">Make a new password</button></div>
+  <div class="msg" id="ap-msg"></div>
+</div>
+</div>
+<div id="wifi-slot"></div>

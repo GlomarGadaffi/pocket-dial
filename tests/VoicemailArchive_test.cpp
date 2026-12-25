@@ -14,6 +14,12 @@
 #include <string>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "HoldMusic.hpp"
 #include "VoicemailArchive.hpp"
 
@@ -435,3 +441,41 @@ TEST(VoicemailArchiveIndexFile, HasTombstoneFindsTheTwentyFifthTombstone)
 	EXPECT_FALSE(vmarchive::indexFileHasTombstone(f, "m25"));
 	std::fclose(f);
 }
+
+#if !defined(_WIN32)
+// The real eraseMailbox(), on a real folder. Windows has no dirent.h, so there it is not built.
+TEST(VoicemailMailboxErase, DeletesOneMailboxInBoundedStepsAndNothingElse)
+{
+	char root[] = "/tmp/pd-vm-XXXXXX";
+	ASSERT_NE(::mkdtemp(root), nullptr);
+	const std::string base = root;
+	const auto touch = [&base](const std::string& name) {
+		std::FILE* f = std::fopen((base + "/" + name).c_str(), "w");
+		ASSERT_NE(f, nullptr) << name;
+		std::fputs("x", f);
+		std::fclose(f);
+	};
+	const auto exists = [&base](const std::string& name) { return ::access((base + "/" + name).c_str(), F_OK) == 0; };
+	ASSERT_EQ(::mkdir((base + "/101").c_str(), 0700), 0);
+	ASSERT_EQ(::mkdir((base + "/1011").c_str(), 0700), 0);
+	for (const char* f : {"101/index.csv", "101/1.wav", "101/2.wav", "101/3.wav.tmp", "1011/index.csv", "1011/1.wav"}) touch(f);
+
+	EXPECT_EQ(vmarchive::eraseMailbox(root, "101", 2), vmarchive::MailboxErase::More);
+	EXPECT_FALSE(exists("101/index.csv")) << "the index goes first";
+	EXPECT_EQ(vmarchive::eraseMailbox(root, "101", 2), vmarchive::MailboxErase::Done);
+	EXPECT_FALSE(exists("101"));
+	EXPECT_EQ(vmarchive::eraseMailbox(root, "101", 2), vmarchive::MailboxErase::Done) << "nothing there is fine";
+
+	for (const char* bad : {"", ".", "..", "../1011", "1011/x"})
+		EXPECT_EQ(vmarchive::eraseMailbox(root, bad, 99), vmarchive::MailboxErase::Failed) << bad;
+	EXPECT_EQ(vmarchive::eraseMailbox(root, std::string(200, '1').c_str(), 99), vmarchive::MailboxErase::Failed);
+	ASSERT_EQ(::mkdir((base + "/102").c_str(), 0700), 0);
+	ASSERT_EQ(::mkdir((base + "/102/full").c_str(), 0700), 0);
+	touch("102/full/x");
+	EXPECT_EQ(vmarchive::eraseMailbox(root, "102", 99), vmarchive::MailboxErase::Failed) << "something would not go";
+
+	EXPECT_TRUE(exists("1011/index.csv"));
+	EXPECT_TRUE(exists("1011/1.wav"));
+	for (const char* f : {"102/full/x", "102/full", "102", "1011/index.csv", "1011/1.wav", "1011", ""}) std::remove((base + "/" + f).c_str());
+}
+#endif

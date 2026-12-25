@@ -9,6 +9,7 @@
 #include "AdminPinVerify.hpp"   // #986 slice 3
 #include "DtmfClassCodes.hpp"   // #994: the one star-code list setDtmfPin() refuses against
 #include "ResetJournal.hpp"   // #473
+#include "SetupLink.hpp"
 #include "ResetGuard.hpp"   // #473
 #include "CdrArchive.hpp"
 #include "CoreDumpStore.hpp"
@@ -428,6 +429,7 @@ void DtmfFeatureCodes::runAdminCode(std::string_view code, char confirm)
 			// guard so the host suite pins the order
 			// (DtmfFactoryReset.TheGuardAndJournalAreOpenBeforeTheFirstWipe).
 			resetguard::begin();
+			SetupLink::clear();   // a live 911 can hold the restart for longer than a link lives
 			(void)resetjournal::begin();   // failure is logged + counted inside
 			// Issue #222: wipe the SD CDR archive too, so this door and the
 			// HTTP one (HttpServer::sendApiFactoryReset) forget the same

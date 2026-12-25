@@ -1,11 +1,13 @@
-<h3>Multicast paging</h3>
-<p class="hint">Paging is dialed as 997. The group is an IPv4 address in 224.0.0.0/4, outside 224.0.0.0/24. A blank group or port keeps the stored value.</p>
-<div class="msg" id="ch-mc-state" role="status">Paging settings not loaded yet.</div>
-<div class="field"><label class="lbl" for="ch-mc-enabled"><input id="ch-mc-enabled" type="checkbox"> Paging enabled</label></div>
-<div class="field"><label class="lbl" for="ch-mc-group">Multicast group (dotted IPv4)</label><input id="ch-mc-group" type="text" autocomplete="off"></div>
-<div class="field"><label class="lbl" for="ch-mc-port">Port (1-65535)</label><input id="ch-mc-port" type="text" inputmode="numeric" autocomplete="off"></div>
-<div class="btns">
-  <button class="btn btn-primary" id="ch-mc-save" aria-disabled="true" onclick="chSaveMulticast()">Save paging</button>
-  <button class="btn" onclick="chLoadMulticast()">Reload paging</button>
+<details>
+<summary>Paging over the network (997)</summary>
+<div class="box">
+  <p>For desk phones and speakers that listen to a multicast address. Dial 997 to talk to all of them.</p>
+  <label class="opt"><input id="ch-mc-enabled" type="checkbox"> Turn on network paging</label>
+  <div class="field"><label for="ch-mc-group">Multicast address</label><input id="ch-mc-group" type="text" autocomplete="off"></div>
+  <div class="field"><label for="ch-mc-port">Port</label><input id="ch-mc-port" type="text" inputmode="numeric" autocomplete="off"></div>
+  <p class="hint">Use an address from 224.0.1.0 to 239.255.255.255. Blank keeps the one saved.</p>
+  <div class="btns"><button class="btn btn-primary" id="ch-mc-save" aria-disabled="true" onclick="chSaveMulticast()">Save</button><button class="btn" onclick="chLoadMulticast()">Reload</button></div>
+  <div class="msg" id="ch-mc-state">Not read yet.</div>
+  <div class="msg" id="ch-mc-msg"></div>
 </div>
-<div class="msg" id="ch-mc-msg" role="status"></div>
+</details>

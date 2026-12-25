@@ -50,7 +50,8 @@ public:
 	// RequestsHandler::onDtmfInfo()'s *60/*80 CLASS codes (already inside
 	// _mutex via handle()), so both paths refresh the dashboard snapshot the
 	// same way instead of onDtmfInfo leaving it stale.
-	void setDndLocked(const std::string& extension, bool on);
+	// False, changing nothing, when the table is full.
+	bool setDndLocked(const std::string& extension, bool on);
 	// Internal lookup used by onInvite(). Caller MUST already hold _mutex —
 	// bounded map lookup, no locking of its own.
 	bool isDndEnabled(const std::string& extension) const;
@@ -66,7 +67,8 @@ public:
 	// (a bounded on/off set keyed by extension) but, unlike DND, persisted to
 	// NVS like forwards/ring groups: the toggle must survive a reboot, whereas
 	// DND is deliberately session-only in this codebase.
-	void setVoicemailEnabledLocked(const std::string& extension, bool on);
+	// False, changing nothing, when the table is full.
+	bool setVoicemailEnabledLocked(const std::string& extension, bool on);
 	// Internal lookup for the CFNA no-answer sweep (tick()) and onBusy()'s CFB
 	// redirect: whether an unanswered/busy call with no explicit forward
 	// target should fall back to voicemail instead of just failing. Caller
@@ -80,7 +82,8 @@ public:
 	std::string getForwardTarget(const std::string& extension, const std::string& trigger) const;
 	// Lock-already-held mutation core (Issue #77), same sharing rationale as
 	// setDndLocked above (onDtmfInfo's *73/*72NNNN CLASS codes).
-	void setForwardLocked(const std::string& extension, const std::string& trigger, const std::string& target);
+	// False, changing nothing, for a refused extension or target, or a full table.
+	bool setForwardLocked(const std::string& extension, const std::string& trigger, const std::string& target);
 	// Issue #450: factory reset. Empties the forward table (its targets are
 	// external phone numbers, i.e. PII) and erases its NVS key. Caller holds
 	// _mutex. Returns false if the NVS erase failed; RAM is cleared regardless.
@@ -115,6 +118,10 @@ public:
 	void setE911Config(const std::string& exts, const std::string& callback,
 		const std::string& location);
 	const pbx::E911Config& e911Config() const { return _e911; }
+	// The phone was removed: off the 911 alert list and out of every ring group, or an alert would
+	// look configured with nobody to hear it. A group left empty is deleted. False when a change
+	// could not be stored. Caller holds _mutex.
+	bool forgetExtensionLocked(const std::string& extension);
 	std::vector<std::tuple<std::string, std::string, std::string>> ringGroupsSnapshot() const;
 	void ringGroupsSnapshotInto(std::vector<std::tuple<std::string, std::string, std::string>>& out) const;
 
@@ -197,12 +204,12 @@ public:
 private:
 	void persistForwards();
 	void persistVoicemail();
-	void persistRingGroups();
+	bool persistRingGroups();
 	void persistPageZones();
 	// Issue #166: the E911 notification settings, in their own NVS key so a
 	// factory-reset or a rewrite of any other table cannot quietly drop who
 	// gets told when somebody dials 911.
-	void persistE911();
+	bool persistE911();
 	void loadE911();
 	void persistDialPlan();
 	// Issue #201: its own NVS key, same rationale as e911's -- a factory-reset
@@ -245,6 +252,7 @@ private:
 	// POCKETDIAL_MAX_PAGE_ZONES; member lists bounded by splitZoneMembers().
 	std::unordered_map<std::string, pbx::PageZone> _pageZones;
 	pbx::E911Config _e911;   // Issue #166 (Kari's Law)
+	bool _forgetUnsaved = false;   // forgetExtensionLocked() could not store: the next call writes again
 
 	// Dial-plan rule table (Issue #69). An ORDERED vector, not a map: first
 	// match wins, so evaluation order is the semantics. Hard-capped at

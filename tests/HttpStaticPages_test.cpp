@@ -1,7 +1,7 @@
 // HttpStaticPages_test.cpp — issue #410 phase 1: the static HTML pages stream
 // from flash instead of being copied.
 //
-// "/" (PD_HTML_0..7, ~116 KB), /setup/email (PD_HTML_8) and /setup/trunk
+// "/" (every other PD_HTML part) and /setup/trunk
 // (PD_HTML_9) used to be assembled into a std::string just to swap the CSRF
 // marker for the session's token, then copied twice more by sendResponse. They
 // now go out part by part via HttpServer::sendStaticHtml(). Three things are
@@ -55,12 +55,10 @@ namespace
 			s.append(CGA_INDEX_HTML_PARTS[i].data, CGA_INDEX_HTML_PARTS[i].size);
 		return s;
 	}
-	std::string assembleEmail() { return std::string(PD_HTML_8, sizeof(PD_HTML_8) - 1); }
 	std::string assembleTrunk() { return std::string(PD_HTML_9, sizeof(PD_HTML_9) - 1); }
 
 	const Page kPages[] = {
 		{ 0, "/",            &assembleIndex },
-		{ 8, "/setup/email", &assembleEmail },
 		{ 9, "/setup/trunk", &assembleTrunk },
 	};
 

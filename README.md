@@ -4,7 +4,7 @@ A SIP PBX on one ESP32-S3. No router, no server, no cloud.
 
 Point SIP phones at a small board and they can call each other, transfer, park, page and forward, the way they would on a rack-mounted PBX. The same C++17 engine builds as a desktop binary for Linux, macOS and Windows, which is how most of it is tested.
 
-**[Flash a board from your browser](https://glomargadaffi.github.io/pocket-dial/flasher/)** · [Project site](https://glomargadaffi.github.io/pocket-dial/) · [Releases](https://github.com/GlomarGadaffi/pocket-dial/releases) · [Setup guide](docs/SETUP_GUIDE.md)
+**[Flash a board from your browser](https://glomargadaffi.github.io/pocket-dial/flasher/)** · [Project site](https://glomargadaffi.github.io/pocket-dial/) · [Releases](https://github.com/GlomarGadaffi/pocket-dial/releases) · [Quick start](docs/QUICK_START.md) · [Setup guide](docs/SETUP_GUIDE.md)
 
 ## How it works
 
@@ -264,7 +264,7 @@ docs/       guides, design notes, and the GitHub Pages site (index.html, flasher
 
 ## Documentation
 
-- [Setup guide](docs/SETUP_GUIDE.md) · [Flashing](docs/FLASHING.md) · [Hardware](docs/HARDWARE.md) · [Phone compatibility](docs/PHONE_COMPATIBILITY.md)
+- [Quick start](docs/QUICK_START.md) · [Setup guide](docs/SETUP_GUIDE.md) · [Flashing](docs/FLASHING.md) · [Hardware](docs/HARDWARE.md) · [Phone compatibility](docs/PHONE_COMPATIBILITY.md)
 - [Architecture](docs/ARCHITECTURE.md) · [HTTP API](docs/API.md) · [Provisioning](docs/PROVISIONING.md) · [OTA](docs/OTA.md)
 - [Threat model](docs/THREAT_MODEL.md) · [Feature roadmap](docs/FEATURE_ROADMAP.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Emergency calling and deployment: who is responsible for what](docs/DEMARCATION.md)

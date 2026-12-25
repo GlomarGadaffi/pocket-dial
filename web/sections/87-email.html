@@ -1,0 +1,34 @@
+<button class="back" data-go="settings">Settings</button>
+<h1>Email alerts</h1>
+<p class="m">The mail account the box sends from. Your mail provider has these details.</p>
+<div class="msg" id="mnt-mail-load-msg"></div>
+<p><button class="btn" id="mnt-mail-gmail" data-needs="login">I use Gmail</button></p>
+<div class="msg" id="mnt-mail-gmail-msg"></div>
+<div class="box">
+  <div class="field"><label for="mnt-mail-to">Send alerts to</label><input type="text" id="mnt-mail-to" inputmode="email" autocomplete="off" data-needs="login"></div>
+  <div class="field"><label for="mnt-mail-from">Send them from</label><input type="text" id="mnt-mail-from" inputmode="email" autocomplete="off" data-needs="login"></div>
+  <div class="field"><label for="mnt-mail-host">Mail server</label><input type="text" id="mnt-mail-host" autocomplete="off" placeholder="smtp.example.com" data-needs="login"></div>
+  <div class="field"><label for="mnt-mail-port">Port</label><input type="text" id="mnt-mail-port" inputmode="numeric" autocomplete="off" data-needs="login"></div>
+  <div class="field"><label for="mnt-mail-mode">Protection</label>
+    <select id="mnt-mail-mode" data-needs="login"><option value="starttls">STARTTLS (port 587)</option><option value="tls">TLS (port 465)</option><option value="plain">None (port 25, only inside your network)</option></select></div>
+  <div class="field"><label for="mnt-mail-auth">Sign in with</label>
+    <select id="mnt-mail-auth" data-needs="login"><option value="none">Nothing</option><option value="plain">Username and password (PLAIN)</option><option value="login">Username and password (LOGIN)</option><option value="xoauth2-sa">Google Workspace service account</option></select></div>
+  <div class="field"><label for="mnt-mail-user">Username</label><input type="text" id="mnt-mail-user" autocomplete="off" autocapitalize="none" data-needs="login"></div>
+  <div class="field"><label for="mnt-mail-pass">Password</label><input type="password" id="mnt-mail-pass" autocomplete="new-password" placeholder="Blank keeps the one saved" data-needs="login"><span class="hint" id="mnt-mail-pass-state">—</span></div>
+  <details>
+    <summary>Google service account and certificates</summary>
+    <div class="field"><label for="mnt-mail-gsa">Service account email</label><input type="text" id="mnt-mail-gsa" autocomplete="off" data-needs="login"></div>
+    <div class="field"><label for="mnt-mail-gsakey">Service account key</label><textarea id="mnt-mail-gsakey" rows="3" data-needs="login"></textarea><span class="hint" id="mnt-mail-gsakey-state">—</span></div>
+    <div class="field"><label for="mnt-mail-capem">CA certificate (PEM)</label><textarea id="mnt-mail-capem" rows="3" data-needs="login"></textarea><span class="hint" id="mnt-mail-capem-state">—</span></div>
+    <label class="opt"><input type="checkbox" id="mnt-mail-insecure" data-needs="login"> Don’t check the server’s certificate (not safe)</label>
+  </details>
+  <div class="btns"><button class="btn btn-primary" id="mnt-mail-save" data-needs="login" aria-disabled="true">Save</button></div>
+  <div class="msg" id="mnt-mail-msg"></div>
+</div>
+<h2>Try it</h2>
+<div class="box">
+  <p>Save first: the test uses the saved settings.</p>
+  <div class="field"><label for="mnt-mail-testto">Send the test to (blank uses the address above)</label><input type="text" id="mnt-mail-testto" inputmode="email" autocomplete="off" data-needs="login"></div>
+  <button class="btn" id="mnt-mail-test-btn" data-needs="login">Send a test email</button>
+  <div class="msg" id="mnt-mail-test-msg"></div>
+</div>

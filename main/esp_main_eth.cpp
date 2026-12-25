@@ -65,6 +65,7 @@
 #include "FirmwareInfo.hpp"
 #include "OtaUpdater.hpp"
 #include "AdminAuth.hpp"
+#include "SetupWait.hpp"
 #include "DeviceConfig.hpp"
 #include "LogQueue.hpp"
 #include "Syslog.hpp"
@@ -830,20 +831,7 @@ extern "C" void app_main(void)
     if (!is_provisioned) {
         ESP_LOGW(TAG, "[boot] device unprovisioned — SIP stack held dark until credential committed");
 
-        // Bounded wait (see esp_main.cpp): reboot to retry if no credential arrives
-        // within the cap rather than hang forever with no watchdog on this gate.
-        constexpr int kMaxCredentialWaitSec = 1800;   // 30 minutes
-        int credentialWaitSec = 0;
-        while (!AdminAuth::credentialIsSet()) {
-            vTaskDelay(pdMS_TO_TICKS(2000));
-            credentialWaitSec += 2;
-            if (credentialWaitSec >= kMaxCredentialWaitSec) {
-                ESP_LOGE(TAG, "[boot] no admin credential after %d s — rebooting to retry",
-                         kMaxCredentialWaitSec);
-                esp_restart();
-            }
-            ESP_LOGI(TAG, "[boot] waiting for admin credential...");
-        }
+        setupwait::waitForPassword(TAG);
 
         nvs_handle_t nvs_h;
         if (nvs_open("storage", NVS_READWRITE, &nvs_h) == ESP_OK) {
