@@ -290,8 +290,9 @@ TEST(HttpRequestViews, TheDashboardPollsAllocateNothingAcrossTheWholeRequest)
 	Bench b;
 	const std::string hdrs = b.goodHeaders();
 	// Positive control: the same counter sees a route that does allocate.
+	// (/api/telephony-config was the control until #1033 made it allocation-free.)
 	{
-		const std::string req = Bench::request("GET", "/api/telephony-config", hdrs);
+		const std::string req = Bench::request("GET", "/api/config/export", hdrs);
 		b.serve(req);   // warm-up: first-use statics
 		long allocs = 0;
 		ASSERT_EQ(statusOf(b.serve(req, &allocs)), 200);

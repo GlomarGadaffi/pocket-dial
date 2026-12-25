@@ -141,9 +141,10 @@ bool TelephonyApiConfig::slotType(size_t idx, TelephonyProviderType& out) const
 	return true;
 }
 
-TelephonyApiConfig::SlotView TelephonyApiConfig::view(size_t idx) const
+template <class Text>
+TelephonyApiConfig::SlotProjection<Text> TelephonyApiConfig::project(size_t idx) const
 {
-	SlotView v;
+	SlotProjection<Text> v;
 	if (idx >= kSlots)
 	{
 		return v;
@@ -163,6 +164,16 @@ TelephonyApiConfig::SlotView TelephonyApiConfig::view(size_t idx) const
 	v.acceptedRole    = s.accepted.role;
 	v.acceptedAt      = s.accepted.epoch;
 	return v;
+}
+
+TelephonyApiConfig::SlotView TelephonyApiConfig::view(size_t idx) const
+{
+	return project<std::string>(idx);
+}
+
+TelephonyApiConfig::SlotRef TelephonyApiConfig::ref(size_t idx) const
+{
+	return project<std::string_view>(idx);
 }
 
 const TelephonyApiConfig::Slot* TelephonyApiConfig::bootSlot(size_t idx) const

@@ -832,6 +832,9 @@ public:
 	// is written synchronously, after the stage. Only clearAllTelephonyConfig()
 	// writes everything here and now (the reset has begun; a stage would be refused).
 	std::vector<TelephonyApiConfig::SlotView> getTelephonyConfigSlots();
+	// #1033: every slot in place, no copy: calls fn(index, slot) for each under _mutex. fn
+	// must not block, call back into the engine, or keep the SlotRef.
+	void forEachTelephonyConfigSlot(FunctionRef<void(size_t, const TelephonyApiConfig::SlotRef&)> fn);
 	TelephonyApiConfig::SlotView getTelephonyConfigSlot(size_t idx);
 	// Type only, no SlotView string copies (HTTP handlers allocate nothing). False when idx is out of range.
 	bool getTelephonyConfigSlotType(size_t idx, TelephonyProviderType& out);

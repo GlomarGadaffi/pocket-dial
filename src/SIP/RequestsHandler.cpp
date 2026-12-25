@@ -11035,6 +11035,16 @@ std::vector<TelephonyApiConfig::SlotView> RequestsHandler::getTelephonyConfigSlo
 	return views;
 }
 
+void RequestsHandler::forEachTelephonyConfigSlot(
+	FunctionRef<void(size_t, const TelephonyApiConfig::SlotRef&)> fn)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	for (size_t i = 0; i < TelephonyApiConfig::kSlots; ++i)
+	{
+		fn(i, _tapiConfig.ref(i));
+	}
+}
+
 TelephonyApiConfig::SlotView RequestsHandler::getTelephonyConfigSlot(size_t idx)
 {
 	std::lock_guard<pd::TimedMutex> lock(_mutex);

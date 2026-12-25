@@ -362,7 +362,7 @@ namespace
 	// Caller must hold state().mutex.
 	// Returns the passphrase, generating + persisting one if none is stored, so
 	// getApPsk() can never hand back something WPA2 would reject.
-	std::string ensurePskLocked(ConfigState& s)
+	const std::string& ensurePskLocked(ConfigState& s)
 	{
 		loadLocked(s);
 		if (isValidPsk(s.apPsk))
@@ -376,7 +376,7 @@ namespace
 		// in-memory passphrase. It would be worse to return an empty string and
 		// have esp_wifi refuse the config.
 		persistApPskLocked(fresh);
-		return fresh;
+		return s.apPsk;
 	}
 
 	// ---------------------------------------------------------------------
@@ -534,6 +534,20 @@ namespace DeviceConfig
 		ConfigState& s = state();
 		std::lock_guard<std::mutex> lock(s.mutex);
 		return ensurePskLocked(s);
+	}
+
+	bool copyApPsk(char* out, size_t cap, size_t& len)
+	{
+		len = 0;
+		ConfigState& s = state();
+		std::lock_guard<std::mutex> lock(s.mutex);
+		const std::string& psk = ensurePskLocked(s);
+		if (out == nullptr || psk.size() > cap)
+		{
+			return false;
+		}
+		len = psk.copy(out, cap);
+		return true;
 	}
 
 	std::string regenerateApPsk()

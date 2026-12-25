@@ -88,6 +88,11 @@ namespace DeviceConfig
 	// on headless builds.
 	std::string getApPsk();
 
+	// The same passphrase copied into `out` with no heap allocation (#1033): `len` is its
+	// length, no terminator is written. False, with len 0, when `cap` is too small;
+	// kMaxPskChars always suffices.
+	bool copyApPsk(char* out, size_t cap, size_t& len);
+
 	// Replace the stored passphrase with a freshly generated one and return it.
 	// Existing associations break at the next AP restart — that is the point.
 	std::string regenerateApPsk();
