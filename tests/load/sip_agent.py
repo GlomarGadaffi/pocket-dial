@@ -903,10 +903,11 @@ class Agent:
             if dlg is not None:
                 dlg.confirmed.set()
         elif method == "BYE":
+            # Record first, answer second: whoever sees the answer may read the record at once (#1111).
             if dlg is None:
-                self._reply(req, addr, 481, "Call/Transaction Does Not Exist")
                 if self.strict_dialogs:
                     self._note_bye_481(req, "no dialog with this Call-ID")
+                self._reply(req, addr, 481, "Call/Transaction Does Not Exist")
                 return
             if self.strict_dialogs:
                 why = None
@@ -917,14 +918,14 @@ class Agent:
                     dlg.byes += 1
                     why = "a second BYE on an ended dialog"
                 if why:
-                    self._reply(req, addr, 481, "Call/Transaction Does Not Exist")
                     self._note_bye_481(req, why)
                     dlg.bye_log.append({"t": time.monotonic(), "ruri": req.ruri, "status": 481})
+                    self._reply(req, addr, 481, "Call/Transaction Does Not Exist")
                     return
             dlg.byes += 1
-            self._reply(req, addr, 200, "OK")
             dlg.bye_log.append({"t": time.monotonic(), "ruri": req.ruri, "status": 200})
             dlg.ended.set()
+            self._reply(req, addr, 200, "OK")
         elif method == "CANCEL":
             self._reply(req, addr, 200, "OK")
         elif method in ("OPTIONS", "NOTIFY", "INFO", "UPDATE", "MESSAGE"):
