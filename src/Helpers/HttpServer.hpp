@@ -204,7 +204,7 @@ public:
 	// Test-only (#410): serve one static page onto `sock` ON THE CALLING THREAD,
 	// for a request carrying `cookieHeader`, so a test can count the page's heap
 	// allocations with a per-thread AllocGuard (the real server answers on a
-	// connection thread the guard cannot see). `page`: 0 = "/", 8 = /setup/email,
+	// connection thread the guard cannot see). `page`: 0 = "/",
 	// 9 = /setup/trunk. csrfForTest() does only the token derivation for the same
 	// request, built the same way, so allocs(page) - allocs(token) is exactly
 	// what serving the page costs on top of looking up its token.
@@ -565,14 +565,9 @@ private:
 	// `hasPassword` and never the password itself -- see TrunkConfigStore.hpp.
 	void sendApiTrunkConfig(int sock);
 	void sendApiTrunkConfigSet(int sock, const std::string& body);
-	// GET /setup/email's standalone page (PD_HTML_8 -- NOT part of the "/"
-	// SPA's CGA_INDEX_HTML_PARTS assembly). Ungated like sendHtml(), for the
-	// same reason: the shell alone discloses nothing, and the dashboard's own
-	// convention is that only the DATA endpoints are session-gated (see
-	// docs/THREAT_MODEL.md §4 E-2).
-	void sendEmailSetupHtml(int sock, const HttpRequest& req);
-
-	// Issue #164: the standalone /setup/trunk admin page (PD_HTML_9).
+	// Issue #164: the standalone /setup/trunk admin page (PD_HTML_9). Ungated like
+	// sendHtml(): the shell alone discloses nothing, only the DATA endpoints are
+	// session-gated (docs/THREAT_MODEL.md §4 E-2).
 	void sendTrunkSetupHtml(int sock, const HttpRequest& req);
 
 	void sendApiMohStatus(int sock);

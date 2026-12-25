@@ -1313,9 +1313,8 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	}
 	else if (req.method == "GET" && req.path == "/setup/email")
 	{
-		// Ungated shell, same class as "/" -- see sendEmailSetupHtml's
-		// declaration comment and docs/THREAT_MODEL.md §4 E-2.
-		sendEmailSetupHtml(clientSock, req);
+		// The email page is part of the dashboard. Old bookmarks still work.
+		sendResponseWithHeader(clientSock, 302, "Found", "text/plain", "", "Location: /#email");
 	}
 	else if (req.method == "GET" && req.path == "/api/email")
 	{
@@ -1344,7 +1343,7 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	}
 	else if (req.method == "GET" && req.path == "/setup/trunk")
 	{
-		// Ungated shell, same class as "/" and /setup/email -- the page itself
+		// Ungated shell, same class as "/" -- the page itself
 		// holds no data; every value on it arrives via the gated /api/trunk.
 		sendTrunkSetupHtml(clientSock, req);
 	}
@@ -8374,24 +8373,20 @@ static std::string trunkConfigError(const TrunkConfigStore::Config& cfg, const s
 	return {};
 }
 
-// The two standalone setup pages: one flash part each, streamed in place with
-// the CSRF token substituted on the way out (#410). They used to copy the whole
-// page (~7.7 KB / ~10.5 KB) into a std::string -- under the 16 KB
-// SPIRAM_MALLOC_ALWAYSINTERNAL line, so from internal DRAM, #328's constraint.
+// The standalone trunk page: one flash part, streamed in place with the CSRF token
+// substituted on the way out (#410), never copied to the heap. A build with no trunk
+// has no such page and answers with the dashboard's own page for the outside line.
 void HttpServer::sendTrunkSetupHtml(int sock, const HttpRequest& req)
 {
+#if POCKETDIAL_HAS_TRUNK
 	const char* parts[] = { PD_HTML_9 };
 	const size_t sizes[] = { sizeof(PD_HTML_9) - 1 };
 	const std::string token = AdminAuth::sessionCsrf(sessionToken(req));
 	sendStaticHtml(sock, parts, sizes, 1, token);
-}
-
-void HttpServer::sendEmailSetupHtml(int sock, const HttpRequest& req)
-{
-	const char* parts[] = { PD_HTML_8 };
-	const size_t sizes[] = { sizeof(PD_HTML_8) - 1 };
-	const std::string token = AdminAuth::sessionCsrf(sessionToken(req));
-	sendStaticHtml(sock, parts, sizes, 1, token);
+#else
+	(void)req;
+	sendResponseWithHeader(sock, 302, "Found", "text/plain", "", "Location: /#trunks-numbers");
+#endif
 }
 
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
@@ -8400,7 +8395,6 @@ void HttpServer::servePageForTest(int sock, int page, const std::string& cookieH
 	HttpRequest req;
 	req.cookie = cookieHeader;
 	if (page == 0)      sendHtml(sock, req);
-	else if (page == 8) sendEmailSetupHtml(sock, req);
 	else if (page == 9) sendTrunkSetupHtml(sock, req);
 }
 

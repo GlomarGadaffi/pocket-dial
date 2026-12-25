@@ -319,7 +319,9 @@ if(SIP_CONSTRAINED)
         # the SBC is refused 403 as before.
         POCKETDIAL_TRUNK_INBOUND=0
         # MWI (RFC 3842) compiled out: the slot is tight; message-summary 489s.
-        POCKETDIAL_MWI=0)
+        POCKETDIAL_MWI=0
+        # The dashboard's hold music page: nothing to upload to without a card slot.
+        POCKETDIAL_NO_SOUND_PAGE=1)
     # #416: the pcap ring is fixed storage (ring x ~2.1 KB), and a constrained build
     # has no PSRAM (sdkconfig.defaults.esp32_constrained: CONFIG_SPIRAM=n), so all of
     # it is internal DRAM. 4 slots ~= 8.4 KB instead of 16 ~= 33.7 KB. Set as a CMake

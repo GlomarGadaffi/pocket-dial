@@ -288,7 +288,7 @@ Endpoints marked "None" are read-only and reachable without a session: `/`, `/in
 | [`/api/ota/upload`](#post-apiotaupload) | `POST` | High | Gated, owner (+ `X-CSRF`) | Streams a firmware image into the inactive OTA slot. ESP-only (`501` on desktop). Refused with `409` while any call is up or ringing (#986). |
 | [`/api/ota/reboot`](#post-apiotareboot) | `POST` | High | Gated (+ `X-CSRF`) | Reboots into the freshly staged OTA image, or plainly restarts with `confirm=1` if none is staged (#645). Simulated (`200`, no-op) on desktop. While a 911/933 call is live a plain restart answers `409` `{"error":"emergency call in progress"}` and a staged-image reboot waits for the call to end (#652). |
 | [`/api/media-tx`](#post-apimedia-tx) | `POST` | High | Gated, owner (+ `X-CSRF`) | **Experimental (#985).** `nodelay=0\|1`: the A/B switch for `TCP_NODELAY` on the anchor's audio POST socket. RAM only, off at every boot; read back as `mediaTx.nodelay` in `/api/status`. |
-| [`/setup/email`](#get-setupemail) | `GET` | Low | None | Standalone SMTP-configuration page (own document, not part of the `/` SPA). Shell only, no data. |
+| [`/setup/email`](#get-setupemail) | `GET` | Low | None | Redirects (`302`) to the dashboard's email page, `/#email`. |
 | [`/api/email`](#get-apiemail) | `GET` | Medium | Gated | Current SMTP configuration. Secrets redacted to `hasPassword`/`hasGsaKey` booleans. |
 | [`/api/email`](#post-apiemail) | `POST` | High | Gated (+ `X-CSRF`) | Saves SMTP host/port/mode/auth/credentials. Empty `pass`/`gsaKey`/`caPem` keeps the stored value. |
 | [`/api/email/test`](#post-apiemailtest) | `POST` | High | Gated (+ `X-CSRF`) | Sends a real test message and reports the structured `SmtpDialogue::ResultCode` inline. Always `200`; `ok` in the body is the real result. |
@@ -2626,14 +2626,11 @@ Covered by the host test `MediaTxNodelayRoute.TheSwitchIsGatedStrictAndReadBackF
 
 ### `GET /setup/email`
 
-Issue #159 (Phase 1). Serves the standalone SMTP-configuration page (own top-level
-document, **not** part of the `/` dashboard SPA; see `index_html.h`'s `PD_HTML_8`).
-The shell alone discloses nothing; every field it renders is fetched client-side from
-`GET /api/email` below, which IS gated. Same ungated-shell class as `GET /` itself
-(§4 E-2 in `docs/THREAT_MODEL.md`).
+The email settings are a page of the dashboard now. This address answers `302` with
+`Location: /#email`, so old bookmarks still work.
 
-* Auth: none; ungated, deliberately (see above).
-* Response Status Codes: `200 OK` always.
+* Auth: none.
+* Response Status Codes: `302 Found` always.
 
 ### `GET /api/email`
 
@@ -2707,7 +2704,7 @@ Responds with the same redacted shape as the `GET` (`config` key).
   * `500 Internal Server Error`: NVS persistence failed (ESP only).
 
 ```bash
-# Gmail App Password preset, filled by the /setup/email page's dropdown
+# Gmail App Password preset, filled by "I use Gmail" on the Email alerts page
 curl -s -X POST "http://$DEV/api/email" \
      -b "pd_session=$SESSION" -H "X-CSRF: $CSRF" \
      --data-urlencode "host=smtp.gmail.com" --data-urlencode "port=465" \

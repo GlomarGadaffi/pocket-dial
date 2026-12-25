@@ -65,6 +65,6 @@ TEST(DashboardA11yText, TwoPressesMeansTwo)
 TEST(DashboardA11yText, RemovingAPhoneOrChangingItsPasswordNames911)
 {
 	const std::string p = page();
-	EXPECT_NE(p.find("A phone you remove can\u2019t call anyone, 911 included, until you set it up again."), std::string::npos);
+	EXPECT_NE(p.find("A phone you remove can\xE2\x80\x99t call anyone, 911 included, until you set it up again."), std::string::npos);
 	EXPECT_NE(p.find("Until you do, it may not be able to call anyone, 911 included."), std::string::npos);
 }

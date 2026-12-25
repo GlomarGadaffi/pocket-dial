@@ -165,7 +165,7 @@ These routes reach a handler with no `requireAdmin()` call. The list comes from 
 - `GET /api/wifi/scan`.
 - `GET /api/admin/status`.
 - `GET /api/ota/status`.
-- `GET /setup/trunk` and `GET /setup/email`, the setup shells.
+- `GET /setup/trunk`, a setup shell, and `GET /setup/email`, a redirect to the dashboard.
 - `POST /api/admin/login` and `POST /api/admin/logout`, which are gated only by `requireSameOrigin()`.
 
 The sensitive reads are not in this class. `/api/pcap`, `/api/trace`, `/api/diagnostics/pcap`, `/api/registrar`, `/api/telephony-config`, `/api/did-mapping`, `/api/ap-security` and `/api/moh` all require a session. They serve raw SIP bytes, credential-adjacent config, or the AP passphrase in clear.
@@ -178,7 +178,7 @@ Per endpoint:
 - `GET /config/<mac>.cfg` returns a Yealink provisioning file for any MAC in the Learn-mode adopted-device registry. It includes the extension number and the server IP, but not the SIP password. `src/SIP/ProvisioningConfig.hpp` emits `account.1.password =` empty.
 - `GET /api/cdr` requires a session (#207), as `GET /api/trace` does. The call log it covers is the site's recent call history: caller, callee, start time and duration for every call in the ring.
 - `GET /api/status` withholds the extension roster from an unauthenticated caller, along with the dial plan. `clientCount` and `rosterVisible` stay visible, so a client can tell "nobody is registered" from "you may not see who is". Live session details and parked-call rows need a session (#539). An unauthenticated caller gets only `sessionCount`, `oldestSessionSec` and `parkedCount`. The login form needs this endpoint to exist, but it does not need the roster. The roster matters for E-4, whose spoofed `From:` needs the admin extension number. `/api/status` also reports unlabelled operational numbers: `freeHeap`, `minFreeHeap`, `minFreeHeapSpiram`, `resetReason` and the `stackHwm_*` fields (per-task stack headroom). These carry no extension number, peer address, call content or credential, so they stay ungated, in the same class as `/metrics`.
-- `GET /setup/trunk` and `GET /setup/email` are ungated shells, in the same class as `GET /`. The page renders no configuration. Its fields are fetched from gated APIs (`GET /api/email` and `GET /api/trunk`). Stored secrets are redacted to `hasPassword` and `hasGsaKey` booleans and are never echoed, even to an authenticated caller, matching the `secretSet` discipline in `TelephonyApiConfig`. That covers the SMTP AUTH password and the Workspace service-account private key.
+- `GET /setup/trunk` is an ungated shell, in the same class as `GET /`, and `GET /setup/email` redirects to the dashboard. The pages render no configuration. Their fields are fetched from gated APIs (`GET /api/email` and `GET /api/trunk`). Stored secrets are redacted to `hasPassword` and `hasGsaKey` booleans and are never echoed, even to an authenticated caller, matching the `secretSet` discipline in `TelephonyApiConfig`. That covers the SMTP AUTH password and the Workspace service-account private key.
 - `POST /api/admin/login` and `POST /api/admin/logout` call `requireSameOrigin()` and nothing else. The login route is always reachable, which is why §5.2 matters.
 
 ## 5. Detailed Notes on Key Threats

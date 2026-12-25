@@ -9,6 +9,8 @@
 # set). Guard lines stack as AND. A guarded fragment that owns a <section> takes the section tags with
 # it. '@only NAME' is the strict '@if': compiled in only when the macro is set, with no host fallback
 # (the desktop/host build never carries it); it stands alone. See tools/gen_index_html.py.
+# POCKETDIAL_NO_SOUND_PAGE (main/CMakeLists.txt): the 4 MB build has no card slot to keep an uploaded sound
+# in, and its app slot is full, so the hold music page is left out. The /api/moh routes stay.
 # POCKETDIAL_PROFILE_SBC (main/CMakeLists.txt): 3CX owns routing, call handling, audio, dial codes and DID
 # mapping, so those pages are compiled out and the SBC copy (05-sbc) is compiled in, on SBC builds only.
 index.html
@@ -36,6 +38,7 @@ app/60-call-handling.js
 @unless POCKETDIAL_PROFILE_SBC
 app/61-paging.js
 @unless POCKETDIAL_PROFILE_SBC
+@unless POCKETDIAL_NO_SOUND_PAGE
 app/70-audio.js
 app/80-security.js
 app/82-wireless.js
@@ -69,6 +72,7 @@ sections/60-call-handling.html
 @unless POCKETDIAL_PROFILE_SBC
 sections/61-paging.html
 @unless POCKETDIAL_PROFILE_SBC
+@unless POCKETDIAL_NO_SOUND_PAGE
 sections/70-audio.html
 sections/80-security.html
 sections/82-wireless.html

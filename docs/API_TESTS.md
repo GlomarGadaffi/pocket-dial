@@ -404,7 +404,7 @@ Zero-touch provisioning. Ungated by design: a booting phone has no session cooki
   `200` as "the route served bytes", not as "a phone would accept them".
 
 ### 3.17 GET `/setup/email`
-Standalone SMTP-configuration page (#159), its own document, not part of the `/` dashboard SPA (see `index_html.h`'s `PD_HTML_8`). It is an ungated shell, the same class as `/`: it renders no configuration on its own and fetches everything from the gated `GET /api/email` client-side. It always answers `200`.
+Always answers `302` with `Location: /#email`: the email settings are a page of the dashboard.
 
 ### 3.18 GET/POST `/api/email`, POST `/api/email/test`
 The SMTP client's config surface. `GET` redacts both secrets (`hasPassword`/`hasGsaKey`

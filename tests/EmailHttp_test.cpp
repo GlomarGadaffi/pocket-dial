@@ -252,13 +252,11 @@ TEST_F(EmailHttpTest, PostConfig_Unauthenticated_401)
 	EXPECT_EQ(statusOf(resp), 401);
 }
 
-TEST_F(EmailHttpTest, GetSetupPage_Unauthenticated_Serves200_NoLoginRequired)
+TEST_F(EmailHttpTest, TheOldSetupPageAddressLeadsToTheDashboardsEmailPage)
 {
-	// The page SHELL is ungated (see sendEmailSetupHtml's declaration
-	// comment) -- only the data endpoints require a session.
 	auto resp = httpGet(_port, "/setup/email");
-	EXPECT_EQ(statusOf(resp), 200);
-	EXPECT_NE(bodyOf(resp).find("Email (SMTP)"), std::string::npos);
+	EXPECT_EQ(statusOf(resp), 302);
+	EXPECT_NE(resp.find("\r\nLocation: /#email\r\n"), std::string::npos) << resp;
 }
 
 TEST_F(EmailHttpTest, PostThenGet_RoundTripsFields_NeverEchoesSecrets)
