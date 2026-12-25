@@ -2724,6 +2724,9 @@ private:
 	// leg or bridge is not a pair: the transfer code owns that teardown.
 	bool isSplicedPair(const std::shared_ptr<Session>& s);
 	bool pairHasEmergency(const std::shared_ptr<Session>& s);
+	// #1149: is `ext` on an emergency call, its own or its spliced peer's? Its
+	// registration must then not be released. Caller holds _mutex.
+	bool extensionHoldsEmergency(std::string_view ext);
 	void endSplicePeer(const std::shared_ptr<Session>& s,
 		std::vector<std::pair<sockaddr_in, std::shared_ptr<SipMessage>>>& box, std::string_view reason);
 	// One transfer-bridge leg on its own: the phone on its dialog and the headers to

@@ -1041,3 +1041,88 @@ TEST(ForceDisconnect, ADanglingPeerCallIdNeverByesTheStandInOnTheSessionsOwnDial
 	EXPECT_EQ(byesOn(rig.sent, kCallerIp, "pk2"), 0u);
 	EXPECT_FALSE(rig.handler.getSession("Call-ID: pk2").has_value());
 }
+
+// ── #1149: a park retriever unregistering while its spliced peer is a 911 ────
+// The retriever (106) is on pk2 only; the emergency flag is on pk1. Its de-REGISTER
+// or lapsed lease must wait for the call to end, as it does for a phone that is on
+// the emergency session itself, so the pair keeps both halves and both links.
+namespace
+{
+	size_t allByes(const Sent& sent)
+	{
+		size_t n = 0;
+		for (const auto& [a, m] : sent)
+			if (m && m->toString().rfind("BYE ", 0) == 0) ++n;
+		return n;
+	}
+
+	void sendParkedPhoneBye(RequestsHandler& handler)
+	{
+		handler.handle(RequestsHandler::getMessageFromPool(
+			"BYE sip:700@server SIP/2.0\r\n"
+			"Via: SIP/2.0/UDP " + std::string(kCallerIp) + ":5060;branch=z9hG4bKbyepk1\r\n"
+			"From: <sip:100@server>;tag=ptagpk1\r\n"
+			"To: <sip:700@server>\r\n"
+			"Call-ID: pk1\r\n"
+			"CSeq: 5 BYE\r\n"
+			"Max-Forwards: 70\r\n"
+			"Content-Length: 0\r\n\r\n", addrFor(kCallerIp)));
+	}
+
+	void expectRetrieverLeavingKeepsTheEmergencyPair(bool lease)
+	{
+		Rig rig;
+		parkAndRetrieve(rig);
+		auto parked = rig.handler.getSession("Call-ID: pk1");
+		ASSERT_TRUE(parked.has_value());
+		parked.value()->setEmergency(true);
+		rig.sent.clear();
+
+		if (lease) rig.handler.expireLeaseAndSweepForTest("106");
+		else sendDeregister(rig.handler, "106", kCalleeIp, "dereg-1149");
+		flushAsyncOutbox(rig.handler);
+
+		auto retrieve = rig.handler.getSession("Call-ID: pk2");
+		ASSERT_TRUE(retrieve.has_value()) << "the emergency call lost its far half";
+		ASSERT_TRUE(rig.handler.getSession("Call-ID: pk1").has_value()) << "the emergency call was ended";
+		EXPECT_EQ(parked.value()->getPeerCallID(), "Call-ID: pk2");
+		EXPECT_EQ(retrieve.value()->getPeerCallID(), "Call-ID: pk1");
+		ASSERT_TRUE(retrieve.value()->getSrc());
+		EXPECT_EQ(retrieve.value()->getSrc()->getNumber(), "106") << "blanked under a live emergency call";
+		EXPECT_EQ(allByes(rig.sent), 0u);
+		EXPECT_TRUE(rig.handler.cdrSnapshotForTest().empty());
+
+		// The emergency phone hangs up: the retriever is told on its own dialog, both
+		// halves end, and the next sweep completes the deferred release.
+		rig.sent.clear();
+		sendParkedPhoneBye(rig.handler);
+		flushAsyncOutbox(rig.handler);
+		EXPECT_EQ(byesOn(rig.sent, kCalleeIp, "pk2"), 1u);
+		EXPECT_EQ(allByes(rig.sent), 1u);
+		EXPECT_EQ(liveSessions(rig.handler), 0u);
+		EXPECT_EQ(rig.handler.cdrSnapshotForTest().size(), 2u);
+		rig.handler.idleClientAndSweepForTest("106", std::chrono::seconds(0));
+		EXPECT_FALSE(isBoundExt(rig.handler, "106")) << "the deferred release must complete";
+	}
+}
+
+TEST(DeregisterMidCall, ARetrieversDeregisterWaitsForItsSplicedEmergencyPeer)
+{
+	expectRetrieverLeavingKeepsTheEmergencyPair(false);
+}
+
+TEST(DeregisterMidCall, ARetrieversLapsedLeaseWaitsForItsSplicedEmergencyPeer)
+{
+	expectRetrieverLeavingKeepsTheEmergencyPair(true);
+}
+
+// Control: with no emergency in the pair the de-REGISTER is not deferred.
+TEST(DeregisterMidCall, ARetrieversDeregisterFromAPlainPairIsNotDeferred)
+{
+	Rig rig;
+	parkAndRetrieve(rig);
+	sendDeregister(rig.handler, "106", kCalleeIp, "dereg-1149-plain");
+	EXPECT_FALSE(rig.handler.getSession("Call-ID: pk2").has_value());
+	EXPECT_EQ(rig.handler.cdrSnapshotForTest().size(), 1u);
+	EXPECT_FALSE(isBoundExt(rig.handler, "106"));
+}
