@@ -473,7 +473,9 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 			postedUrl = deviceUrl(freshId);
 			success = httpPostBody(postedUrl, "application/json", postData, respBody, &status, &requestSent);
 		}
-		if (!success)
+		// #349: a retry whose response went unread may have placed the call, so another POST could
+		// place it twice: the list reads below settle it. A 911/933 still tries every endpoint.
+		if (!success && (sosLane || !telephony::makecallResponseUnread(success, requestSent, status)))
 		{
 			ESP_LOGW(TAG, "makeCall: falling back to legacy makecall endpoint");
 			status = 0; respBody.clear(); requestSent = false;
@@ -543,15 +545,15 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 	{
 		ownLeg = resolveOutboundLeg(respBody, destination, nullptr, &ownLegSource);
 	}
-	else if (requestSent && !telephony::httpResponseParsed(status))
+	else if (telephony::makecallResponseUnread(success, requestSent, status))
 	{
 		// #349: THE REQUEST WAS SENT AND 3CX NEVER ANSWERED. That is unknown state,
 		// not a declined call, and 3CX may already have set the call up from the
 		// write it received — on .244 it did, creating participant 7 while this
 		// function was deciding it had failed.
 		//
-		// "No response parsed" is the precise signal, not just "!success" — see
-		// telephony::httpResponseParsed() for why the boundary sits where it does.
+		// telephony::makecallResponseUnread() is the precise signal, not just "!success":
+		// no status line, or a 2xx whose body (and so result.id) could not be read.
 		// A real error status (500/403) IS an answer — 3CX declined, and adopting a
 		// leg on that would be wrong — so those still fail closed here.
 		//

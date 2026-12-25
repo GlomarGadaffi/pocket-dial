@@ -17,7 +17,7 @@ class AnchorUnreadMakecallTest(unittest.TestCase):
         tac = read("TelephonyAnchorClient.cpp")
         self.make = body_of(tac, "bool TelephonyAnchorClient::makeCall(")
         self.resolve = body_of(tac, "std::string TelephonyAnchorClient::resolveOutboundLeg(")
-        start = self.make.find("else if (requestSent && !telephony::httpResponseParsed(status))")
+        start = self.make.find("else if (telephony::makecallResponseUnread(success, requestSent, status))")
         end = self.make.find("if (success)", start)
         self.assertTrue(0 <= start < end, "positive control: the unread-response branch")
         self.unread = self.make[start:end]
@@ -31,6 +31,13 @@ class AnchorUnreadMakecallTest(unittest.TestCase):
                       "the window asks unreadMakecallStep()")
         self.assertNotIn("kReconcileAttempts", self.unread, "a fixed attempt count does not bound the window")
         self.assertIn("telephony::kUnreadAdoptPollMs", self.unread)
+
+    def test_an_unread_retry_is_not_posted_again_except_for_an_emergency(self):
+        guard = ("if (!success && (sosLane || "
+                 "!telephony::makecallResponseUnread(success, requestSent, status)))")
+        self.assertEqual(self.make.count(guard), 1,
+                         "a retry 3CX may have acted on must not be followed by a second makecall")
+        self.assertLess(self.make.find(guard), self.make.find("falling back to legacy makecall endpoint"))
 
     def test_an_emergency_call_takes_the_same_path(self):
         self.assertNotIn("mergency", self.unread,

@@ -37,7 +37,7 @@ class AnchorOrphanSweepTest(unittest.TestCase):
         self.make = body_of(self.cpp, "bool TelephonyAnchorClient::makeCall(")
         self.arm = body_of(self.cpp, "void TelephonyAnchorClient::armOrphanSweep(")
         self.sweep = body_of(self.cpp, "void TelephonyAnchorClient::orphanSweepBody(")
-        start = self.make.find("else if (requestSent && !telephony::httpResponseParsed(status))")
+        start = self.make.find("else if (telephony::makecallResponseUnread(success, requestSent, status))")
         end = self.make.find("if (success)", start)
         self.assertTrue(0 <= start < end, "positive control: the unread-response branch")
         self.unread = self.make[start:end]
