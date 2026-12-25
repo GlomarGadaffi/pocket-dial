@@ -1184,18 +1184,19 @@ def pbx_wait_registered(auth, exts, timeout=15.0):
     return wait_for(lambda: set(exts) <= (pbx_clients(auth) or set()), timeout, 0.5) is not None
 
 
-def sc_440(env, variant):
-    """#739: S dials 440, and its 200 carries the timer S asked for and no other.
+def sc_service_timer(env, ext, variant):
+    """#739, #1090: S dials the service extension `ext` (440, 777 or 888), and its 200
+    carries the timer S asked for and no other.
 
     `optional`: no Session-Expires, no Require. `mandatory`: Session-Expires AND
     Require: timer (see the block comment above). Passes only when ALL of: the PBX
     lists S as registered; S's first INVITE was the kind this variant is for (else
     HARNESS); pjsua reached CONFIRMED; every 200/INVITE S received is right for the
-    variant and is 440's own (an SDP body and a sip:440@ Contact line, the positive
+    variant and is `ext`'s own (an SDP body and a sip:<ext>@ Contact line, the positive
     control); and that call saw no DISCONNECTED in the 2 s after CONFIRMED (a UA
     that tears the call down on the answer did not establish). RTP is not judged:
     the loopback RTP counters read 0 under WSL."""
-    name = "session_timer_440_" + variant
+    name = "session_timer_%s_%s" % (ext, variant)
     s_name, _, required = TIMER_VARIANTS[variant]
     s = env[s_name]
     auth = admin_auth(env)
@@ -1204,10 +1205,10 @@ def sc_440(env, variant):
     if not pbx_wait_registered(auth, [s.ext]):
         return report(name, "FAIL", "HARNESS: the PBX never listed %s as registered" % s.ext)
     m = s.mark()
-    s.call("440")
+    s.call(ext)
     if not s.wait_log(CONFIRMED_RX, 10, m):
         s.hangup_all()
-        return report(name, "FAIL", "440 never reached CONFIRMED")
+        return report(name, "FAIL", "%s never reached CONFIRMED" % ext)
     time.sleep(2.0)
     log = s.log_since(m)
     up = re.search(CONFIRMED_RX, log)
@@ -1217,14 +1218,14 @@ def sc_440(env, variant):
     oks = sip_messages(log, RX_200_INVITE_RX)
     offered = bool(invites) and offer_is(required, invites[0])
     wrong = [timer_lines(ok) or ["no timer lines"] for ok in oks if not answer_is_right(required, ok)]
-    own = bool(oks) and all("v=0" in ok and re.search(r"^Contact[ \t]*:[^\r\n]*sip:440@", ok, re.M | re.I)
-                            for ok in oks)   # the Contact, not the To: the To carries sip:440@ whatever answers
+    own = bool(oks) and all("v=0" in ok and re.search(r"^Contact[ \t]*:[^\r\n]*sip:%s@" % ext, ok, re.M | re.I)
+                            for ok in oks)   # the Contact, not the To: the To carries sip:<ext>@ whatever answers
     s.hangup_all()
-    s.wait_log(gone, 6, m)                   # frees 440's single stream slot
+    s.wait_log(gone, 6, m)                   # frees the leg (440 has a single stream slot)
     ok = offered and bool(oks) and own and not wrong and survived
-    detail = ("%s: INVITE was the right kind=%s, 440 200s=%d (own SDP+Contact=%s), "
+    detail = ("%s: INVITE was the right kind=%s, %s 200s=%d (own SDP+Contact=%s), "
               "200s that are wrong=%s (must carry %s), call survived=%s"
-              % (variant, offered, len(oks), own, wrong or "none",
+              % (variant, offered, ext, len(oks), own, wrong or "none",
                  "Session-Expires+Require: timer" if required else "no timer", survived))
     if not offered:
         detail = "HARNESS: the INVITE was not the %s kind -- %s" % (variant, detail)
@@ -1321,8 +1322,11 @@ SCENARIOS = [
     ("mwi", sc_mwi),
     # #739: a caller that merely supports timers gets none on a 440 or pickup 200; one that
     # requires a timer gets Session-Expires and Require: timer back.
-    ("session_timer_440_optional", lambda env: sc_440(env, "optional")),
-    ("session_timer_440_mandatory", lambda env: sc_440(env, "mandatory")),
+    ("session_timer_440_optional", lambda env: sc_service_timer(env, "440", "optional")),
+    ("session_timer_440_mandatory", lambda env: sc_service_timer(env, "440", "mandatory")),
+    # #1090: the same for the echo and conference legs, which decline a refresh too (#1042).
+    ("session_timer_777_mandatory", lambda env: sc_service_timer(env, "777", "mandatory")),
+    ("session_timer_888_mandatory", lambda env: sc_service_timer(env, "888", "mandatory")),
     ("session_timer_pickup_optional", lambda env: sc_pickup(env, "optional")),
     ("session_timer_pickup_mandatory", lambda env: sc_pickup(env, "mandatory")),
 ]

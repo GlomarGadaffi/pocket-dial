@@ -1111,6 +1111,46 @@ TEST(SessionTimer, ARequiredTimerIsEchoedOnTheVoicemailDepositAnswer)
 	EXPECT_NE(ok.find("v=0"), std::string::npos) << ok;   // answered by the PBX
 }
 
+// #1090: the same on the grant=true answers (555, its re-INVITE, a local UPDATE).
+// `Require: timer` says the phone supports it, so a missing Supported line no
+// longer costs it the timer: it is named refresher, as any supporting phone is.
+TEST(SessionTimer, ARequiredTimerWithNoSupportedLineIsGrantedOnTheAnswersThePbxCanRefresh)
+{
+	constexpr const char* kRequireOnly = "Session-Expires: 1800\r\nRequire: timer\r\n";
+	Rig r;
+	r.handler.handle(timerRequest("INVITE", "100", kCaller, "555", "rq-555-nosup", kRequireOnly));
+	const std::string ok = okTo(r.sent, kCaller, "1 INVITE");
+	expectPhoneRefreshes(ok, "555 answer");
+	EXPECT_EQ(linesNamed(ok, "Require"), 1) << ok;
+	EXPECT_NE(headerValue(ok, "Contact").find("sip:555@"), std::string::npos) << ok;
+
+	r.handler.handle(timerRequest("INVITE", "100", kCaller, "555", "rq-555-nosup", kRequireOnly, toTagOf(ok), 2));
+	expectPhoneRefreshes(okTo(r.sent, kCaller, "2 INVITE"), "555 re-INVITE answer");
+	r.handler.handle(timerRequest("UPDATE", "100", kCaller, "555", "rq-555-nosup", kRequireOnly, toTagOf(ok), 3));
+	expectPhoneRefreshes(okTo(r.sent, kCaller, "3 UPDATE"), "refresh UPDATE answer");
+}
+
+// #1090: one that names the PBX as refresher cannot be answered refresher=uac
+// (RFC 4028 §9), and is still owed its timer: its own lines come back untouched.
+TEST(SessionTimer, ARequiredTimerNamingThePbxAsRefresherIsEchoedOnTheGrantingAnswers)
+{
+	constexpr const char* kRequireUas =
+		"Supported: timer\r\nRequire: timer\r\nSession-Expires: 1800;refresher=uas\r\n";
+	auto expectEchoed = [](const std::string& ok, const char* what) {
+		ASSERT_FALSE(ok.empty()) << what << ": the PBX sent no 200 OK";
+		EXPECT_EQ(headerValue(ok, "Session-Expires"), "1800;refresher=uas") << what << "\n" << ok;
+		EXPECT_EQ(linesNamed(ok, "Session-Expires"), 1) << what << "\n" << ok;
+		EXPECT_EQ(headerValue(ok, "Require"), "timer") << what << "\n" << ok;
+		EXPECT_EQ(linesNamed(ok, "Require"), 1) << what << "\n" << ok;
+	};
+	Rig r;
+	r.handler.handle(timerRequest("INVITE", "100", kCaller, "555", "rq-555-uas", kRequireUas));
+	const std::string ok = okTo(r.sent, kCaller, "1 INVITE");
+	expectEchoed(ok, "555 answer");
+	r.handler.handle(timerRequest("UPDATE", "100", kCaller, "555", "rq-555-uas", kRequireUas, toTagOf(ok), 2));
+	expectEchoed(okTo(r.sent, kCaller, "2 UPDATE"), "refresh UPDATE answer");
+}
+
 // Every grant=false site, async anchor included, runs this one function.
 TEST(SessionTimer, AnswerSessionTimerKeepsTheCloneForAnyRequireTimerAndStripsOtherwise)
 {
