@@ -21,10 +21,10 @@ function tnFetchDids(){
 function tnRenderDids(list){
   var body=$("tn-did-body");
   body.textContent="";
-  if(!list.length)return body.append(tnEl("tr",Object.assign(tnEl("td","No DID mappings configured. Add one below to route an incoming number to an extension.","hint"),{colSpan:3})));
+  if(!list.length)return body.append(tnEl("tr",Object.assign(tnEl("td","None. Every phone rings.","hint"),{colSpan:3})));
   list.forEach(m=>{
     var tr=tnEl("tr");
-    tr.append(tnEl("td",m.did,"mono"),tnEl("td",m.extension,"mono"),tnEl("td",tnBtn("btn","[ ARM ] Remove","[ ARM ] Remove DID "+m.did,canWrite(),b=>tnRemoveDid(m.did,b))));
+    tr.append(tnEl("td",m.did,"mono"),tnEl("td",nameOf(m.extension)),tnEl("td",tnBtn("btn","Remove","Remove line "+m.did,canWrite(),b=>tnRemoveDid(m.did,b))));
     body.append(tr);
   });
 }
@@ -32,14 +32,14 @@ function tnAddDid(){
   if(!tnGuard())return;
   var did=$("tn-did-new").value.trim();
   var ext=$("tn-did-ext").value.trim();
-  if(!did||!ext)return setMsg(tnDidMsg,"DID and extension are both required.","");
-  if(!/^[A-Za-z0-9#*]+$/.test(ext))return setMsg(tnDidMsg,"Extension may contain only letters, digits, '#' and '*'.","");
-  if(tnReserved[ext.toLowerCase()])return setMsg(tnDidMsg,"Cannot map a DID to a virtual/reserved extension ("+ext+").","");
+  if(!did||!ext)return setMsg(tnDidMsg,"Fill in both.","");
+  if(!/^[A-Za-z0-9#*]+$/.test(ext))return setMsg(tnDidMsg,"That isn’t a phone or group number.","");
+  if(tnReserved[ext.toLowerCase()])return setMsg(tnDidMsg,ext+" is a number the box uses itself.","");
   var p=put("/api/did-mapping",new URLSearchParams({did:did,extension:ext}).toString()).then(()=>{$("tn-did-new").value=$("tn-did-ext").value="";});
-  tnThen(p,tnDidMsg,"Mapping saved.",tnFetchDids);
+  tnThen(p,tnDidMsg,"Saved.",tnFetchDids);
 }
-/* Removing a mapping makes calls to that number ring all: the row button is ARM then EXEC. */
+/* Removing a mapping makes calls to that number ring all: two presses. */
 function tnRemoveDid(did,btn){
   if(!tnGuard())return;
-  ui.arm(btn,"Remove",()=>tnThen(del("/api/did-mapping",new URLSearchParams({did:did}).toString()),tnDidMsg,"Mapping removed.",tnFetchDids));
+  ui.arm(btn,"Remove",()=>tnThen(del("/api/did-mapping",new URLSearchParams({did:did}).toString()),tnDidMsg,"Removed.",tnFetchDids));
 }

@@ -1,22 +1,19 @@
-<h3>Network</h3>
-<div class="row"><button class="btn" id="mnt-scan-btn">Scan Wi-Fi</button></div>
-<div class="msg" id="mnt-scan-msg"></div>
-<div id="mnt-wifi-list" role="group" aria-label="Wi-Fi networks"></div>
-<div class="grp" id="mnt-wifi-connect" hidden>
-  <p>Network: <span class="mono" id="mnt-wifi-ssid"></span></p>
-  <div class="field">
-    <label for="mnt-wifi-pw">Password</label>
-    <input type="password" id="mnt-wifi-pw" autocomplete="off" data-needs="login">
+<h2>Join your Wi-Fi</h2>
+<div class="box">
+  <p>Put the box on the Wi-Fi you already have.</p>
+  <button class="btn" id="mnt-scan-btn">Look for networks</button>
+  <div class="msg" id="mnt-scan-msg"></div>
+  <div id="mnt-wifi-list" role="group" aria-label="Wi-Fi networks"></div>
+  <div id="mnt-wifi-connect" hidden>
+    <div class="field"><label for="mnt-wifi-pw">Password for <span id="mnt-wifi-ssid"></span></label><input type="password" id="mnt-wifi-pw" autocomplete="off" data-needs="login"></div>
+    <div class="btns"><button class="btn btn-primary" id="mnt-wifi-connect-btn" data-needs="login">Join</button><button class="btn" id="mnt-wifi-cancel-btn">Cancel</button></div>
+    <div class="msg" id="mnt-wifi-msg"></div>
   </div>
-  <div class="row">
-    <button class="btn btn-primary" id="mnt-wifi-connect-btn" data-needs="login">Connect</button>
-    <button class="btn" id="mnt-wifi-cancel-btn">Cancel</button>
-  </div>
-  <div class="msg" id="mnt-wifi-msg"></div>
 </div>
-<div class="row">
-  <button class="btn" id="mnt-ap-btn" data-needs="login">[ ARM ] Switch to Standalone AP</button>
-  <button class="btn" id="mnt-cfg-btn" data-needs="login">Hold setup mode</button>
+<h2>Use the box’s own Wi-Fi only</h2>
+<div class="box">
+  <p>The box makes its own network and doesn’t need yours. It restarts to switch, and calls in progress end.</p>
+  <div class="btns"><button class="btn" id="mnt-ap-btn" data-needs="login">Use its own Wi-Fi</button><button class="btn" id="mnt-cfg-btn" data-needs="login">Not yet, I’m still setting up</button></div>
+  <p class="hint">If the box can’t find your Wi-Fi it switches by itself after a while. “Not yet” holds that off.</p>
+  <div class="msg" id="mnt-net-msg"></div>
 </div>
-<p class="hint">Standalone AP stores that as the operating mode and reboots the board about one second later. Hold setup mode pauses the automatic switch to Standalone while you configure the board.</p>
-<div class="msg" id="mnt-net-msg"></div>

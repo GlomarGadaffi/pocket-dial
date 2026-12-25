@@ -22,7 +22,7 @@ namespace
 
 // ── Do Not Disturb ──────────────────────────────────────────────────────────
 
-void PbxFeatureConfig::setDndLocked(const std::string& extension, bool on)
+bool PbxFeatureConfig::setDndLocked(const std::string& extension, bool on)
 {
 	if (on)
 	{
@@ -32,11 +32,9 @@ void PbxFeatureConfig::setDndLocked(const std::string& extension, bool on)
 			_dnd.size() >= static_cast<size_t>(POCKETDIAL_MAX_CLIENTS))
 		{
 			_env.log("DND set ignored (table full) for extension " + extension, true);
+			return false;
 		}
-		else
-		{
-			_dnd[extension] = true;
-		}
+		_dnd[extension] = true;
 	}
 	else
 	{
@@ -51,6 +49,7 @@ void PbxFeatureConfig::setDndLocked(const std::string& extension, bool on)
 	// regardless of whether the mutation came from the HTTP setter or a DTMF
 	// CLASS code (Issue #77) — both funnel through here.
 	_onChanged(Table::Dnd);
+	return true;
 }
 
 bool PbxFeatureConfig::isDndEnabled(const std::string& extension) const
@@ -79,7 +78,7 @@ void PbxFeatureConfig::dndSnapshotInto(std::vector<std::string>& out) const
 
 // ── Voicemail (Issue #246) ───────────────────────────────────────────────────
 
-void PbxFeatureConfig::setVoicemailEnabledLocked(const std::string& extension, bool on)
+bool PbxFeatureConfig::setVoicemailEnabledLocked(const std::string& extension, bool on)
 {
 	if (on)
 	{
@@ -89,7 +88,7 @@ void PbxFeatureConfig::setVoicemailEnabledLocked(const std::string& extension, b
 			_voicemailEnabled.size() >= static_cast<size_t>(POCKETDIAL_MAX_CLIENTS))
 		{
 			_env.log("Voicemail enable ignored (table full) for extension " + extension, true);
-			return;
+			return false;
 		}
 		_voicemailEnabled[extension] = true;
 	}
@@ -103,6 +102,7 @@ void PbxFeatureConfig::setVoicemailEnabledLocked(const std::string& extension, b
 	// diverted while the box was mid-restart still lands in the mailbox.
 	persistVoicemail();
 	_onChanged(Table::Voicemail);
+	return true;
 }
 
 bool PbxFeatureConfig::isVoicemailEnabled(const std::string& extension) const
@@ -141,8 +141,9 @@ std::string PbxFeatureConfig::getForwardTarget(const std::string& extension, con
 	return {};
 }
 
-void PbxFeatureConfig::setForwardLocked(const std::string& extension, const std::string& trigger, const std::string& target)
+bool PbxFeatureConfig::setForwardLocked(const std::string& extension, const std::string& trigger, const std::string& target)
 {
+	bool stored = false;
 	// Reject the virtual extensions outright; they are not real endpoints.
 	// Previously only the HTTP-facing setForward() applied this guard — the
 	// DTMF *73/*72NNNN inline path skipped it entirely (Issue #77), so a
@@ -186,6 +187,8 @@ void PbxFeatureConfig::setForwardLocked(const std::string& extension, const std:
 		auto it = _forwards.find(extension);
 		bool isNew = (it == _forwards.end());
 
+		if (isNew && target.empty()) return true;   // nothing to clear
+
 		// Bound the table like _dnd: refuse a brand-new extension past the cap.
 		if (isNew && _forwards.size() >= static_cast<size_t>(POCKETDIAL_MAX_CLIENTS))
 		{
@@ -207,6 +210,7 @@ void PbxFeatureConfig::setForwardLocked(const std::string& extension, const std:
 			_env.log("Forward " + trigger + " for " + extension +
 				(target.empty() ? " cleared" : (" -> " + target)));
 			persistForwards();
+			stored = true;
 		}
 	}
 
@@ -214,6 +218,7 @@ void PbxFeatureConfig::setForwardLocked(const std::string& extension, const std:
 	// regardless of whether the mutation came from the HTTP setter or a DTMF
 	// CLASS code (Issue #77) — both funnel through here.
 	_onChanged(Table::Forwards);
+	return stored;
 }
 
 std::vector<pbx::ForwardRow> PbxFeatureConfig::forwardsSnapshot() const
@@ -309,7 +314,7 @@ void PbxFeatureConfig::setRingGroup(const std::string& groupExt, const std::stri
 			// Empty membership deletes the group.
 			_ringGroups.erase(groupExt);
 			_env.log("Ring group " + groupExt + " deleted");
-			persistRingGroups();
+			(void)persistRingGroups();
 		}
 		else
 		{
@@ -326,7 +331,7 @@ void PbxFeatureConfig::setRingGroup(const std::string& groupExt, const std::stri
 				_env.log("Ring group " + groupExt + " (" +
 					(g.mode == pbx::GroupMode::Hunt ? "hunt" : "ringall") + ") = " +
 					pbx::joinMembers(g.members));
-				persistRingGroups();
+				(void)persistRingGroups();
 			}
 		}
 	}
@@ -818,8 +823,9 @@ void PbxFeatureConfig::persistVoicemail()
 #endif
 }
 
-void PbxFeatureConfig::persistRingGroups()
+bool PbxFeatureConfig::persistRingGroups()
 {
+	bool ok = true;
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO)
 	std::string blob;
 	for (const auto& [ext, g] : _ringGroups)
@@ -829,13 +835,14 @@ void PbxFeatureConfig::persistRingGroups()
 		blob += pbx::joinMembers(g.members); blob += '\n';
 	}
 	nvs_handle_t h;
-	if (nvs_open(pbxpersist::kNvsNamespace, NVS_READWRITE, &h) == ESP_OK)
+	ok = nvs_open(pbxpersist::kNvsNamespace, NVS_READWRITE, &h) == ESP_OK;
+	if (ok)
 	{
-		nvs_set_str(h, "groups", blob.c_str());
-		nvs_commit(h);
+		ok = nvs_set_str(h, "groups", blob.c_str()) == ESP_OK && nvs_commit(h) == ESP_OK;
 		nvs_close(h);
 	}
 #endif
+	return ok;
 }
 
 void PbxFeatureConfig::setE911Config(const std::string& exts, const std::string& callback,
@@ -872,24 +879,58 @@ void PbxFeatureConfig::setE911Config(const std::string& exts, const std::string&
 
 	_env.log("E911 notify = [" + pbx::joinMembers(_e911.notifyExts) + "] callback=" +
 		(_e911.callback.empty() ? "(none)" : _e911.callback));
-	persistE911();
+	(void)persistE911();
 }
 
-void PbxFeatureConfig::persistE911()
+bool PbxFeatureConfig::persistE911()
 {
+	bool ok = true;
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO)
 	std::string blob;
 	blob += pbx::joinMembers(_e911.notifyExts); blob += '\n';
 	blob += _e911.callback;                     blob += '\n';
 	blob += _e911.location;                     blob += '\n';
 	nvs_handle_t h;
-	if (nvs_open(pbxpersist::kNvsNamespace, NVS_READWRITE, &h) == ESP_OK)
+	ok = nvs_open(pbxpersist::kNvsNamespace, NVS_READWRITE, &h) == ESP_OK;
+	if (ok)
 	{
-		nvs_set_str(h, "e911", blob.c_str());
-		nvs_commit(h);
+		ok = nvs_set_str(h, "e911", blob.c_str()) == ESP_OK && nvs_commit(h) == ESP_OK;
 		nvs_close(h);
 	}
 #endif
+	return ok;
+}
+
+bool PbxFeatureConfig::forgetExtensionLocked(const std::string& extension)
+{
+	const bool again = _forgetUnsaved;
+	bool ok = true;
+	const auto drop = [&extension](std::vector<std::string>& list) {
+		const auto gone = std::remove(list.begin(), list.end(), extension);
+		const bool found = gone != list.end();
+		list.erase(gone, list.end());
+		return found;
+	};
+	if (drop(_e911.notifyExts) || again)
+	{
+		_env.log("E911 notify = [" + pbx::joinMembers(_e911.notifyExts) + "] after removing extension " + extension);
+		ok = persistE911();
+	}
+	bool changed = again;
+	for (auto it = _ringGroups.begin(); it != _ringGroups.end();)
+	{
+		changed = drop(it->second.members) || changed;
+		if (it->second.members.empty()) it = _ringGroups.erase(it);
+		else ++it;
+	}
+	if (changed)
+	{
+		_env.log("Extension " + extension + " was taken out of its ring groups");
+		ok = persistRingGroups() && ok;
+		_onChanged(Table::RingGroups);
+	}
+	_forgetUnsaved = !ok;
+	return ok;
 }
 
 void PbxFeatureConfig::loadE911()

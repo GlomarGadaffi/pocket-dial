@@ -1752,12 +1752,47 @@ namespace
 	}
 }
 
+namespace
+{
+	// The devices and the forwards are exported in the order of a std::unordered_map, and that
+	// order is the standard library's own: libstdc++ and MSVC differ. Their rows are compared
+	// sorted; every other byte must match as it is.
+	std::string withSortedRows(std::string json)
+	{
+		for (const std::string key : {"\"extensions\":[{", "\"forwards\":[{"})
+		{
+			const size_t at = json.find(key);
+			if (at == std::string::npos) continue;
+			const size_t from = at + key.size();
+			const size_t to = json.find("}]", from);
+			if (to == std::string::npos) continue;
+			std::vector<std::string> rows;
+			for (size_t row = from; row < to;)
+			{
+				const size_t end = (std::min)(json.find("},{", row), to);
+				rows.push_back(json.substr(row, end - row));
+				row = end + 3;
+			}
+			std::sort(rows.begin(), rows.end());
+			std::string sorted;
+			for (const std::string& row : rows) sorted += (sorted.empty() ? "" : "},{") + row;
+			json.replace(from, to - from, sorted);
+		}
+		return json;
+	}
+	void expectSameExport(const std::string& actual, const std::string& golden)
+	{
+		EXPECT_EQ(actual.size(), golden.size());
+		EXPECT_EQ(withSortedRows(actual), withSortedRows(golden));
+	}
+}
+
 TEST_F(ConfigExportImportTest, ExportBytesAreStable_PlaintextPart)
 {
 	populateForExportGolden(*_handler);
 	const std::string body = bodyOf(httpRaw(_port, "GET", "/api/config/export", "",
 		"pd_session=" + _sysop.cookie));
-	EXPECT_EQ(body, 
+	expectSameExport(body,
 		"{\"exportVer\":1,\"plaintext\":{\"extensions\":[{\"mac\":\"0200000000a3\",\"extension\":\"103\",\"state\":\"learned\"},{\"mac\":\"0200000000a2\",\"extension\":\"102\",\"state\":\"learned\"},{\"mac\":\"0200000000a1\",\"extension\":\"101\",\"state\":\"secured\"}],"
 		"\"securedExtensions\":[\"101\"],"
 		"\"ringGroups\":[{\"extension\":\"700\",\"mode\":\"hunt\",\"members\":\"101,102,103\"}],"
@@ -1902,7 +1937,7 @@ TEST_F(ConfigExportImportTest, ExportBytesAreStable_EdgeFields)
 	populateEdgeFieldsForExport(*_handler);
 	const std::string plain = bodyOf(httpRaw(_port, "GET", "/api/config/export", "",
 		"pd_session=" + _sysop.cookie));
-	EXPECT_EQ(plain, "{\"exportVer\":1,\"plaintext\":{\"extensions\":[{\"mac\":\"0200000000b2\",\"extension\":\"r\177\303\251\377\",\"state\":\"learned\"},{\"mac\":\"0200000000b1\","
+	expectSameExport(plain, "{\"exportVer\":1,\"plaintext\":{\"extensions\":[{\"mac\":\"0200000000b2\",\"extension\":\"r\177\303\251\377\",\"state\":\"learned\"},{\"mac\":\"0200000000b1\","
 		"\"extension\":\"101\",\"state\":\"secured\"},{\"mac\":\"0200000000b4\",\"extension\":\"104\",\"state\":\"secured\"}],\"securedExtensions\":[\"101\",\"104\"],"
 		"\"ringGroups\":[],\"forwards\":[],\"dnd\":[],\"voicemail\":[],\"pageZones\":[],\"dialPlan\":[{\"pattern\":\"1XXXXXXXXXXX\",\"action\":\"trunk\",\"target\":\"1\","
 		"\"stripDigits\":12}],\"didMappings\":[],\"registrarMode\":\"learn\",\"telephonyConfig\":[{\"index\":0,\"type\":\"TELEPHONY-API\",\"enabled\":true,\"secretSet\":true},{\"index\":1,"

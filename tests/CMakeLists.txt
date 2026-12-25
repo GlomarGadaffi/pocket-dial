@@ -332,6 +332,8 @@ add_executable(sip_parser_tests
     # port-0/port-9 cases that mean "no audio here".
     HoldMusic_test.cpp
     MohPreview_test.cpp
+    PhoneBook_test.cpp
+    EasyPhones_test.cpp
     Rtp_test.cpp
     RtpReceiver_test.cpp
     # RFC 4733 telephone-event decode. Only reachable on a SERVER-TERMINATED leg
@@ -679,6 +681,8 @@ add_executable(sip_parser_tests
     TelephonyStaging_test.cpp
     # Issue #363: the secrets a factory reset must erase.
     ../src/Helpers/FactoryReset.cpp
+    ../src/Helpers/PhoneBook.cpp
+    ../src/Helpers/SetupLink.cpp
     # SoftAP WPA2 settings: default-off, generated passphrase, and the WPA2
     # length/charset bounds that stop a typo from bringing the AP up open.
     DeviceConfig_test.cpp

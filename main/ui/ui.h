@@ -7,11 +7,11 @@
 // Pocket-Dial on-device touchscreen UI — the "BBS-glow" live-status WALLBOARD.
 //
 // The 3.5" 320x480 portrait panel (Guition JC3248W535, AXS15231B QSPI) is no
-// longer a configuration surface — ALL config moved to the SSH "sysop terminal."
+// longer a configuration surface — ALL config is in the web dashboard.
 // This screen is now a passive, always-on, glanceable monitor: the physical-screen
-// counterpart of the SSH [1] System Monitor. It shows live calls, the extension
-// roster + counts, vitals (uptime / free heap), a reach line ("SSH here to
-// configure"), and the operator-log ticker. The only touch interactions left are
+// counterpart of the dashboard Overview. It shows live calls, the extension
+// roster + counts, vitals (uptime / free heap), a reach line ("set up in a
+// browser"), and the operator-log ticker. The only touch interactions left are
 // tap-anywhere to cycle the brass/phosphor theme, and — on a standalone board whose
 // SoftAP came up secured — press-and-hold to re-show the AP credentials splash.
 //
@@ -104,7 +104,7 @@ void ui_show_ap_credentials(const char* ssid, const char* pass);
 
 // Update the header (uptime clock + online lamp), the reach line (host + IP), the
 // roster counts strip (EXT n/32 · CALLS n/8) and the vitals strip (uptime / free
-// heap %). Mirrors the SSH monitor's vitals content. freeHeapPct < 0 => "—".
+// heap %). Mirrors the dashboard's vitals. freeHeapPct < 0 => "—".
 void ui_update_status(const std::string& ip, int uptimeSec, int stationNum,
                       int clientCount, int sessionCount, int freeHeapPct = -1);
 

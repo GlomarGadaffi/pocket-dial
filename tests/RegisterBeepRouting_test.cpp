@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "RequestsHandler.hpp"
+#include "SetupLink.hpp"
 #include "Witness.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -269,6 +270,31 @@ TEST(RegisterBeepRouting, TheBeepNeverGoesOutInTheRegistersOwnPass)
 	// Once its delay has passed (forced here), it does go out.
 	handler.fireRegisterBeepsForTest();
 	EXPECT_FALSE(firstMatching(sent, "INVITE sip:460@").empty()) << "the beep was lost, not deferred";
+}
+
+// The setup page rings a phone as soon as it is online (#644). With the beep on top, somebody's
+// first call would be two calls at once. Every other phone still beeps.
+TEST(RegisterBeepRouting, APhoneBeingSetUpIsNotBeeped)
+{
+	std::vector<std::pair<sockaddr_in, std::shared_ptr<SipMessage>>> sent;
+	RequestsHandler handler(kServerIp, 5060,
+		[&sent](const sockaddr_in& addr, std::shared_ptr<SipMessage> msg) {
+			sent.emplace_back(addr, std::move(msg));
+		});
+	const auto now = std::chrono::steady_clock::now();
+	SetupLink::clear();
+	ASSERT_FALSE(SetupLink::make("470", now).empty());
+	ASSERT_FALSE(SetupLink::make("471", now - SetupLink::kLifetime).empty());   // a link that ran out
+
+	handler.handle(makeRegister("470", "192.168.9.50", "reg-470"));
+	handler.handle(makeRegister("471", "192.168.9.51", "reg-471"));
+	handler.handle(makeRegister("472", "192.168.9.52", "reg-472"));
+	handler.fireRegisterBeepsForTest();
+	SetupLink::clear();
+
+	EXPECT_TRUE(firstMatching(sent, "INVITE sip:470@").empty()) << "beeped while the setup page rings it";
+	EXPECT_FALSE(firstMatching(sent, "INVITE sip:471@").empty()) << "a link that ran out silences nothing";
+	EXPECT_FALSE(firstMatching(sent, "INVITE sip:472@").empty()) << "a phone nobody is setting up lost its beep";
 }
 
 // Issue #856: the beep goes to the Contact the phone registered, parameters and

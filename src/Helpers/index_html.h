@@ -50,775 +50,737 @@ R"html0(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pocket-dial</title>
+<meta name="theme-color" content="#cfe3ef">
+<title>Pocket-Dial</title>
 <style>
-:root{color-scheme:dark;--chassis:#121212;--panel:#1c1c1c;--grid:#333333;--text:#a0a0a0;--dim:#666666;--well:#050505;--p1:#ff2200;--p2:#ffaa00;--live:#00aaff;--bevel-hi:#3a3a3a;--bevel-lo:#000000;--f-ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--f-mono:ui-monospace,'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace;--row:24px}
-*,*::before,*::after{box-sizing:border-box;border-radius:0}
+:root{color-scheme:light;--ink:#152238;--mid:#4b5b72;--sky:#cfe3ef;--sky2:#bcd6e6;--line:#c5d5e0;--live:#0b7a55;--bad:#a32113}
+*{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{margin:0;background:var(--chassis);color:var(--text)}
-body{font:12px/16px var(--f-ui);padding:30px 0 32px}
-a{color:var(--text);text-decoration:underline}
-:focus-visible{outline:1px solid var(--text);outline-offset:-1px}
-kbd,code,.mono,.num,td.num,td.mono,.kv dd,.st,.well,.unit,.tile,.fk{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
-kbd{font-size:11px;padding:0 4px;color:var(--text);background:var(--chassis);border:1px solid var(--grid)}
-button,.btn{margin:0;min-height:var(--row);padding:4px 6px;font:inherit;color:var(--text);background:var(--panel);border-style:solid;border-width:1px;border-color:var(--bevel-hi) var(--bevel-lo) var(--bevel-lo) var(--bevel-hi);cursor:pointer}
-button:hover,.btn:hover{background:var(--grid)}
-button:active,.btn:active{background:var(--text);color:var(--chassis);border-color:var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo)}
-[disabled],[aria-disabled='true']{color:var(--dim);cursor:not-allowed}
-[disabled]:hover,[aria-disabled='true']:hover{background:var(--panel)}
-input,select,textarea{margin:0;min-height:var(--row);padding:4px 6px;font:inherit;color:var(--text);background:var(--well);border:1px solid var(--grid)}
-input[type=checkbox],input[type=radio]{appearance:none;-webkit-appearance:none;width:12px;height:12px;min-height:0;padding:0;margin:0 4px 0 0;vertical-align:-2px;background:var(--well);border:1px solid var(--bevel-hi)}
-input[type=checkbox]:checked,input[type=radio]:checked{background:var(--text)}
-table{border-collapse:collapse;width:100%}
-th,td{padding:4px 6px;border:1px solid var(--grid);text-align:left;vertical-align:top}
-th{background:var(--panel);color:var(--text);font-weight:normal;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
-fieldset{margin:0;min-width:0;padding:4px 6px 6px;border:1px solid var(--grid);background:var(--panel)}
-legend{padding:0 4px;background:var(--panel);color:var(--text);font:10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
-.alarm-bar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;align-items:stretch;height:30px;overflow:hidden;white-space:nowrap;background:var(--panel);color:var(--text);border-bottom:1px solid var(--grid);font:12px/16px var(--f-mono)}
-.alarm-bar>*{display:flex;align-items:center;padding:0 6px;border-left:1px solid var(--grid)}
-.fkey-bar{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;height:32px;background:var(--panel);border-top:1px solid var(--grid)}
-.fkey-bar>*{flex:1 1 0;min-width:0;height:100%;padding:0 4px;overflow:hidden;white-space:nowrap;text-align:left}
-.fk{margin-right:4px;font-size:11px;font-weight:bold}
-.pane{margin:0 -1px -1px 0;padding:4px 6px;border:1px solid var(--grid);background:var(--panel)}
-.lbl{display:inline-block;margin:-6px 0 0 -2px;padding:0 4px;background:var(--panel);color:var(--text);font:10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
-.well{display:inline-block;min-width:8ch;padding:3px 6px;text-align:right;background:var(--well);color:var(--text);border-style:solid;border-width:1px;border-color:var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo)}
-.unit{margin-left:4px;color:var(--dim)}
-.annunciator{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border-top:1px solid var(--grid);border-left:1px solid var(--grid)}
-.tile{min-width:0;padding:4px 6px;background:#181818;color:#5c5c5c;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);font:10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;overflow-wrap:anywhere}
-.st{display:inline-block;padding:0 4px;border:1px solid var(--panel);color:var(--text);white-space:nowrap}
-.st.live{border-color:var(--live)}
-.btn-arm.armed{color:var(--p2);border-width:4px;border-style:solid;border-image:repeating-linear-gradient(45deg,#ffaa00 0 6px,#000 6px 12px) 4}
-.btn-exec,.btn-exec:hover{background:var(--p1);color:#000;font-weight:bold}
-.btn-arm.armed.btn-exec,.btn-arm.armed.btn-exec:hover{background:var(--p1);color:#000}
-.bus-h{display:block;height:0;border-top:2px solid var(--dim)}
-.bus-v{display:block;width:0;min-height:var(--row);margin:0 auto;border-left:2px solid var(--dim)}
-.bus-h.live,.bus-v.live{border-color:var(--live)}
-.nav{margin:0;padding:0;list-style:none;border-top:1px solid var(--grid)}
-.nav a,.nav button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:var(--row);margin:0;padding:4px 6px;border:0;border-bottom:1px solid var(--grid);background:var(--chassis);color:var(--text);text-align:left;text-decoration:none}
-.nav a:hover:not([aria-current]),.nav button:hover:not([aria-current]){background:var(--grid)}
-.nav .kbd{margin-left:auto;padding-left:6px;font-size:11px;color:var(--text)}
-.nav [aria-current] .kbd{color:var(--chassis)}
-.tabs{display:flex;flex-wrap:wrap;margin:0;padding:0;border-top:1px solid var(--grid);border-left:1px solid var(--grid)}
-.tabs button{margin:0;min-height:var(--row);border:0;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);background:var(--chassis)}
-.nav [aria-current],.tabs [aria-current],.tabs [aria-selected='true'],.fkey-bar [aria-current]{background:var(--text);color:var(--chassis)}
-.nav [aria-current]:hover,.tabs [aria-current]:hover,.tabs [aria-selected='true']:hover,.fkey-bar [aria-current]:hover{background:var(--text);color:var(--chassis)}
-.toast{position:sticky;bottom:32px;z-index:5;min-height:var(--row);padding:4px 6px;background:var(--panel);color:var(--text);border-top:1px solid var(--grid);font:12px/16px var(--f-mono)}
-.kv{display:grid;grid-template-columns:minmax(8em,max-content) minmax(0,1fr);gap:0;margin:0;border-top:1px solid var(--grid);border-left:1px solid var(--grid)}
-.kv dt,.kv dd{margin:0;min-height:var(--row);padding:4px 6px;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
-.kv dd{overflow-wrap:anywhere}
-@media (max-width:480px){.kv{grid-template-columns:1fr}
-}
-.p1,.p1:hover{background:var(--p1);color:#000;font-weight:bold}
-.p2,.p2:hover{background:var(--p2);color:#000}
-.p1.unack{animation:blink 1s steps(1) infinite}
-@keyframes blink{0%,49%{background:#ff2200;color:#000}
-50%,100%{background:#000000;color:#ff2200}
-}
-@media (prefers-reduced-motion:reduce){.p1.unack{animation:none}
-}
-.tile.p1,.tile.p2{outline:1px solid #000;outline-offset:-2px}
-body{padding:60px 0 32px}
-fieldset{padding:4px 6px}
-.annunciator{grid-template-columns:repeat(4,minmax(0,1fr))}
-.alarm-bar>.st,.alarm-bar>.btn{flex:none}
-.alarm-bar>.alarm-text{flex:1 1 auto;min-width:0;overflow:hidden}
-.alarm-bar .alarm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.alarm-bar .alarm+.alarm{margin-left:6px}
-.wrap{min-width:0}
 html{-webkit-text-size-adjust:100%}
-h1,p,dl,dd,figure,ul,ol{margin:0}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.skip:focus{position:fixed;top:30px;left:6px;z-index:20;width:auto;height:auto;clip:auto;display:inline-block;padding:0 6px;background:var(--text);color:var(--chassis)}
-.fill{flex:1 1 auto}
-.build{flex:none;font:400 11px/16px var(--f-mono);color:var(--dim);white-space:nowrap}
-.pagebar{position:fixed;top:30px;left:0;right:0;z-index:10;display:flex;align-items:center;gap:6px;height:30px;padding:0 6px;background:var(--panel);border-bottom:1px solid var(--grid);overflow-x:auto;scrollbar-width:none;white-space:nowrap}
-.pagebar::-webkit-scrollbar{display:none}
-.pagebar .pb-title{flex:none;font:400 10px/12px var(--f-mono);text-transform:uppercase;letter-spacing:.08em}
-.pagebar .tag{flex:none}
-.status-strip{display:flex;align-items:stretch;gap:0;height:var(--row);padding:0 6px;background:var(--panel);border-bottom:1px solid var(--grid);white-space:nowrap;overflow-x:auto;scrollbar-width:none;font:400 11px/16px var(--f-ui);color:var(--dim)}
-.status-strip::-webkit-scrollbar{display:none}
-.status-strip b{display:inline-block;margin-left:4px;padding:0 4px;background:var(--well);border-top:1px solid #000000;border-left:1px solid #000000;border-right:1px solid var(--bevel-hi);border-bottom:1px solid var(--bevel-hi);color:var(--text);font:600 11px/14px var(--f-mono);font-variant-numeric:tabular-nums}
-footer.status-strip{position:fixed;left:0;right:0;bottom:0;z-index:10;height:32px;border-top:1px solid var(--grid);border-bottom:0}
-.status-strip>span{display:inline-flex;align-items:center;gap:4px;padding:0 6px;border-right:1px solid var(--grid)}
-.app{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;background:var(--panel)}
-#main{min-width:0;display:flex;flex-direction:column}
-#main>section{display:flex;flex-direction:column;min-width:0}
-#main>section:focus{outline:0}
-.tree{min-width:0;background:var(--panel);border-bottom:1px solid var(--grid)}
-.tree ul{list-style:none;margin:0;padding:0;display:flex;overflow-x:auto;scrollbar-width:none}
-.tree ul::-webkit-scrollbar{display:none}
-.tree li{flex:none}
-.tn{display:flex;align-items:center;justify-content:space-between;gap:6px;height:var(--row);padding:0 6px;border-left:2px solid var(--panel);color:var(--text);text-decoration:none;white-space:nowrap;min-width:0}
-.tn:hover{background:var(--grid)}
-.tn[aria-current='page']{background:var(--text);color:var(--chassis);font-weight:600;border-left-color:var(--text)}
-.tn kbd{display:none}
-@media (max-width:599px){body{padding-top:90px}
-.pagebar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:1fr 1fr;height:60px;align-items:center;overflow:visible}
-.pagebar .fill{display:none}
-.pagebar .build{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.pagebar #build{grid-area:1/2}
-.pagebar #conn{grid-area:1/3}
-.pagebar #sess{grid-area:2/1}
-.pagebar #role{grid-area:2/2;justify-self:start}
-.pagebar #auth-btn{grid-area:2/3}
-.status-strip{flex-wrap:wrap;height:auto;padding:0;border-bottom:0;overflow:visible}
-.status-strip>span{flex:1 1 50%;min-width:0;min-height:var(--row);border-bottom:1px solid var(--grid)}
-.status-strip>span:nth-child(2n){border-right:0}
-.fkey-bar{overflow-x:auto;scrollbar-width:none}
-.fkey-bar::-webkit-scrollbar{display:none}
-.fkey-bar>*{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 2px;overflow:visible;font:10px/12px var(--f-mono)}
-.fkey-bar .fk{margin:0;font-size:10px}
+html,body{height:100%}
+body{margin:0;background:var(--sky);color:var(--ink);font:17px/1.45 ui-rounded,'SF Pro Rounded','Segoe UI Variable Text','Segoe UI',Roboto,system-ui,sans-serif}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;letter-spacing:-.025em;font-weight:800;margin:0 0 8px;text-wrap:balance;overflow-wrap:anywhere}
+h2{font-size:21px;line-height:1.25;letter-spacing:-.01em;margin:26px 0 8px}
+h3{font-size:18px;margin:22px 0 4px}
+.box>h2:first-child,.box>h3:first-child,dialog h2{margin-top:0}
+p{margin:0 0 12px}
+a{color:inherit;text-underline-offset:3px}
+.m,.hint{color:var(--mid)}
+.hint{font-size:16px;margin:4px 0 12px}
+:focus-visible{outline:3px solid #1f6fe0;outline-offset:3px;border-radius:12px}
+section:focus,main:focus{outline:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:left}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip:focus{position:fixed;top:8px;left:8px;z-index:20;width:auto;height:auto;clip-path:none;padding:10px 16px;background:#fff;border-radius:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:var(--ink);font-weight:700;border-radius:99px;padding:11px 22px;min-height:48px;text-decoration:none;text-align:center}
+.box .btn:not(.btn-primary):not(.armed),dialog .btn:not(.btn-primary){box-shadow:inset 0 0 0 2px var(--ink)}
+.btn:hover{background:#eef5f9}
+.btn-primary{background:var(--ink);color:#fff;padding:14px 26px;min-height:52px}
+.btn-primary:hover{background:#27395a}
+.btn.bad{color:var(--bad)}
+.btn.armed,.btn.armed:hover{background:#b3261a;color:#fff}
+.btn:disabled,.btn[aria-disabled=true]{opacity:.45;cursor:default}
+.back::before{content:'\2039';margin-right:7px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 0}
+.back{font-weight:650;min-height:44px;text-decoration:underline;text-underline-offset:3px;margin:0 0 8px}
+input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font:inherit;font-size:18px;color:var(--ink);width:100%;border:2px solid var(--ink);border-radius:14px;padding:11px 14px;min-height:50px;background:#fff}
+input[type=file]{font:inherit;max-width:100%}
+input[type=file]::file-selector-button{font:inherit;font-weight:650;border:0;border-radius:99px;background:var(--sky);color:var(--ink);padding:10px 18px;margin-right:12px;cursor:pointer}
+input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(--live);flex:none;margin:0}
+input::placeholder{color:#66758a}
+[readonly]{background:#eef3f7}
+#setup-pass,#add-name{font-size:22px;border-radius:16px;margin:8px 0;padding:13px 16px}
+.field{margin:14px 0;max-width:520px}
+.field>label,.field>.lbl{display:block;font-weight:650;margin-bottom:6px}
+.opt+.opt{margin-top:12px}
+.opt strong,.opt small{display:block}
+.opt small{color:var(--mid);font-size:16px}
+.opt{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer}
+progress{width:220px;max-width:60%;height:14px;accent-color:var(--live)}
+details summary{cursor:pointer;font-weight:650;min-height:44px;padding-top:10px}
+.app{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:100%}
+nav{padding:26px 16px;display:flex;flex-direction:column;gap:6px;position:sticky;top:0;align-self:start}
+nav b{font-size:21px;letter-spacing:-.02em;padding:0 14px 18px}
+nav a{padding:12px 14px;border-radius:14px;font-weight:650;min-height:48px;text-decoration:none}
+nav a:hover{background:var(--sky2)}
+nav a[aria-current]{background:var(--ink);color:#fff}
+main{padding:36px clamp(18px,4vw,56px) 90px;max-width:1080px;min-width:0;width:100%}
+.wiz .app{display:block}
+.wiz nav{display:none}
+.wiz main{margin:auto;padding-top:clamp(22px,9vh,110px)}
+.wiz .two{align-items:start}
+.step{font-weight:700;margin:0 0 6px}
+.sos{display:flex;gap:14px;align-items:center;justify-content:space-between;background:#b3261a;color:#fff;border-radius:18px;padding:12px 12px 12px 20px;margin-bottom:24px}
+.sos .btn{flex:none;color:#8f1d10}
+.sos:not(.amber) :focus-visible{outline-color:#fff}
+.wiz .sos .btn{display:none}
+.sos.amber,.e911{background:#ffe08a;color:var(--ink)}
+.sos.amber .btn{color:var(--ink)}
+.e911{border-radius:18px;padding:12px 20px;margin-bottom:24px;font-weight:650}
+.msg{font-weight:650;margin:12px 0 0;overflow-wrap:anywhere}
+.msg:empty{margin:0}
+.msg.err{color:var(--bad)}
+.msg.ok{color:var(--live)}
+.shelf{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:26px 18px;margin:30px 0 34px}
+.ph{display:block;position:relative;z-index:1;align-self:start;width:100%;text-align:center;border-radius:20px;padding:6px}
+svg.set{width:100%;display:block;margin:auto;overflow:visible}
+.ph svg.set{max-width:170px;transition:transform .15s}
+.ph:hover svg.set{transform:translateY(-4px)}
+.ph strong{display:block;font-size:20px;line-height:1.2;margin-top:8px;overflow-wrap:anywhere}
+.ph span{color:var(--mid)}
+.ph.live span{color:#08644a;font-weight:700}
+.ph.off svg.set{opacity:.5;filter:saturate(.35)}
+.ph strong,.ph span{padding:0 8px}
+.ph.new svg.set{animation:land .5s cubic-bezier(.2,1.4,.4,1)}
+@keyframes land{from{transform:translateY(-18px) scale(1.25)}
 }
-@media (min-width:600px){.app{grid-template-columns:176px minmax(0,1fr)}
-.app.setup{grid-template-columns:minmax(0,1fr)}
-.tree{border-bottom:0;border-right:1px solid var(--grid)}
-.tree ul{display:block;overflow:visible}
-.tn kbd{display:inline-block}
+.shake svg.set{animation:shake .16s linear infinite alternate}
+@keyframes shake{from{transform:rotate(-2.5deg)}
+to{transform:rotate(2.5deg)}
 }
-.sec-head,.ov-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:0 6px 0 0;background:var(--chassis);border-bottom:1px solid var(--grid)}
-h2,h3{margin:0;padding:3px 6px;background:var(--chassis);color:var(--dim);border-top:1px solid var(--grid);border-bottom:1px solid var(--grid);font:400 10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
-h2{color:var(--text)}
-#main>section>:first-child,#view-setup>:first-child{border-top:0}
-.ov-head h2,.sec-head h2,.row>h2{padding:0;background:none;border:0}
-.row>h2{flex:1 1 auto}
-hr,.hr{margin:0;border:0;border-top:1px solid var(--grid);height:0}
-.sec-title,.sect-t,.subhead{margin:0}
-.sect{display:block}
-.bay-title{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;background:var(--chassis);color:var(--dim);border-bottom:1px solid var(--grid);font:600 10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
-.lbl-s{display:inline-block;padding:0 4px;background:#000000;color:var(--text);font:600 10px/16px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
-.field>label{color:var(--text);font:400 12px/16px var(--f-ui)}
-.muted{color:var(--dim)}
-.hint,.note{color:var(--dim);overflow-wrap:anywhere}
-.hint,.note,.msg,.field,.btns,.row,.opt,.callout,.rep-row,.linkrow,.gempty,.term,.form{padding:4px 6px}
-.card :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.btns :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.row :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.rep-row :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.rep :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.callout :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.form :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.dz :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.term :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.gempty :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row),.gdlg-body :is(.hint,.note,.msg,.field,.btns,.row,.opt,.rep-row){padding:0}
-.grp{display:flex;flex-direction:column;min-width:0}
-.row{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;min-width:0}
-.btns{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-end;min-width:0}
-.linkrow{display:flex;gap:8px;align-items:center;min-width:0}
-.msg{min-height:16px;overflow-wrap:anywhere}
-.msg:empty{min-height:0;height:0;padding:0;overflow:hidden}
-.msg:not(:empty)::before{content:'[ · ] '}
-.msg.warn:not(:empty)::before,.msg.warning:not(:empty)::before{content:'[ ▲ ] '}
-.msg.err:not(:empty)::before{content:'[ ◆ ] '}
-.msg.warn:not(:empty),.msg.warning:not(:empty){background:var(--p2);color:#000000}
-.msg.err:not(:empty){background:var(--p1);color:#000000;font-weight:bold}
-.st::before{content:'[ '}
-.st::after{content:' ]'}
-.g{display:inline-block;min-width:1ch;margin-right:1ch;text-align:center;font:400 12px/16px var(--f-mono)}
-.ok,.ok .g,.g.ok{color:var(--text)}
-.standby,.off,.g.standby,.g.off{color:var(--dim)}
-.g.warning{color:var(--p2)}
-.g.critical{color:var(--p1)}
-.st.warning{background:var(--p2);border-color:var(--p2);color:#000000}
-.st.critical{background:var(--p1);border-color:var(--p1);color:#000000;font-weight:bold}
-.btn-primary,.btn.primary,.btn-primary:hover,.btn.primary:hover{background:var(--text);color:var(--chassis)}
-.btn-primary:active,.btn.primary:active{background:var(--chassis);color:var(--text);border-color:var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo)}
-.btn-danger,.btn-danger:hover{background:var(--p1);color:#000000;font-weight:bold}
-.btn-danger:active{background:var(--chassis);color:var(--p1);border-color:var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo)}
-.btn-outline-danger,.btn-outline-danger:hover{background:var(--panel);color:var(--p2)}
-.btn-outline-danger:active{background:var(--p2);color:#000000;border-color:var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo)}
-.btn-text-danger,.btn-text-danger:hover{background:var(--chassis);color:var(--p2)}
-.btn-text-danger:active{background:var(--p2);color:#000000;border-color:var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo)}
-.btn-primary[disabled],.btn-primary[aria-disabled='true'],.btn-danger[disabled],.btn-danger[aria-disabled='true'],.btn-outline-danger[disabled],.btn-outline-danger[aria-disabled='true'],.btn-text-danger[disabled],.btn-text-danger[aria-disabled='true']{background:var(--panel);color:var(--dim);font-weight:normal}
-.rbtn{min-height:var(--row);max-width:100%;white-space:nowrap}
-.lnk{display:inline-block;min-height:var(--row);padding:0 2px;margin:0;background:none;border:0;color:var(--text);text-decoration:underline;cursor:pointer;font:inherit;text-align:left;white-space:nowrap}
-.lnk:hover{background:var(--grid)}
-)html0";
-
-static const char PD_HTML_1[] =
-R"html1(.lnk[aria-disabled='true']{color:var(--dim);cursor:not-allowed}
-.field{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:480px}
-input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),select{width:100%;min-width:0;height:var(--row);padding:0 6px;font:400 12px/16px var(--f-ui)}
-input.mono,input[inputmode=numeric]{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
-textarea{width:100%;min-width:0;font:400 12px/16px var(--f-mono)}
-input::placeholder{color:var(--dim)}
-input[readonly]{color:var(--dim)}
-input[aria-invalid='true']{border-color:var(--p1)}
-input[type=file]{max-width:100%;color:var(--text)}
-input[type=file]::file-selector-button{margin:0 6px 0 0;padding:4px 6px;border-radius:0;border-style:solid;border-width:1px;border-color:var(--bevel-hi) var(--bevel-lo) var(--bevel-lo) var(--bevel-hi);background:var(--panel);color:var(--text);font:inherit;cursor:pointer}
-input[type=file]::file-selector-button:active{background:var(--text);color:var(--chassis);border-color:var(--bevel-lo) var(--bevel-hi) var(--bevel-hi) var(--bevel-lo)}
-progress{appearance:none;-webkit-appearance:none;width:160px;height:12px;margin:0;border:1px solid var(--grid);background:var(--well);color:var(--text)}
-progress::-webkit-progress-bar{background:var(--well)}
-progress::-webkit-progress-value{background:var(--text)}
-progress::-moz-progress-bar{background:var(--text)}
-.req{color:var(--text);font-weight:bold}
-.opt{display:flex;align-items:center;gap:6px;min-height:var(--row);cursor:pointer;min-width:0}
-.rep{display:flex;flex-direction:column;min-width:0}
-.sbc .card .rep,.sbc .card .opt-dnd{display:none}
-.rep-row{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-end;min-width:0}
-.rep-row>.field{flex:1 1 110px;min-width:0}
-.form{display:grid;gap:4px 8px;grid-template-columns:minmax(0,1fr);max-width:520px}
-#view-setup .form{border-top:1px solid var(--grid)}
-.form.two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:none}
-@media (max-width:599px){.form.two{grid-template-columns:minmax(0,1fr)}
-}
-.scroll,.tbl-wrap{overflow-x:auto;max-width:100%;background:var(--panel)}
-table.data caption{text-align:left}
-table.data th{font:600 10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);background:var(--chassis);white-space:nowrap}
-table.data td{font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle}
-table.data td[colspan]{white-space:normal;color:var(--dim);font-family:var(--f-ui)}
-table.data tbody tr:hover>td{background:var(--grid)}
-table.data .btn,table.data .lnk{min-height:20px;height:20px}
-.row-actions,.row-btns{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-td.row-actions{display:table-cell;white-space:nowrap}
-.badge,.tag,.count{display:inline-block;padding:0 4px;border:1px solid var(--dim);background:var(--chassis);color:var(--text);font:500 11px/14px var(--f-mono);white-space:nowrap}
-.count{border:0;background:none;color:var(--dim)}
-.plain{list-style:none;display:flex;flex-direction:column;padding:0}
-.plain li{display:flex;align-items:center;gap:6px;min-height:var(--row);padding:2px 6px;border-top:1px solid var(--grid);min-width:0}
-.plain li>span:first-child{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
-.kv>.kvrow{grid-column:1/-1}
-.kvrow,.kv-row{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-height:var(--row);min-width:0;border-top:1px solid var(--grid)}
-.kvrow>div{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;gap:2px 12px;min-width:0}
-.kvrow dt,.kv-row dt,.k{color:var(--dim)}
-.kvrow dt{min-width:10em}
-.kvrow dd,.kv-row dd,.v{flex:1 1 auto;margin:0;min-width:0;padding:3px 6px;overflow-wrap:anywhere;font-family:var(--f-mono);font-variant-numeric:tabular-nums;text-align:right}
-.stat{display:flex;flex-direction:column;gap:2px;min-width:0;padding:4px 6px;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
-.stat .k{font:600 10px/12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
-.stat .v{overflow-wrap:anywhere}
-.rail-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:0;border-top:1px solid var(--grid)}
-.spark{display:inline-flex;align-items:center;gap:6px}
-#sparkline{fill:none;stroke:var(--text);stroke-width:1}
-#sparkline.live{stroke:var(--live)}
-.tile.p1 .st,.tile.p2 .st{color:#000000}
-.bay-face{position:relative;border-top:1px solid var(--grid)}
-.panel{border-top:1px solid var(--grid)}
-#board-wrap{position:relative}
-.sigpath{display:grid;grid-template-columns:minmax(0,1fr) 2px minmax(0,1fr) 2px minmax(0,1fr);gap:0;align-items:stretch;border-top:1px solid var(--grid)}
-.bus-w{min-width:0;background:var(--dim)}
-.bus-w.live{background:var(--live)}
-.jacks{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:0;padding:0;border-left:1px solid var(--grid)}
-.jack{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:4px;background:var(--panel);border:0;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);color:var(--text);cursor:pointer;font:inherit}
-.jack:hover{background:var(--grid)}
-.ring{position:relative;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:1px solid var(--dim)}
-.led{display:block;width:10px;height:10px;background:var(--dim)}
-.state-idle .led{background:var(--text)}
-.state-ringing .led{background:var(--live)}
-.state-active .led{background:var(--live)}
-.state-parked .led{background:var(--dim)}
-.state-alert .led{background:var(--p1)}
-.state-unreg .led{background:var(--grid)}
-.state-active .ring{border-color:var(--live)}
-.state-ringing .ring{border-color:var(--live)}
-.jack .label{font:600 12px/16px var(--f-mono)}
-.jack .sublabel{font:400 11px/14px var(--f-mono)}
-.jack .sublabel:not(.live):not(.p1):not(.p2){color:var(--dim)}
-.jack .sublabel.p1,.jack .sublabel.p2{color:#000000}
-.legend{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 6px;border-top:1px solid var(--grid);color:var(--dim)}
-.legend .item,.item{display:inline-flex;align-items:center;gap:4px}
-.swatch{display:inline-block;width:10px;height:10px;border:1px solid var(--dim)}
-.sw-idle{background:var(--text)}
-.sw-ringing{background:var(--live)}
-.sw-active{background:var(--live)}
-.sw-parked{background:var(--dim)}
-.sw-alert{background:var(--p1)}
-.empty-board{grid-column:1/-1;padding:4px 6px;color:var(--dim)}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0;border-top:1px solid var(--grid);border-left:1px solid var(--grid)}
-.cards.as-list{grid-template-columns:minmax(0,1fr)}
-.card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:4px 6px;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
-.pcard-top{display:flex;align-items:center;gap:6px}
-.pname{font-weight:600}
-.callout{display:flex;gap:6px;align-items:flex-start;background:var(--chassis);border-top:1px solid var(--grid);border-bottom:1px solid var(--grid);overflow-wrap:anywhere}
-.gempty{display:flex;align-items:center;justify-content:center;color:var(--dim);text-align:center;min-width:0}
-.gempty p{overflow-wrap:anywhere}
-.term{display:flex;flex-direction:column;max-width:100%;max-height:320px;overflow:auto;background:var(--well);border-top:1px solid var(--grid);border-bottom:1px solid var(--grid);color:var(--text);font:400 12px/16px var(--f-mono);min-width:0}
-.term p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
-.term .trace{border-left:2px solid var(--live);padding-left:6px}
-.term .prompt{font-weight:bold;color:var(--text)}
-.wifi-net{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:var(--row);padding:0 6px;border:0;border-top:1px solid var(--grid);background:var(--panel);color:var(--text);cursor:pointer;text-align:left;min-width:0}
-.wifi-net:hover{background:var(--grid)}
-.wifi-net[aria-pressed='true'],.wifi-net[aria-selected='true']{background:var(--text);color:var(--chassis)}
-.dz{display:flex;flex-direction:column;gap:4px;padding:4px 6px;background:var(--panel);border:1px solid var(--grid);border-left:1px solid var(--grid);min-width:0}
-.e911{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;padding:4px 6px;background:var(--p2);color:#000000;border-bottom:1px solid #000000;min-width:0}
-.e911 a{color:#000000}
-.e911 .txt{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
-#e911-route-banner{background:var(--p1);font-weight:bold}
-.gdlg{margin:auto;width:min(400px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid var(--text);background:var(--panel);color:var(--text)}
-.gdlg::backdrop{background:#000000}
-.gdlg-body{display:flex;flex-direction:column;gap:4px;padding:0 6px 4px;margin:0}
-.gdlg-body>h3{margin:0 -6px}
-.gdlg-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+#cord{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#cord path{fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round}
+.box{background:#fff;border-radius:24px;padding:20px 24px;margin:0 0 16px}
+.box>:last-child{margin-bottom:0}
+.box>.field:first-child{margin-top:0}
+.box>.line:first-child{margin-top:-10px}
+.box>.line:last-child{margin-bottom:-10px}
+h1+.box{margin-top:18px}
+.line,.kvrow{display:flex;gap:16px;align-items:center;justify-content:space-between;width:100%;padding:14px 0;border-top:1px solid var(--line);min-height:60px;text-decoration:none;text-align:left}
+.line:first-child,.kvrow:first-child{border-top:0}
+.line>:first-child{flex:1;min-width:0}
+.line strong{display:block}
+.line small{display:block;color:var(--mid);font-size:16px}
+a.line:hover strong{text-decoration:underline}
+a.line::after{content:'\203A';font-size:26px;line-height:1;color:var(--mid);flex:none}
+.line svg.set{width:46px;flex:none;margin:0}
+.val,.kvrow dd,.kvrow .v{color:var(--mid);text-align:right;margin:0;min-width:0;overflow-wrap:anywhere}
+.val.bad,.st.p1{color:var(--bad);font-weight:700}
+.val.live,.st.live{color:var(--live);font-weight:700}
+.st.p2{font-weight:700;background:#ffe08a;color:var(--ink);border-radius:8px;padding:1px 8px}
+.big{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
+.line select{width:auto;max-width:52%;font-size:17px;padding:8px 12px;min-height:46px;text-overflow:ellipsis}
+.dot{width:16px;height:16px;border-radius:50%;flex:none!important;border:1px solid #0003}
+.kv{margin:0}
+.kvrow{min-height:48px;padding:10px 0}
+.kvrow dt{flex:none;max-width:50%}
+.sw{width:58px;height:34px;border-radius:99px;background:#6f8496;position:relative;flex:none}
+.sw::after{content:'';position:absolute;width:26px;height:26px;border-radius:50%;background:#fff;left:4px;top:4px;transition:left .15s}
+.sw[aria-checked=true]{background:var(--live)}
+.sw[aria-checked=true]::after{left:28px}
+.tricks{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;margin-top:24px}
+.tricks .box{margin:0}
+.tricks h2{margin:0 0 4px}
+.dial{font-size:40px;font-weight:800;letter-spacing:.02em;line-height:1.1;font-variant-numeric:tabular-nums;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 18px}
+.chips:empty{display:none}
+.chips button{background:#fff;border-radius:99px;padding:10px 18px;min-height:46px;font-weight:600}
+.box .chips button{background:var(--sky)}
+.chips button[aria-pressed=true],.box .chips button[aria-pressed=true]{background:var(--ink);color:#fff}
+.cols{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0 22px}
+.cols button{width:48px;height:48px;border-radius:50%;border:4px solid #fff;box-shadow:0 0 0 1px #8299a9}
+.cols button[aria-pressed=true]{border-color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+.two .art{text-align:center}
+.two .art svg.set{max-width:400px}
+.two .art b{display:block;font-size:22px;margin-top:14px;overflow-wrap:anywhere}
+.one{display:grid;grid-template-columns:240px minmax(0,1fr);gap:34px;align-items:start}
+.one{margin-top:18px}
+.one h2:first-child,.one .no-sbc>h2{margin-top:0}
+.one .side{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.qr{width:270px;max-width:100%;aspect-ratio:1;border-radius:24px;background:#fff;display:grid;place-items:center;text-align:center;font-weight:700;color:var(--mid);overflow:hidden}
+#add-wait{margin-top:14px}
+#add-way-scan+.msg+.box{margin-top:18px}
+.qr svg{width:100%;height:100%;display:block}
+.scroll{position:relative;overflow-x:auto;max-width:100%}
+table{border-collapse:collapse;width:100%}
+th,td{padding:10px 14px 10px 0;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+th{border-top:0;font-size:15px;font-weight:650;color:var(--mid);white-space:nowrap}
+td .btn,.line .btn{min-height:44px;padding:8px 16px}
+.row-btns{display:flex;flex-wrap:wrap;gap:8px}
+.mono,.term{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:15px}
+.mono{overflow-wrap:anywhere}
+.term{max-height:340px;overflow:auto;background:var(--ink);color:#e4edf4;border-radius:16px;padding:14px 16px;margin:14px 0 0}
+.term p{white-space:pre-wrap;overflow-wrap:anywhere}
+.term .hint{color:#b9c9d6}
+.wifi-net{display:flex;justify-content:space-between;gap:12px;width:100%;min-height:52px;padding:12px 0;border-top:1px solid var(--line);font-weight:650}
+.wifi-net .m{font-weight:400}
+dialog{border:0;border-radius:24px;padding:24px;background:#fff;color:var(--ink);width:min(460px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto}
+dialog::backdrop{background:#152238b3}
+dialog .btns{justify-content:flex-end;margin-top:20px}
 #confirm-d{white-space:pre-line;overflow-wrap:anywhere}
-#accept-d p{margin:0 0 4px;overflow-wrap:anywhere}
-#accept-t{color:var(--p1)}
-.toasts{position:fixed;left:6px;right:6px;bottom:36px;z-index:50;display:flex;flex-direction:column;align-items:flex-end;gap:0;pointer-events:none}
-.toasts>div{width:min(420px,100%)}
-.toasts .toast{position:static;z-index:auto;display:flex;align-items:flex-start;gap:6px;margin:0;min-height:var(--row);padding:4px 6px;border:1px solid var(--dim);font:400 12px/16px var(--f-ui);overflow-wrap:anywhere;white-space:normal;min-width:0;pointer-events:auto}
-.toasts .toast+.toast{border-top:0}
-.toast.st::before,.toast.st::after{content:none}
-.toast>.g::before{content:'[ '}
-.toast>.g::after{content:' ]'}
-.toast>span:nth-child(2){flex:1 1 auto;min-width:0}
-.toasts .toast .lnk{min-height:16px;height:16px;color:inherit}
-@media (forced-colors:active){[aria-pressed='true'],[aria-current],.tn[aria-current='page']{outline:2px solid CanvasText;outline-offset:-2px}
+.toasts{position:fixed;right:16px;bottom:16px;z-index:30;width:min(400px,calc(100vw - 32px))}
+.toast{display:block;width:100%;background:var(--ink);color:#fff;border-radius:16px;padding:14px 18px;margin-top:8px;font-weight:650;overflow-wrap:anywhere}
+.toast.err{background:#b3261a}
+.sbc .no-sbc{display:none}
+.ways{display:grid;gap:12px;margin:18px 0}
+.ways button{background:#fff;border-radius:22px;padding:18px 22px;min-height:76px}
+.ways button:hover{background:#eef5f9}
+.ways strong{display:block;font-size:20px;line-height:1.25}
+.ways small{color:var(--mid);font-size:16px}
+.steps{margin:0 0 18px;padding-left:24px}
+.steps li{margin:8px 0;padding-left:4px}
+@media(min-width:901px){.shelf:not(:has(.ph:nth-of-type(5))){grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.shelf:not(:has(.ph:nth-of-type(5))) .ph svg.set{max-width:210px}
+}
+@media(max-width:900px){html{scroll-padding-bottom:84px}
+.app{display:block}
+nav{position:fixed;inset:auto 0 0;background:#fff;flex-direction:row;padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:4px;z-index:8;border-top:1px solid var(--line)}
+nav b{display:none}
+nav a{flex:1;text-align:center;padding:12px 2px;font-size:15px}
+main{padding:22px 18px 110px;margin:auto}
+.shelf{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.toasts{bottom:84px}
+}
+@media(max-width:760px){.shelf{gap:22px 10px}
+.line:has(select),.line:has(.row-btns){flex-wrap:wrap}
+.line:has(.row-btns)>:first-child{flex-basis:100%}
+.cols{gap:8px}
+.cols button{width:44px;height:44px}
+.line select{width:100%;max-width:100%}
+.sos{padding:10px 10px 10px 16px;gap:10px;font-size:16px;line-height:1.3;margin-bottom:18px}
+.sos .btn{padding:8px 16px;min-height:44px}
+.two,.one{grid-template-columns:minmax(0,1fr);gap:22px}
+.wiz main{padding-top:22px}
+.two .art{order:-1}
+.two .art svg.set{max-width:130px}
+.two .art b{margin-top:4px}
+.two .art .m{display:none}
+.one svg.set{max-width:190px}
+.one .side{flex-direction:row;flex-wrap:wrap}
+.box{padding:16px 18px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}
+}
+@media(forced-colors:active){.sw,.btn,.chips button{border:2px solid ButtonText}
+.cols button,.dot,.sw,.sw::after,.chips button[aria-pressed=true],nav a[aria-current]{forced-color-adjust:none}
+.sw{background:Canvas}
+.sw::after{background:CanvasText;top:2px}
+.sw[aria-checked=true],.chips button[aria-pressed=true],.box .chips button[aria-pressed=true],nav a[aria-current]{background:Highlight;color:HighlightText}
+.sw[aria-checked=true]::after{background:HighlightText}
 }
 </style>
 </head>
 <body>
 <a class="sr skip" href="#main">Skip to content</a>
-<div class="alarm-bar" id="alarm-bar" role="region" aria-label="Unacknowledged alarms">
-<span id="alarm-state" class="st">&middot; IDLE</span>
-<button type="button" class="btn" id="alarm-ack">[ ACK ]</button>
-<span id="alarm-text" class="alarm-text" role="status"></span>
-</div>
-<div class="wrap">
-<header class="pagebar">
-<span class="pb-title" id="pb-title">pocket-dial</span>
-<span class="build" id="build">fw -</span>
-<span class="fill"></span>
-<span class="st" id="conn" role="status"><span class="g" id="conn-g" aria-hidden="true">&middot;</span><span id="conn-txt">connecting</span></span>
-<span class="build" id="sess">SESSION: LOGGED OUT</span>
-<span class="tag" id="role" hidden></span>
-<button type="button" class="btn" id="auth-btn">Log in</button>
-</header>
-<div class="e911" id="setup-banner" role="alert" style="display:none"></div>
-<div class="e911" id="e911-route-banner" role="alert" style="display:none"><span class="lbl-s">Emergency calling</span><span class="txt"><strong>Emergency calling is not configured.</strong> This system refuses 911 and 933 calls until a telephony provider (Interconnect) is set up. A SIP trunk never carries 911 or 933. Keep another way to call 911 near every phone. <a href="#trunks-numbers">Open Trunks &amp; numbers</a></span></div>
-<div class="e911" id="e911-banner" role="status" style="display:none"><span class="lbl-s">E911</span><span class="txt"><span id="e911-banner-text">A 911 call still routes out, but nobody on site is notified. No on-site notify extensions are set.</span> <a href="#security">Set the notify list in Security</a></span></div>
-<div class="status-strip" role="group" aria-label="System status">
-<span>Uptime <span class="well" id="s-uptime">-</span><span class="unit">h:m:s</span></span>
-<span>Address <span class="well" id="s-ip">-</span></span>
-<span>Phones <span class="well" id="s-phones">-</span><span class="unit">phones</span></span>
-<span>Calls <span class="well" id="s-calls">-</span><span class="unit">calls</span></span>
-</div>
 <div class="app" id="app">
-<nav class="nav" id="nav" aria-label="Sections">
-<ul class="nav">
-<li><a href="#overview" data-sec="overview"><span>Overview</span></a></li>
-<li><a href="#extensions" data-sec="extensions"><span>Extensions</span></a></li>
-<li><a href="#trunks-numbers" data-sec="trunks-numbers"><span>Trunks &amp; numbers</span></a></li>
-<li><a href="#routing" data-sec="routing"><span>Routing</span></a></li>
-<li><a href="#call-handling" data-sec="call-handling"><span>Call handling</span></a></li>
-<li><a href="#audio" data-sec="audio"><span>Audio</span></a></li>
-<li><a href="#security" data-sec="security"><span>Security</span></a></li>
-<li><a href="#maintenance" data-sec="maintenance"><span>Maintenance</span></a></li>
-<li><a href="#console" data-sec="console"><span>Live console</span></a></li>
-</ul>
+<nav id="nav" aria-label="Main">
+<b>Pocket-Dial</b>
+<a href="#phones" data-sec="phones">Phones</a>
+<a href="#calls" data-sec="calls">Calls</a>
+<a href="#codes" data-sec="codes">Dial codes</a>
+<a href="#settings" data-sec="settings">Settings</a>
 </nav>
 <main id="main" tabindex="-1">
-<div id="view-setup" hidden>
-<h2>First-time setup</h2>
-<p class="hint">Phones cannot register and SIP stays off until a real admin login is set. Step 1 signs in with the factory default login (<span class="mono">admin</span> / <span class="mono">admin</span>). Step 2 replaces it.</p>
-<form id="setup-login-form" class="form grp" autocomplete="on">
-<fieldset>
-<legend>Step 1 of 2: sign in with the factory login</legend>
-<div class="field"><label for="setup-login-user">Username</label><input id="setup-login-user" name="username" autocomplete="username" value="admin"></div>
-<div class="field"><label for="setup-login-pass">Password</label><input id="setup-login-pass" name="password" type="password" autocomplete="current-password"></div>
-<div class="btns"><button type="submit" class="btn btn-primary">Sign in</button></div>
-<p class="msg" id="setup-login-msg"></p>
-</fieldset>
-</form>
-<form id="setup-form" class="form grp" autocomplete="off" hidden>
-<fieldset>
-<legend>Step 2 of 2: set the admin login</legend>
-<div class="field"><label for="setup-user">Username <span class="req" aria-hidden="true">*</span></label><input id="setup-user" name="username" autocomplete="username" value="admin" required></div>
-<div class="field"><label for="setup-pass">Password, 8 or more characters <span class="req" aria-hidden="true">*</span></label><input id="setup-pass" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
-<div class="field"><label for="setup-pass2">Repeat password <span class="req" aria-hidden="true">*</span></label><input id="setup-pass2" type="password" autocomplete="new-password" required></div>
-<div class="field"><label for="setup-pin">DTMF PIN, 4 to 16 digits (optional; must not start with 11, 60, 69, 72, 73 or 80, the star codes that would fire first)</label><input id="setup-pin" name="dtmfPin" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,16}"></div>
-<div class="btns"><button type="submit" class="btn btn-primary">Save login</button></div>
+<div class="sos amber" id="offline" role="alert" hidden><span><b>Can’t reach the box.</b> Check that it has power and that you are on its network. This page keeps trying.</span></div>
+<div class="e911" id="setup-banner" role="alert" style="display:none"></div>
+<div class="sos" id="e911-route-banner" role="alert" style="display:none"><span><b>These phones can’t call 911.</b> Keep a cell phone close by.</span><a class="btn w" href="#emergency">Fix this</a></div>
+<div class="sos amber" id="e911-banner" role="status" style="display:none"><span id="e911-banner-text">A 911 call still routes out, but nobody on site is told when someone dials it.</span> <a class="btn w" href="#emergency">Choose who is told</a></div>
+<div id="view-setup" class="two" hidden>
+<div>
+<h1>Your own phone system. About five minutes.</h1>
+<p class="m">First, a password, so only you can change things.</p>
+<form id="setup-form" autocomplete="on">
+<label for="setup-pass"><b>Password</b></label>
+<input id="setup-pass" name="password" type="text" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="8 or more characters">
 <p class="msg" id="setup-msg"></p>
-</fieldset>
+<p class="m">Write it down. It’s shown here so you can check it. If you lose it, the only way back in is to erase the box.</p>
+<details>
+<summary>More choices (you can skip these)</summary>
+<div class="field"><label for="setup-user">Username</label><input id="setup-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin"></div>
+<div class="field"><label for="setup-pin">Keypad PIN, if you want one</label><input id="setup-pin" name="dtmfPin" type="text" inputmode="numeric" autocomplete="off" aria-describedby="setup-pin-h"></div>
+<p class="hint" id="setup-pin-h">For changing settings from a phone’s keypad. 4 to 16 digits, not starting with 11, 60, 69, 72, 73 or 80.</p>
+</details>
+<button type="submit" class="btn btn-primary" id="setup-save">Next</button>
 </form>
 </div>
-<section id="sec-overview" hidden tabindex="-1" aria-label="Overview">
-<div class="sec-head">
-<span class="unit" style="margin:0">MAIN &middot; overview</span>
-<button type="button" class="rbtn" onclick="refreshNow()" title="Refresh now">REFRESH</button>
+<div class="art" id="setup-art"></div>
 </div>
-<fieldset>
-<legend>Annunciator</legend>
-<div class="annunciator" role="group" aria-label="Annunciator">
-<div class="tile" id="tile-heap"><div>HEAP</div><div class="st" id="st-heap">· WAIT</div></div>
-<div class="tile" id="tile-pool"><div>POOL</div><div class="st" id="st-pool">· WAIT</div></div>
-<div class="tile" id="tile-e911"><div>E911</div><div class="st" id="st-e911">· WAIT</div></div>
-<div class="tile" id="tile-ota"><div>OTA</div><div class="st" id="st-ota">· WAIT</div></div>
-<div class="tile" id="tile-wdt"><div>WDT</div><div class="st" id="st-wdt">· WAIT</div></div>
-<div class="tile" id="tile-setup"><div>SETUP</div><div class="st" id="st-setup">· WAIT</div></div>
-<div class="tile" id="tile-nvs"><div>NVS</div><div class="st" id="st-nvs">· WAIT</div></div>
+<div id="need-login" hidden><h1>Log in to see this</h1><button class="btn btn-primary" onclick="openLogin('')">Log in</button></div>
+<section id="sec-phones" hidden tabindex="-1" aria-label="Phones">
+<h1 id="shelf-title">One moment…</h1>
+<p class="sr" id="shelf-say" role="status"></p>
+<p class="m" id="shelf-hint"></p>
+)html0";
+
+static const char PD_HTML_1[] =
+R"html1(<button class="btn btn-primary" id="shelf-login" hidden onclick="openLogin('')">Log in</button>
+<div class="shelf" id="shelf"><svg id="cord" aria-hidden="true"></svg></div>
+</section>
+<section id="sec-add" hidden tabindex="-1" aria-label="Set up a phone" data-under="phones">
+<div class="two">
+<div>
+<p class="m step" id="add-step"></p>
+<div id="add-1">
+<h1 id="add-title">Now, your first phone</h1>
+<label for="add-name"><b>What should we call it?</b></label>
+<input id="add-name" type="text" maxlength="20" placeholder="Kitchen" autocomplete="off">
+<div class="chips" id="add-ideas" role="group" aria-label="Name ideas"></div>
+<b id="add-cols-t">Pick its color</b>
+<div class="cols" id="add-cols" role="group" aria-labelledby="add-cols-t"></div>
+<details>
+<summary>Its number is <span id="add-num"></span></summary>
+<div class="field"><label for="add-ext">Other phones dial this to reach it</label><input id="add-ext" type="text" inputmode="numeric" autocomplete="off" maxlength="6"></div>
+</details>
+<p class="msg" id="add-msg"></p>
+<div class="btns"><button class="btn btn-primary" id="add-next">Next</button><button class="btn w" data-go="phones">Not now</button></div>
 </div>
-</fieldset>
+<div id="add-2" hidden>
+<button class="back" id="add-back">Back</button>
+<h1 id="add-code-title"></h1>
+<p class="m" id="add-code-why"></p>
+<div class="ways" id="add-which">
+<button data-way="here"><strong>This phone, the one I’m holding</strong><small>Set it up right here</small></button>
+<button data-way="scan"><strong>A cell phone or tablet</strong><small>It scans a code</small></button>
+<button data-way="desk"><strong>A desk phone</strong><small>You type three things into it</small></button>
+</div>
+<div class="box" id="add-way-here" hidden>
+<h2>1. Get the free Linphone app</h2>
+<p class="m">Already have it? Go to step 2.</p>
+<div class="btns"><a class="btn" href="https://apps.apple.com/app/linphone/id360065638" target="_blank" rel="noopener">iPhone</a><a class="btn" href="https://play.google.com/store/apps/details?id=org.linphone" target="_blank" rel="noopener">Android</a></div>
+<p class="hint">If the store won’t open, you’re on the box’s own Wi-Fi, which has no internet. Use your normal Wi-Fi or cell data to get the app, then join the box’s Wi-Fi again and come back here.</p>
+<h2>2. Set it up</h2>
+<p class="m">This opens Linphone and fills everything in.</p>
+<a class="btn btn-primary" id="add-link" href="#add">Set up this phone</a>
+</div>
+<div id="add-way-scan" hidden>
+<ol class="steps">
+<li><b>Get the free Linphone app</b> on that phone, from the App Store or Play Store.</li>
+<li><b>Join it to the same Wi-Fi</b> as this box.</li>
+<li><b>Open its camera</b> and point it here.</li>
+</ol>
+<div class="qr" id="add-qr"></div>
+</div>
+<div class="box" id="add-way-desk" hidden>
+<p class="m">Type these into the phone’s own settings. Some phones call the username an account or an extension.</p>
+<div class="line"><span>Server</span><b class="mono" id="add-server"></b></div>
+<div class="line"><span>Username</span><b class="mono" id="add-user"></b></div>
+<div class="line"><span>Password</span><b class="mono" id="add-pass"></b></div>
+</div>
+<p class="msg" id="add-code-msg"></p>
+<div class="box" id="add-slow" hidden>
+<h2>Taking a while? Check these</h2>
+<div class="line"><span id="add-slow-app"><strong>Is the Linphone app on that phone?</strong><small>It won’t work without it</small></span></div>
+<div class="line"><span><strong>Is it on the same network as this box?</strong><small>Not cell data, and not a guest Wi-Fi</small></span></div>
+<div class="line" id="add-slow-new"><span><strong>Did the page on the phone say the code is too old?</strong><small>A code works for 15 minutes</small></span><button class="btn" id="add-new-code">New code</button></div>
+</div>
+<p class="m" id="add-wait" role="status"></p>
+<div class="btns"><button class="btn w" id="add-ring" hidden>Ring it</button><button class="btn w" id="add-later">Finish later</button></div>
+</div>
+<div id="add-3" hidden>
+<h1 id="add-ring-title"></h1>
+<p class="m" id="add-ring-text"></p>
+<div class="btns"><button class="btn btn-primary" id="add-yes">I heard myself</button><button class="btn w" id="add-no">I didn’t</button></div>
+</div>
+<div id="add-4" hidden>
+<h1 id="add-help-title"></h1>
+<p class="msg" id="add-help-msg"></p>
+<div class="box" id="add-help-ring">
+<div class="line"><span><strong>Did the phone ring?</strong><small>If not, open the app on it and keep it on the screen. Some phones put it to sleep when the screen goes dark.</small></span></div>
+<div class="line"><span><strong>Did it ask to allow calls or notifications?</strong><small>Say yes. After that it’s in the phone’s settings, under the app.</small></span></div>
+<div class="line"><span><strong>It rang, but you missed it?</strong><small>Just try again</small></span></div>
+</div>
+<div class="box" id="add-help-sound">
+<div class="line"><span><strong>Turn the volume up</strong><small>On the phone itself, during the call</small></span></div>
+<div class="line"><span><strong>Let the app use the microphone</strong><small>The phone asks the first time. After that it’s in the phone’s settings, under the app.</small></span></div>
+<div class="line"><span><strong>Check it’s on the same Wi-Fi</strong><small>Not on cell data, and not on a guest network</small></span></div>
+</div>
+<div class="btns"><button class="btn btn-primary" id="add-again">Ring it again</button><button class="btn w" id="add-skip">Finish anyway</button></div>
+</div>
+</div>
+<div class="art" id="add-art"></div>
+</div>
+</section>
+<section id="sec-phone" hidden tabindex="-1" aria-label="Phone" data-under="phones">
+<button class="back" data-go="phones">All phones</button>
+<p class="m" id="one-none" hidden>That phone isn’t here any more.</p>
+<div id="one-body">
+<h1 id="one-name" tabindex="-1">Phone</h1>
+<p class="m" id="one-line" role="status"></p>
+<p class="msg" id="one-msg"></p>
+<div class="one">
+<div>
+<div id="one-art"></div>
+<div class="side">
+<button class="btn w" id="one-ring" data-needs="login">Ring it now</button>
+<button class="btn w" id="one-code" data-needs="login">Show setup code</button>
+<button class="btn w" id="one-hang" data-needs="login" hidden>Hang up its call</button>
+</div>
+</div>
+<div>
+<div class="no-sbc">
+<h2>When someone calls</h2>
+<div class="box">
+<div class="line"><span><strong>Do not disturb</strong><small>Calls won’t ring this phone</small></span><button class="sw" role="switch" id="one-dnd" aria-label="Do not disturb" data-needs="login"></button></div>
+<div class="line"><span><strong>Send every call somewhere else</strong><small>Good for when you’re away</small></span><select id="one-always" aria-label="Send every call somewhere else" data-needs="login"></select></div>
+<div class="line"><span><strong>Ring for</strong><small>How long before giving up</small></span><select id="one-timeout" aria-label="Ring for" data-needs="login"></select></div>
+<div class="line"><span><strong>If nobody answers</strong><small>After it stops ringing</small></span><select id="one-noanswer" aria-label="If nobody answers" data-needs="login"></select></div>
+<div class="line"><span><strong>If it’s busy</strong><small>Already on another call</small></span><select id="one-busy" aria-label="If it’s busy" data-needs="login"></select></div>
+<div class="line"><span><strong>Ring for outside calls</strong><small>Calls coming in from regular phone numbers</small></span><button class="sw" role="switch" id="one-outside" aria-label="Ring for outside calls" data-needs="login"></button></div>
+<div id="one-other" hidden>
+<div class="field"><label for="one-other-num" id="one-other-label">Send to which number?</label><input id="one-other-num" type="text" inputmode="tel" autocomplete="off" aria-describedby="one-other-msg"></div>
+<p class="msg" id="one-other-msg"></p>
+<div class="btns"><button class="btn btn-primary" id="one-other-save">Save</button><button class="btn w" id="one-other-no">Cancel</button></div>
+</div>
+</div>
+</div>
+<h2>Voicemail</h2>
+<div class="box">
+<div class="line"><span><strong>Take messages</strong><small id="one-vm-hint"></small></span><button class="sw" role="switch" id="one-vm" aria-label="Take messages" data-needs="login"></button></div>
+<div class="line" id="one-vm-how"><span><strong>Listen to messages</strong><small>Dial this from the phone itself</small></span><b class="big">796</b></div>
+</div>
+<h2>Password</h2>
+<div class="box">
+<div class="line" id="one-pw-on"><span><strong>Password is on</strong><small>Only a phone that has it can use this number</small></span><span class="row-btns"><button class="btn w" id="one-pw-change" data-needs="login">Change</button><button class="btn w" id="one-pw-off" data-needs="login">Turn off</button></span></div>
+<div id="one-pw-form">
+<p id="one-pw-why"></p>
+<label for="one-pw"><b>New password</b></label>
+<div class="btns" style="margin:8px 0 0"><input id="one-pw" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="8 or more characters" style="flex:1 1 220px;width:auto"><button class="btn w" id="one-pw-make">Make one for me</button></div>
+<div class="btns"><button class="btn btn-primary" id="one-pw-save" data-needs="login">Save password</button><button class="btn w" id="one-pw-cancel" hidden>Cancel</button></div>
+</div>
+<p class="msg" id="one-pw-msg"></p>
+</div>
+<h2>Name and color</h2>
+<div class="box">
+<label for="one-new"><b>What should we call it?</b></label>
+<div class="btns" style="margin:8px 0 16px"><input id="one-new" type="text" maxlength="20" autocomplete="off" style="flex:1 1 200px;width:auto"><button class="btn w" id="one-new-save" data-needs="login">Save name</button></div>
+<b id="one-cols-t">Pick its color</b>
+<div class="cols" id="one-cols" role="group" aria-labelledby="one-cols-t"></div>
+<p class="hint" id="one-addr"></p>
+</div>
+<p class="hint" id="one-remove-why">A phone you remove can’t call anyone, 911 included, until you set it up again.</p>
+<button class="btn bad" id="one-remove" aria-describedby="one-remove-why" data-needs="login">Remove this phone</button>
+</div>
+</div>
+</div>
+</section>
+<section id="sec-calls" hidden tabindex="-1" aria-label="Calls">
+<h1>Calls</h1>
+<p class="m">Who called who, newest first.</p>
+<div id="calls-now-box" hidden><h2>Right now</h2><div class="box" id="calls-now" role="list"></div></div>
+<h2 id="calls-then" hidden>Earlier</h2>
+<div class="box" id="calls-list"></div>
+<p class="msg" id="calls-msg"></p>
+<p class="hint">The box keeps the latest calls only. If it is very busy it can miss one, so a short list does not prove nobody called.</p>
+</section>
 )html1";
 
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 static const char PD_HTML_2[] =
-R"html2(<fieldset role="group" aria-label="Signal path">
-<legend>Signal path</legend>
-<div class="sigpath">
-<div class="pane">
-<span class="lbl">WAN UDP:5060</span>
-<div><span class="unit" style="margin:0">rx</span></div>
-<div><span class="well" id="ov-bus-rx">—</span><span class="unit">pkts</span></div>
-<div><span class="unit" style="margin:0">drop</span></div>
-<div><span class="well" id="ov-bus-drop">—</span><span class="unit">pkts</span></div>
+R"html2(<section id="sec-codes" hidden tabindex="-1" aria-label="Dial codes">
+<h1>Things you can dial</h1>
+<p class="m">These work from any of your phones.</p>
+<div class="tricks">
+<div class="box"><div class="dial">999</div><h2>Ring every phone</h2><p class="m">Good for “dinner’s ready.” Whoever picks up first gets the call.</p></div>
+<div class="box"><div class="dial">777</div><h2>Hear yourself</h2><p class="m">Checks that a phone’s sound works.</p></div>
+<div class="box"><div class="dial">700</div><h2>Park a call</h2><p class="m">While talking, transfer the call to 700. Then dial 700 from any other phone to pick it up. 701 to 709 work too.</p></div>
+<div class="box"><div class="dial">796</div><h2>Listen to your messages</h2><p class="m">Works on any phone with voicemail turned on.</p></div>
+<div class="box"><div class="dial">888</div><h2>Talk in a group</h2><p class="m">Everyone who dials 888 is in the same call.</p></div>
+<div class="box"><div class="dial">*60</div><h2>Do not disturb</h2><p class="m">Press it during any call. *80 turns it back off.</p></div>
+<div class="box"><div class="dial">*69</div><h2>Who called last?</h2><p class="m">Press it during any call, such as one to 777, to find the last number that called this phone.</p></div>
+<div class="box"><div class="dial">933</div><h2>Check your 911 address</h2><p class="m">With an outside line, a recording reads your address back. It never calls 911.</p></div>
 </div>
-<div class="bus-w" id="bus-a" aria-hidden="true"></div>
-<div class="pane">
-<span class="lbl">SIP CORE</span>
-<div><span class="unit" style="margin:0">calls</span></div>
-<div><span class="well" id="ov-bus-sess">—</span><span class="unit">calls</span></div>
-<div><span class="unit" style="margin:0">parked</span></div>
-<div><span class="well" id="ov-bus-park">—</span><span class="unit">calls</span></div>
+</section>)html2";
+#endif
+
+static const char PD_HTML_3[] =
+R"html3(
+<section id="sec-settings" hidden tabindex="-1" aria-label="Settings">
+<h1>Settings</h1>
+<h2>Safety</h2>
+<div class="box">
+<a class="line" href="#emergency" data-sec="emergency"><span><strong>911 calls</strong><small>Needs an outside phone line</small></span><span class="val" id="set-911">…</span></a>
+<a class="line" href="#wireless" data-sec="wireless" id="set-wifi-line"><span><strong>Lock the Wi-Fi</strong><small>Without this, anyone nearby can join and listen in</small></span><span class="val" id="set-wifi">…</span></a>
+<a class="line" href="#devices" data-sec="devices"><span><strong>Who can join</strong><small>Let new phones connect, or only the ones you know</small></span><span class="val" id="set-join">…</span></a>
 </div>
-<div class="bus-w" id="bus-b" aria-hidden="true"></div>
-<div class="pane">
-<span class="lbl">EXT MATRIX</span>
-<div><span class="unit" style="margin:0">reg</span></div>
-<div><span class="well" id="ov-bus-reg">—</span><span class="unit">ext</span></div>
-<div><span class="unit" style="margin:0">dnd</span></div>
-<div><span class="well" id="ov-bus-dnd">—</span><span class="unit">ext</span></div>
+<h2>Calling</h2>
+<div class="box">
+<a class="line" href="#trunks-numbers" data-sec="trunks-numbers"><span><strong>Outside line</strong><small>Call regular phone numbers</small></span><span class="val" id="set-line">…</span></a>
+<a class="line" href="#routing" data-sec="routing"><span><strong>Dialing out</strong><small>Which numbers go to the outside line</small></span><span class="val" id="set-rules"></span></a>
+<a class="line" href="#call-handling" data-sec="call-handling"><span><strong>Ring phones together</strong><small>One number that rings several phones</small></span><span class="val" id="set-groups"></span></a>
+<a class="line" href="#audio" data-sec="audio"><span><strong>Hold music</strong><small>What people hear while they wait</small></span><span class="val"></span></a>
 </div>
+<h2>This box</h2>
+<div class="box">
+<a class="line" href="#security" data-sec="security"><span><strong>Password</strong><small>For changing these settings</small></span><span class="val"></span></a>
+<a class="line" href="#updates" data-sec="updates"><span><strong>Updates</strong><small>Put new software on the box, or restart it</small></span><span class="val" id="set-version"></span></a>
+<a class="line" href="#backup" data-sec="backup"><span><strong>Save a backup</strong><small>Phones, names and settings</small></span><span class="val"></span></a>
+<a class="line" href="#email" data-sec="email"><span><strong>Email alerts</strong><small>Where the box sends mail from</small></span><span class="val"></span></a>
+<a class="line" href="#console" data-sec="console"><span><strong>Health and logs</strong><small>If someone is helping you fix a problem</small></span><span class="val" id="set-health">…</span></a>
+<a class="line" href="#reset" data-sec="reset"><span><strong>Start over</strong><small>Erases everything</small></span><span class="val"></span></a>
 </div>
-</fieldset>
-<fieldset>
-<legend>Readouts</legend>
-<dl class="kv">
-<dt>Packets</dt>
-<dd>
-<svg width="70" height="20" viewBox="0 0 70 20" aria-hidden="true" focusable="false"><polyline id="sparkline" points=""></polyline></svg>
-<span class="well" id="ov-pkts">—</span><span class="unit">pkts</span>
-</dd>
-<dt>Jacks</dt>
-<dd><span class="well" id="ov-jacks">—</span><span class="unit">ext</span></dd>
-<dt>SBC mode</dt>
-<dd id="ov-mode">loading&hellip;</dd>
-<dt>E911 notify</dt>
-<dd><span class="well" id="ov-notify">&mdash;</span><span class="unit">ext</span> <span class="unit" id="ov-notify-note">loading&hellip;</span></dd>
-<dt>Firmware</dt>
-<dd id="ov-fw-part">loading&hellip;</dd>
-<dt>Verify</dt>
-<dd><span class="st" id="ov-fw-verify">&middot; WAIT</span></dd>
-</dl>
-</fieldset>
-<div class="bay-face" id="board-wrap">
-<div class="bay-title"><span>Jack Board</span><span><span class="well" id="board-cap">—</span><span class="unit">ext</span></span></div>
-<div id="jacks" class="jacks" role="group" aria-label="Extensions"></div>
-<div class="legend">
-<span class="item"><span class="swatch sw-idle"></span>idle</span>
-<span class="item"><span class="swatch sw-ringing"></span>ringing</span>
-<span class="item"><span class="swatch sw-active"></span>active</span>
-<span class="item"><span class="swatch sw-parked"></span>parked</span>
-<span class="item"><span class="swatch sw-alert"></span>unavail</span>
+<button class="btn w" id="auth-btn">Log in</button>
+</section>
+<section id="sec-emergency" hidden tabindex="-1" aria-label="911 calls" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1 id="sos-title">Make 911 work</h1>
+<p class="m">Your phones can call each other on their own. To reach 911 they need an outside line, and you have to sign up for one yourself. Right now the only kind that works is a 3CX phone system that has a phone provider.</p>
+<div class="box" id="sos-none"><b>Don’t have that? Then leave this as it is, and keep a cell phone close by for emergencies.</b> The red strip stays, so nobody forgets.</div>
+<div class="box">
+<div class="line"><span><strong>1. Connect your outside line</strong><small id="sos-route">Sign in with the details your provider gave you</small></span><a class="btn w" href="#trunks-numbers">Open</a></div>
+<div class="line"><span><strong>2. Give your provider your street address</strong><small>They pass it to 911, so help is sent to the right place. This box can’t do that for you.</small></span></div>
+<div class="line"><span><strong>3. Choose who is told</strong><small id="sos-told">When someone dials 911, these phones get an alert</small></span></div>
+<div class="line"><span><strong>4. Test it: dial 933</strong><small>A recording reads your address back. It never calls 911.</small></span></div>
 </div>
+<p><b>Until all four are done, use a cell phone for emergencies.</b> Even then, this page can’t prove that 911 works. Dial 933 to check.</p>
+<div id="sos-form">
+<h2>Who is told</h2>
+<div class="box">
+<p class="m">These phones get an alert when someone dials 911, so someone can meet the ambulance.</p>
+<div class="chips" id="e911-pick" role="group" aria-label="Phones that get an alert when someone dials 911"></div>
+<details><summary>Type numbers instead</summary><div class="field"><label for="e911-exts">Phone numbers to alert</label><input id="e911-exts" type="text" autocomplete="off" placeholder="1001, 1002"></div></details>
+<div class="field"><label for="e911-callback">Number 911 can call you back on</label><input id="e911-callback" type="text" inputmode="tel" autocomplete="off"></div>
+<div class="field"><label for="e911-location">Where this box is</label><input id="e911-location" type="text" autocomplete="off" placeholder="12 Oak Street, back office"></div>
+<p class="hint">This goes in the alert. It is not sent to 911.</p>
+<div class="btns"><button class="btn btn-primary" id="e911-save" disabled onclick="saveE911()">Save</button></div>
+<div class="msg" id="e911-msg"></div>
 </div>
-<div class="panel" id="ov-cdr">
-<div class="bay-title"><span>Recent calls</span><span><span class="well" id="cdr-count">—</span><span class="unit">calls</span> <span id="cdr-summary"></span></span></div>
-<p class="hint"><span id="cdr-note">Loading&hellip;</span> <a href="#console">Open Live console</a></p>
 </div>
 </section>
-<section id="sec-extensions" hidden tabindex="-1" aria-label="Extensions">
-<div class="tabs" role="group" aria-label="Extensions and devices"><button type="button" data-sec="extensions">Extensions</button><button type="button" data-sec="devices">Devices</button></div>
-<h2>Extensions</h2>
-<p class="hint">Extensions come from Learn or zero-touch. This page does not create, rename or delete them.</p>
-<div class="callout" id="ext-gate" hidden><span class="st">· VIEW ONLY</span> Log in to change extension settings.</div>
-<div class="cards as-list" id="ext-cards"></div>
-<div class="gempty" id="ext-empty"><p id="ext-empty-text">Loading extensions.</p></div>
-<div class="msg" id="ext-msg"></div>
-<h2>Registration and Learn</h2>
-<div class="callout"><p>
-<strong>Learn</strong> adopts an unknown phone on first contact and
-locks the extension to that device on its next registration,
-if no other phone claimed it first. Until then,
-or if the phone is on another subnet or shares a router's MAC with other
-phones, another phone can register on the same extension.
-</p></div>
-<p class="hint">The adopted-phone roster, Forget and Forget all learned are in <a href="#devices">Devices</a>.</p>
-</section>
-<section id="sec-devices" hidden tabindex="-1" aria-label="Devices">
-<div class="tabs" role="group" aria-label="Extensions and devices"><button type="button" data-sec="extensions">Extensions</button><button type="button" data-sec="devices">Devices</button></div>
-<h2>Devices</h2>
-<p class="hint">Registration, SIP PnP and zero-touch for phones on this board. State is read when you open this section; use Refresh to read it again.</p>
-<h3 class="sect-t">Registration</h3>
-<dl class="kv">
-<div class="kvrow"><div><dt>Current mode</dt><dd id="reg-mode-cur">—</dd></div></div>
-</dl>
-<div class="btns">
-<div class="field">
-<label for="reg-mode">Registration mode</label>
-<select id="reg-mode">
-<option value="learn">Learn: adopt new phones on first contact</option>
-<option value="secure" disabled>Secure: digest auth required</option>
-</select>
+<section id="sec-devices" hidden tabindex="-1" aria-label="Who can join" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Who can join</h1>
+<div id="reg-out" hidden><p>Log in to see this.</p><button class="btn btn-primary" onclick="openLogin('')">Log in</button></div>
+<div id="reg-in">
+<h2>New phones</h2>
+<div class="box">
+<div role="radiogroup" aria-label="Which phones can join" id="reg-mode">
+<label class="opt"><input type="radio" name="reg-mode" value="learn"><span><strong>Let new phones in</strong><small>Easy, and fine at home. The first phone to ask for a number gets it.</small></span></label>
+<label class="opt"><input type="radio" name="reg-mode" value="secure"><span><strong>Only phones with a password</strong><small id="reg-secure-why">Safer for a shop. Phones that have none stop working until you set one on their page.</small></span></label>
 </div>
-<button class="btn btn-primary" onclick="devSaveMode()">Apply mode</button>
-</div>
-<div class="hint" id="reg-secure-why">Secure needs a SIP password (not yet supported).</div>
+<details><summary>How a number is kept for one phone</summary>
+<div class="hint"><strong>Learn</strong> adopts an unknown phone on first contact, and locks the extension to that device on its next registration. A phone on another subnet can’t be locked. It protects a number if no other phone claimed it first. For real protection, set a password on the phone’s own page.</div>
+</details>
+<div class="btns"><button class="btn btn-primary" id="reg-mode-save" onclick="devSaveMode()">Save</button><span class="m">Now: <span id="reg-mode-cur">—</span></span></div>
 <div class="msg" id="reg-msg"></div>
-<h3 class="sect-t">Adopted devices</h3>
-<div class="hint" id="reg-roster-note">
-Phones seen while in Learn mode. <strong>Secure</strong> locks one to its
-extension and starts enforcing digest auth for it; <strong>Forget</strong> drops
-the record so the phone is re-adopted on its next registration. A
-<strong>locked</strong> row is bound to its phone's MAC. A
-<strong>shared</strong> row (a NAT router, or a phone moved while unlocked)
-never locks: Forget it so the right phone can lock.
 </div>
-<div class="scroll">
-<table class="data" id="reg-roster">
-<thead><tr><th>Extension</th><th>MAC</th><th>State</th><th><span class="sr">Action</span></th></tr></thead>
+<h2 id="reg-known" tabindex="-1">Phones this box remembers</h2>
+<div class="box">
+<p class="m"><strong>Forget</strong> makes the box let go of a phone, so another one can take its number.</p>
+<details><summary>What locked and shared mean</summary><div class="hint" id="reg-roster-note">A <strong>locked</strong> number belongs to that one phone. A <strong>shared</strong> one (a NAT router, or a phone moved while unlocked) never locks: forget it so the right phone can lock.</div></details>
+<div class="scroll"><table id="reg-roster">
+<thead><tr><th>Phone</th><th>Device ID</th><th>State</th><th><span class="sr">Action</span></th></tr></thead>
 <tbody id="reg-roster-body"></tbody>
-</table>
+</table></div>
+<div class="btns"><button class="btn" onclick="devicesShown()">Refresh</button><button class="btn" id="reg-forget-all" aria-disabled="true" onclick="devForgetLearned()">Forget all</button></div>
 </div>
-<div class="btns">
-<button class="btn" onclick="devicesShown()">Refresh</button>
-<button class="btn" id="reg-forget-all" aria-disabled="true" onclick="devForgetLearned()" aria-label="[ ARM ] Forget all learned">[ ARM ] Forget all</button>
-</div>
-<h3 class="sect-t">SIP PnP</h3>
-<dl class="kv">
-<div class="kvrow"><div><dt>Current mode</dt><dd id="pnp-mode-cur">—</dd></div></div>
-<div class="kvrow"><div><dt>Listening</dt><dd id="pnp-listening">—</dd></div></div>
-<div class="kvrow"><div><dt>Socket errno</dt><dd><span class="well" id="pnp-errno">—</span><span class="unit">errno</span></dd></div></div>
-<div class="kvrow"><div><dt>Netmask</dt><dd id="pnp-netmask" class="mono">—</dd></div></div>
-<div class="kvrow"><div><dt>Datagrams</dt><dd><span class="well" id="pnp-rx-dgram">—</span><span class="unit">datagrams</span></dd></div></div>
-<div class="kvrow"><div><dt>Off subnet</dt><dd><span class="well" id="pnp-rx-off">—</span><span class="unit">datagrams</span></dd></div></div>
-<div class="kvrow"><div><dt>Not PnP</dt><dd><span class="well" id="pnp-rx-notpnp">—</span><span class="unit">datagrams</span></dd></div></div>
-<div class="kvrow"><div><dt>Answered</dt><dd><span class="well" id="pnp-rx-answered">—</span><span class="unit">datagrams</span></dd></div></div>
-</dl>
-<div class="btns">
-<div class="field">
-<label for="pnp-mode">PnP mode</label>
+<details>
+<summary>Setting up many desk phones at once</summary>
+<h2>Find desk phones</h2>
+<div class="box">
+<p class="m">Some desk phones ask the network for their settings when they start (SIP PnP). This box can list them, or answer them.</p>
+<div class="field"><label for="pnp-mode">When a desk phone asks</label>
 <select id="pnp-mode">
-<option value="off">Off (default): nothing is parsed or recorded</option>
-<option value="discover">Discover: phones are recorded, never answered</option>
-<option value="provision">Provision: answers snom and Yealink phones this board has a config for</option>
-</select>
-</div>
-<button class="btn btn-primary" id="pnp-apply" onclick="devSavePnp()">Apply PnP mode</button>
-</div>
-<div class="hint">Only phones on this board's own subnet are recorded or answered.</div>
+<option value="off">Ignore it (normal)</option>
+<option value="discover">List it, but don’t answer</option>
+<option value="provision">Answer snom and Yealink phones this box knows</option>
+</select></div>
+<p class="hint">Only phones on this box’s own network are listed or answered.</p>
+<div class="btns"><button class="btn btn-primary" id="pnp-apply" onclick="devSavePnp()">Save</button><span class="m">Now: <span id="pnp-mode-cur">—</span></span></div>
 <div class="msg" id="pnp-msg"></div>
-<div class="scroll">
-<table class="data" id="pnp-roster">
-<thead><tr><th>MAC</th><th>Vendor</th><th>Model</th><th>Version</th><th>IP</th><th>Seen</th><th>Last seen</th><th>Notified</th></tr></thead>
+<div class="scroll"><table id="pnp-roster">
+<thead><tr><th>Hardware address</th><th>Maker</th><th>Model</th><th>Version</th><th>IP</th><th>Seen</th><th>Last seen</th><th>Notified</th></tr></thead>
 <tbody id="pnp-body"></tbody>
-</table>
-</div>
-<h3 class="sect-t">Zero-touch claim window</h3>
+</table></div>
 <dl class="kv">
-<div class="kvrow"><div><dt>Window</dt><dd id="zt-state">—</dd></div></div>
-<div class="kvrow"><div><dt>Range</dt><dd id="zt-range">—</dd></div></div>
-<div class="kvrow"><div><dt>Seconds left (at last read)</dt><dd><span class="well" id="zt-secs">—</span><span class="unit">s</span></dd></div></div>
-<div class="kvrow"><div><dt>Unclaimed</dt><dd><span class="well" id="zt-unclaimed">—</span><span class="unit">ext</span></dd></div></div>
-<div class="kvrow"><div><dt>Free in range</dt><dd><span class="well" id="zt-free">—</span><span class="unit">ext</span></dd></div></div>
-<div class="kvrow"><div><dt>Refusals</dt><dd><span class="well" id="zt-refusals">—</span><span class="unit">refusals</span></dd></div></div>
-<div class="kvrow"><div><dt>Last refusal</dt><dd id="zt-lastref">—</dd></div></div>
-<div class="kvrow"><div><dt>Learn only</dt><dd id="zt-learnonly">—</dd></div></div>
+<div class="kvrow"><dt>Listening</dt><dd id="pnp-listening">—</dd></div>
+<div class="kvrow"><dt>Socket error</dt><dd id="pnp-errno">—</dd></div>
+<div class="kvrow"><dt>Network mask</dt><dd id="pnp-netmask">—</dd></div>
+<div class="kvrow"><dt>Messages seen</dt><dd id="pnp-rx-dgram">—</dd></div>
+<div class="kvrow"><dt>From another network</dt><dd id="pnp-rx-off">—</dd></div>
+<div class="kvrow"><dt>Not a setup request</dt><dd id="pnp-rx-notpnp">—</dd></div>
+<div class="kvrow"><dt>Answered</dt><dd id="pnp-rx-answered">—</dd></div>
 </dl>
-<div class="btns">
-<div class="field">
-<label for="zt-lo">First extension</label>
-<input type="text" id="zt-lo" inputmode="numeric" autocomplete="off">
 </div>
-<div class="field">
-<label for="zt-hi">Last extension</label>
-<input type="text" id="zt-hi" inputmode="numeric" autocomplete="off">
-</div>
-<div class="field">
-<label for="zt-minutes">Minutes open</label>
-<input type="text" id="zt-minutes" inputmode="numeric" autocomplete="off">
-</div>
-</div>
-<div class="hint">Minutes 1 to 120. First and last extension take 3 to 6 digits, the first must not exceed the last, and the two must be fewer than 500 apart.</div>
-<div class="btns">
-<button class="btn btn-primary" onclick="devOpenZeroTouch()">Open window</button>
-<button class="btn" onclick="devCloseZeroTouch()">Close window</button>
-</div>
+<h2>Hand out numbers for a while</h2>
+<div class="box">
+<p class="m">While this is open, desk phones that ask get the next free number in the range (zero-touch).</p>
+<div class="field"><label for="zt-lo">First number</label><input type="text" id="zt-lo" inputmode="numeric" autocomplete="off"></div>
+<div class="field"><label for="zt-hi">Last number</label><input type="text" id="zt-hi" inputmode="numeric" autocomplete="off"></div>
+<div class="field"><label for="zt-minutes">For how many minutes</label><input type="text" id="zt-minutes" inputmode="numeric" autocomplete="off"></div>
+<p class="hint">1 to 120 minutes. Numbers are 3 to 6 digits, fewer than 500 apart.</p>
+<div class="btns"><button class="btn btn-primary" onclick="devOpenZeroTouch()">Open</button><button class="btn" onclick="devCloseZeroTouch()">Close</button></div>
 <div class="msg" id="zt-msg"></div>
-<h3 class="sect-t">Phone provisioning URLs</h3>
-<div class="hint">Phones fetch these URLs themselves. This page does not push configuration to a phone. The board serves a file only for an adopted MAC, or for the fixed master and bootstrap names.</div>
-<div class="scroll">
-<table class="data" id="cfg-patterns">
-<thead><tr><th>URL pattern</th><th>Format</th></tr></thead>
+<dl class="kv">
+<div class="kvrow"><dt>Now</dt><dd id="zt-state">—</dd></div>
+<div class="kvrow"><dt>Range</dt><dd id="zt-range">—</dd></div>
+<div class="kvrow"><dt>Seconds left when read</dt><dd id="zt-secs">—</dd></div>
+<div class="kvrow"><dt>Not taken yet</dt><dd id="zt-unclaimed">—</dd></div>
+<div class="kvrow"><dt>Free in the range</dt><dd id="zt-free">—</dd></div>
+<div class="kvrow"><dt>Turned away</dt><dd id="zt-refusals">—</dd></div>
+<div class="kvrow"><dt>Last reason</dt><dd id="zt-lastref">—</dd></div>
+<div class="kvrow"><dt>Learn mode only</dt><dd id="zt-learnonly">—</dd></div>
+</dl>
+</div>
+<h2>Settings files phones fetch</h2>
+<div class="box">
+<p class="m">A phone downloads its file from this box by itself. It only gets one if the box already knows its hardware address. Replace &lt;mac&gt; with the 12 characters, no colons.</p>
+<div class="scroll"><table id="cfg-patterns">
+<thead><tr><th>Address</th><th>For</th></tr></thead>
 <tbody>
-<tr><td class="mono">/config/&lt;mac&gt;.cfg</td><td>Yealink (not hardware-verified)</td></tr>
-<tr><td class="mono">/config/000000000000.cfg</td><td>Polycom master (fixed name)</td></tr>
+<tr><td class="mono">/config/&lt;mac&gt;.cfg</td><td>Yealink (not tested on a real one)</td></tr>
+<tr><td class="mono">/config/000000000000.cfg</td><td>Polycom, first file</td></tr>
 <tr><td class="mono">/config/&lt;mac&gt;-phone.cfg</td><td>Polycom, per phone</td></tr>
-<tr><td class="mono">/config/spa&lt;mac&gt;.cfg</td><td>Cisco SPA, macro-expanded</td></tr>
-<tr><td class="mono">/config/spa&lt;model&gt;.cfg</td><td>Cisco SPA, keyed by model</td></tr>
+<tr><td class="mono">/config/spa&lt;mac&gt;.cfg</td><td>Cisco SPA</td></tr>
+<tr><td class="mono">/config/spa&lt;model&gt;.cfg</td><td>Cisco SPA, by model</td></tr>
 <tr><td class="mono">/config/snom&lt;mac&gt;.xml</td><td>snom</td></tr>
-<tr><td class="mono">/config/cfg&lt;mac&gt;.xml</td><td>XML</td></tr>
+<tr><td class="mono">/config/cfg&lt;mac&gt;.xml</td><td>Other phones that read XML</td></tr>
 </tbody>
-</table>
+</table></div>
 </div>
-<div class="hint">&lt;mac&gt; is 12 hex digits with no colons.</div>
+</details>
+</div>
 </section>
-<section id="sec-trunks-numbers" hidden tabindex="-1" aria-label="Trunks and numbers">
-<div class="row">
-<h2 class="sect-t">Trunks &amp; numbers</h2>
-<span class="fill"></span>
-<button class="btn" onclick="tnLoad()">Refresh</button>
-</div>
+<section id="sec-trunks-numbers" hidden tabindex="-1" aria-label="Outside line" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Outside line</h1>
+<p class="m">Connect a phone provider to call regular numbers, and to reach 911. Right now that has to be a 3CX phone system.</p>
 <div class="msg" id="tn-gate"></div>
-<div class="e911" id="tn-accept-banner" role="alert" style="display:none"><span class="lbl-s">Not accepted</span><span class="txt" id="tn-accept-text"></span></div>
+<div class="sos amber" id="tn-accept-banner" role="alert" style="display:none"><span id="tn-accept-text"></span></div>
 <div id="sbc-slot">
-)html2";
+)html3";
 
 #if defined(POCKETDIAL_PROFILE_SBC)
-static const char PD_HTML_3[] =
-R"html3(<p class="hint">SBC mode: host-tested only</p>)html3";
+static const char PD_HTML_4[] =
+R"html4(<p class="hint">SBC mode: host-tested only</p>)html4";
 #endif
 
-static const char PD_HTML_4[] =
-R"html4(
+static const char PD_HTML_5[] =
+R"html5(
 </div>
-<p class="hint">Carrier API slots, DID mapping and the SIP trunk. SBC mode is set in <a href="#routing">Routing</a>. Secrets are write-only: a blank secret field keeps the stored one.</p>
-<div class="sect"><h3 class="sect-t">Carrier API slots</h3></div>
-<p class="hint">A slot with no working backend yet is labelled &ldquo;not yet connected&rdquo;. It stores what you enter, but nothing dials out through it until that provider is implemented.</p>
-<dl class="kv"><div class="kvrow"><dt>Active slot</dt><dd id="tn-tapi-active">—</dd></div></dl>
-<div class="scroll">
-<table class="data" id="tn-tapi-table">
-<caption class="sr">Carrier API slots</caption>
-<thead><tr><th>Slot</th><th>Status</th><th>Base URL</th><th>Route DN</th><th><span class="sr">Actions</span></th></tr></thead>
-<tbody id="tn-tapi-body"></tbody>
-</table>
-</div>
-<div class="sect"><h3 class="sect-t" id="tn-tapi-edit-title">Configure slot</h3></div>
-<div class="field"><label for="tn-tapi-baseurl">Base URL / FQDN</label><input type="text" id="tn-tapi-baseurl" autocomplete="off" placeholder="https://" readonly aria-disabled="true"></div>
+<h2 id="tn-tapi-edit-title">Provider details</h2>
+<div class="box">
+<p class="m">Your provider gives you these four things. Copy them in exactly.</p>
+<div class="field"><label for="tn-tapi-baseurl">Web address</label><input type="text" id="tn-tapi-baseurl" autocomplete="off" placeholder="https://" readonly aria-disabled="true"></div>
 <div class="field"><label for="tn-tapi-clientid">Client ID</label><input type="text" id="tn-tapi-clientid" autocomplete="off" readonly aria-disabled="true"></div>
-<div class="field"><label for="tn-tapi-secret">API key / secret</label><input type="password" id="tn-tapi-secret" autocomplete="new-password" placeholder="Blank keeps the stored secret" readonly aria-disabled="true"><span class="hint" id="tn-tapi-secret-state"></span></div>
-<div class="field"><label for="tn-tapi-routedn">Route point / source DN</label><input type="text" id="tn-tapi-routedn" autocomplete="off" readonly aria-disabled="true"></div>
-<label class="opt"><input type="checkbox" id="tn-tapi-enabled" aria-disabled="true"> Enabled (needs an https:// base URL to take effect)</label>
-<div class="row">
-<button class="btn btn-primary" id="tn-tapi-save" aria-disabled="true" onclick="tnSaveSlot()">Save slot</button>
-<button class="btn" id="tn-tapi-activate" aria-disabled="true" onclick="tnActivate(tnSelected)">Activate this slot</button>
-<button class="btn" id="tn-tapi-test" aria-disabled="true" onclick="tnTestSlot()">Test dial</button>
-<button class="btn" id="tn-tapi-clear" aria-disabled="true" onclick="tnClearSlot()" aria-label="[ ARM ] Clear slot">[ ARM ] Clear slot</button>
+<div class="field"><label for="tn-tapi-secret">Secret or API key</label><input type="password" id="tn-tapi-secret" autocomplete="new-password" placeholder="Blank keeps the one saved" readonly aria-disabled="true"><span class="hint" id="tn-tapi-secret-state"></span></div>
+<div class="field"><label for="tn-tapi-routedn">Line number they gave you (3CX calls it a route point)</label><input type="text" id="tn-tapi-routedn" autocomplete="off" readonly aria-disabled="true"></div>
+<label class="opt"><input type="checkbox" id="tn-tapi-enabled" aria-disabled="true"> Turn this line on</label>
+<div class="btns">
+<button class="btn btn-primary" id="tn-tapi-save" aria-disabled="true" onclick="tnSaveSlot()">Save</button>
+<button class="btn" id="tn-tapi-activate" hidden aria-disabled="true" onclick="tnActivate(tnSelected)">Use this one</button>
+<button class="btn" id="tn-tapi-test" hidden aria-disabled="true" onclick="tnTestSlot()">Test call</button>
+<button class="btn" id="tn-tapi-clear" hidden aria-disabled="true" onclick="tnClearSlot()">Clear</button>
 </div>
 <div class="msg" id="tn-tapi-msg"></div>
-<p class="hint">Test dial places a real probe call through the active slot&rsquo;s live provider connection. It works only on an active, connected slot.</p>
+<p class="hint" id="tn-test-hint" hidden>Test call places a real call through the line in use.</p>
 <div class="msg" id="tn-test-result"></div>
+</div>
+<div id="tn-saved" hidden>
+<h2>Saved providers</h2>
+<div class="box">
+<div class="line"><span><strong>In use now</strong></span><span class="val" id="tn-tapi-active">—</span></div>
+<div class="scroll"><table id="tn-tapi-table">
+<caption class="sr">Places to store a provider</caption>
+<thead><tr><th>Place</th><th>State</th><th>Address</th><th>Line</th><th><span class="sr">Actions</span></th></tr></thead>
+<tbody id="tn-tapi-body"></tbody>
+</table></div>
+<p class="hint">You can store more than one provider. Only the one in use carries calls. “Not yet connected” means this software can’t call through that one yet.</p>
+</div>
+</div>
 <div id="did-slot">
-)html4";
+)html5";
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_5[] =
-R"html5(<div class="sect"><h3 class="sect-t">DID &rarr; extension</h3></div>
-<p class="hint">Only one route point is supported. A DID must match the Route DN of the active slot to ever match. Other DIDs are stored but never match. An unmatched call rings all, the same as with no mapping.</p>
-<div class="scroll">
-<table class="data" id="tn-did-table">
-<caption class="sr">DID to extension mappings</caption>
-<thead><tr><th>DID</th><th>Extension</th><th><span class="sr">Actions</span></th></tr></thead>
-<tbody id="tn-did-body"></tbody>
-</table>
-</div>
-<div class="rep-row">
-<div class="field"><label for="tn-did-new">DID</label><input type="text" id="tn-did-new" autocomplete="off" placeholder="Must match the route DN" readonly aria-disabled="true"></div>
-<div class="field"><label for="tn-did-ext">Extension</label><input type="text" id="tn-did-ext" autocomplete="off" readonly aria-disabled="true"></div>
-<button class="btn btn-primary" id="tn-did-add" aria-disabled="true" onclick="tnAddDid()">Add mapping</button>
-</div>
-<div class="msg" id="tn-did-msg"></div>)html5";
-#endif
-
 static const char PD_HTML_6[] =
-R"html6(
-</div>
-<div class="sect"><h3 class="sect-t">SIP trunk</h3></div>
-<dl class="kv" id="tn-trunk-kv"></dl>
-<p class="hint">This shows the saved trunk settings only. The device does not report trunk registration here. A SIP trunk never carries 911 or 933.</p>
-<div class="msg" id="tn-trunk-msg"></div>
-<div class="linkrow"><a class="lnk" href="/setup/trunk">Open SIP trunk setup</a></div>
-</section>
-)html6";
-
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_7[] =
-R"html7(<section id="sec-routing" hidden tabindex="-1" aria-label="Routing">
-<header class="sec-head">
-<h2>Routing</h2>
-<p class="note">Dial plan rules that send outside and internal numbers, and SBC mode. E911 notification is in <a href="#security">Security</a>.</p>
-</header>
-<div class="msg" id="rt-gate-msg"></div>
-<h3 class="subhead">Dial plan <span class="badge mono"><span class="well" id="rt-count">0</span><span class="unit">rules</span></span></h3>
-<p class="note">Ordered rules, first match wins. <code>X</code> matches one digit; a trailing <code>*</code> matches the rest. Rules are checked after the reserved feature extensions. Emergency calls (911, 933) are classified before the dial plan.</p>
-<div class="tbl-wrap">
-<table class="data">
-<thead>
-<tr>
-<th>#</th>
-<th>Pattern</th>
-<th>Action</th>
-<th>Target / prepend</th>
-<th>Strip</th>
-<th><span class="sr">Row actions</span></th>
-</tr>
-</thead>
-<tbody id="rt-rules-body"></tbody>
-</table>
-</div>
-<h3 class="subhead" id="rt-form-title">Add a rule</h3>
-<p class="note" id="rt-form-note">New rules go to the end of the list.</p>
-<div class="field">
-<label for="rt-pattern">Pattern</label>
-<input type="text" id="rt-pattern" autocomplete="off" placeholder="digits, X, or a trailing *">
-</div>
-<div class="field">
-<label for="rt-action">Action</label>
-<select id="rt-action">
-<option value="trunk">Trunk (outside line)</option>
-<option value="group">Ring group</option>
-<option value="page">Page zone</option>
-<option value="park">Park orbit</option>
-</select>
-</div>
-<div class="field">
-<label for="rt-target" id="rt-target-label">Prepend after stripping (blank = prepend nothing)</label>
-<input type="text" id="rt-target" autocomplete="off">
-</div>
-<div class="field" id="rt-strip-field">
-<label for="rt-strip">Strip leading digits</label>
-<input type="text" id="rt-strip" inputmode="numeric" autocomplete="off" value="0">
-</div>
-<div class="row">
-<button class="btn primary" id="rt-save" aria-disabled="true">Save rule</button>
-<button class="btn" id="rt-cancel" hidden>Cancel edit</button>
-</div>
-<div class="msg" id="rt-dp-msg"></div>
-<p class="note"><strong>Prepend nothing:</strong> on a trunk rule, leave the prepend field blank. The dialed digits go out with only the strip applied. It is still saved as a rule, never a delete.</p>
-<hr class="hr">
-<h3 class="subhead">Reserved extensions</h3>
-<p class="note">
-Fixed in firmware and checked before any dial-plan rule: park orbits 700&ndash;709 and paging
-zones 980&ndash;989, plus the fixed feature codes. A rule cannot use them as its pattern.
-</p>
-<hr class="hr">
-<h3 class="subhead">SBC mode</h3>
-<p class="note">Border-element mode: calls the dial plan does not claim, including extension-to-extension, go out the selected trunk exactly as dialed. Emergency calls (911, 933) are classified first. A changed route takes effect on next reboot.</p>
-<div class="field">
-<label><input type="checkbox" id="rt-sbc-enabled" aria-disabled="true"> Enable SBC mode</label>
-</div>
-<div class="field">
-<label for="rt-sbc-route">Route (telephony slot)</label>
-<select id="rt-sbc-route" aria-disabled="true"></select>
-</div>
-<div class="row">
-<button class="btn primary" id="rt-sbc-save" aria-disabled="true">Save SBC mode</button>
-</div>
-<dl class="kv">
-<div class="kv-row"><dt>Stored</dt><dd id="rt-sbc-current">—</dd></div>
-</dl>
-<div class="msg" id="rt-sbc-msg"></div>
-</section>)html7";
+R"html6(<h2>Who answers outside calls</h2>
+<div class="box">
+<p class="m">Normally every phone rings. You can send calls for one line to one phone instead.</p>
+<div class="scroll"><table id="tn-did-table">
+<caption class="sr">Lines and the phone each one rings</caption>
+<thead><tr><th>Line number</th><th>Rings</th><th><span class="sr">Actions</span></th></tr></thead>
+<tbody id="tn-did-body"></tbody>
+</table></div>
+<div class="field"><label for="tn-did-new">Line number</label><input type="text" id="tn-did-new" autocomplete="off" readonly aria-disabled="true"></div>
+<div class="field"><label for="tn-did-ext">Phone or group to ring</label><input type="text" id="tn-did-ext" autocomplete="off" placeholder="1001" readonly aria-disabled="true"></div>
+<p class="hint">The line number has to be the same as the one in the provider details above. Any other is saved but never matches.</p>
+<div class="btns"><button class="btn btn-primary" id="tn-did-add" aria-disabled="true" onclick="tnAddDid()">Add</button></div>
+<div class="msg" id="tn-did-msg"></div>
+</div>)html6";
 #endif
 
-static const char PD_HTML_10[] =
-R"html10(
-)html10";
+static const char PD_HTML_7[] =
+R"html7(
+</div>
+<details>
+<summary>For installers: SIP trunk</summary>
+<div class="box">
+<p>A SIP trunk is another way to connect a provider. It never carries 911 or 933.</p>
+<dl class="kv" id="tn-trunk-kv"></dl>
+<p class="hint">These are the saved settings. The box doesn’t say here whether the trunk is connected.</p>
+<div class="msg" id="tn-trunk-msg"></div>
+<div class="btns"><a class="btn" href="/setup/trunk">Set up a SIP trunk</a></div>
+</div>
+</details>
+</section>
+)html7";
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+static const char PD_HTML_10[] =
+R"html10(<section id="sec-routing" hidden tabindex="-1" aria-label="Dialing out" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Dialing out</h1>
+<p class="m">Rules that say which numbers go to the outside line. The first rule that fits is used. 911 and 933 always come first and need no rule.</p>
+<div class="msg" id="rt-gate-msg"></div>
+<h2>Your rules (<span id="rt-count">0</span>)</h2>
+<div class="box"><div class="scroll"><table>
+<thead><tr><th>#</th><th>When someone dials</th><th>Do this</th><th>Add or send to</th><th>Drop digits</th><th><span class="sr">Row actions</span></th></tr></thead>
+<tbody id="rt-rules-body"></tbody>
+</table></div></div>
+<h2 id="rt-form-title" tabindex="-1">Add a rule</h2>
+<div class="box">
+<p class="m" id="rt-form-note">New rules go to the end of the list.</p>
+<div class="field"><label for="rt-pattern">When someone dials</label><input type="text" id="rt-pattern" autocomplete="off" placeholder="9*" aria-describedby="rt-pattern-h"></div>
+<p class="hint" id="rt-pattern-h">X stands for any one digit. A * at the end stands for everything after it. So 9* is any number that starts with 9. Numbers the box uses itself, such as 700 to 709 and 980 to 989, can’t be used.</p>
+<div class="field"><label for="rt-action">Do this</label>
+<select id="rt-action">
+<option value="trunk">Call out on the outside line</option>
+<option value="group">Ring a group</option>
+<option value="page">Page a zone</option>
+<option value="park">Put the call on the shelf</option>
+</select></div>
+<div class="field" id="rt-strip-field"><label for="rt-strip">Digits to drop from the front</label><input type="text" id="rt-strip" inputmode="numeric" autocomplete="off" value="0"></div>
+<div class="field"><label for="rt-target" id="rt-target-label">Then add in front (can be blank)</label><input type="text" id="rt-target" autocomplete="off"></div>
+<div class="btns"><button class="btn btn-primary" id="rt-save" aria-disabled="true">Save rule</button><button class="btn" id="rt-cancel" hidden>Cancel</button></div>
+<div class="msg" id="rt-dp-msg"></div>
+</div>
+<details>
+<summary>Send every call to the outside system (SBC mode)</summary>
+<div class="box">
+<p>For a site that already has a phone system elsewhere. Any call no rule takes, even phone to phone, goes out just as it was dialed. A new route starts after a restart.</p>
+<label class="opt"><input type="checkbox" id="rt-sbc-enabled" aria-disabled="true"> Turn on SBC mode</label>
+<div class="field"><label for="rt-sbc-route">Send calls through</label><select id="rt-sbc-route" aria-disabled="true"></select></div>
+<div class="btns"><button class="btn btn-primary" id="rt-sbc-save" aria-disabled="true">Save</button><span class="m">Now: <span id="rt-sbc-current">—</span></span></div>
+<div class="msg" id="rt-sbc-msg"></div>
+</div>
+</details>
+</section>)html10";
+#endif
+
 static const char PD_HTML_11[] =
-R"html11(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Call handling">
-<h2>Call handling</h2>
-<h3>Ring and hunt groups</h3>
-<p class="hint">Ring all or hunt. Members are extension numbers, separated by commas. Outside lines are routed under Routing.</p>
-<div id="ch-groups-list" role="list"></div>
-<div class="field"><label class="lbl" for="ch-grp-ext">Group extension</label><input id="ch-grp-ext" type="text" inputmode="numeric" autocomplete="off"></div>
-<div class="field"><label class="lbl" for="ch-grp-members">Members (comma separated)</label><input id="ch-grp-members" type="text" autocomplete="off" aria-describedby="ch-grp-hint"></div>
-<div class="field"><label class="lbl" for="ch-grp-mode">Mode</label>
-<select id="ch-grp-mode"><option value="ringall">Ring all</option><option value="hunt">Hunt</option></select>
-</div>
-<div class="btns">
-<button class="btn" id="ch-grp-save" onclick="chSaveGroup()">[ ARM ] Delete group</button>
-<span class="hint" id="ch-grp-hint">Empty members deletes the group.</span>
-</div>
-<div class="msg" id="ch-grp-msg" role="status"></div>
-<div id="paging-slot">
+R"html11(
 )html11";
+
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+static const char PD_HTML_12[] =
+R"html12(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Ringing together" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Ring phones together</h1>
+<p class="m">Dial one number and several phones ring.</p>
+<div class="box" id="ch-groups-list" role="list"></div>
+<h2>Add or change a group</h2>
+<div class="box">
+<div class="field"><label for="ch-grp-ext">The group’s number</label><input id="ch-grp-ext" type="text" inputmode="numeric" autocomplete="off" placeholder="600"></div>
+<b id="ch-grp-pick-t">Which phones?</b>
+<div class="chips" id="ch-grp-pick" role="group" aria-labelledby="ch-grp-pick-t"></div>
+<details><summary>Type numbers instead</summary><div class="field"><label for="ch-grp-members">Phone numbers in the group</label><input id="ch-grp-members" type="text" autocomplete="off" placeholder="1001,1002" aria-describedby="ch-grp-hint"></div></details>
+<div class="field"><label for="ch-grp-mode">How they ring</label>
+<select id="ch-grp-mode"><option value="ringall">All at once</option><option value="hunt">One after another</option></select></div>
+<div class="btns"><button class="btn" id="ch-grp-save" onclick="chSaveGroup()">Save group</button><span class="hint" id="ch-grp-hint">Leave out every phone to delete the group.</span></div>
+<div class="msg" id="ch-grp-msg"></div>
+</div>
+<div id="paging-slot">
+)html12";
 #endif
 
 #if defined(ESP_PLATFORM) && !defined(POCKETDIAL_MULTICAST_PAGING)
@@ -826,473 +788,329 @@ R"html11(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Call h
 #endif
 
 #if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
-static const char PD_HTML_12[] =
-R"html12(<h3>Multicast paging</h3>
-<p class="hint">Paging is dialed as 997. The group is an IPv4 address in 224.0.0.0/4, outside 224.0.0.0/24. A blank group or port keeps the stored value.</p>
-<div class="msg" id="ch-mc-state" role="status">Paging settings not loaded yet.</div>
-<div class="field"><label class="lbl" for="ch-mc-enabled"><input id="ch-mc-enabled" type="checkbox"> Paging enabled</label></div>
-<div class="field"><label class="lbl" for="ch-mc-group">Multicast group (dotted IPv4)</label><input id="ch-mc-group" type="text" autocomplete="off"></div>
-<div class="field"><label class="lbl" for="ch-mc-port">Port (1-65535)</label><input id="ch-mc-port" type="text" inputmode="numeric" autocomplete="off"></div>
-<div class="btns">
-<button class="btn btn-primary" id="ch-mc-save" aria-disabled="true" onclick="chSaveMulticast()">Save paging</button>
-<button class="btn" onclick="chLoadMulticast()">Reload paging</button>
+static const char PD_HTML_13[] =
+R"html13(<details>
+<summary>Paging over the network (997)</summary>
+<div class="box">
+<p>For desk phones and speakers that listen to a multicast address. Dial 997 to talk to all of them.</p>
+<label class="opt"><input id="ch-mc-enabled" type="checkbox"> Turn on network paging</label>
+<div class="field"><label for="ch-mc-group">Multicast address</label><input id="ch-mc-group" type="text" autocomplete="off"></div>
+<div class="field"><label for="ch-mc-port">Port</label><input id="ch-mc-port" type="text" inputmode="numeric" autocomplete="off"></div>
+<p class="hint">Use an address from 224.0.1.0 to 239.255.255.255. Blank keeps the one saved.</p>
+<div class="btns"><button class="btn btn-primary" id="ch-mc-save" aria-disabled="true" onclick="chSaveMulticast()">Save</button><button class="btn" onclick="chLoadMulticast()">Reload</button></div>
+<div class="msg" id="ch-mc-state">Not read yet.</div>
+<div class="msg" id="ch-mc-msg"></div>
 </div>
-<div class="msg" id="ch-mc-msg" role="status"></div>)html12";
+</details>)html13";
 #endif
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_13[] =
-R"html13(
-</div>
-<h3>Parked calls</h3>
-<p class="hint">Read-only. Park and pick-up are not controlled from this page.</p>
-<div class="msg" id="ch-parked-count" role="status"></div>
-<div id="ch-parked-list" role="list"></div>
-<h3>Reserved extension ranges</h3>
-<p class="hint">Fixed in firmware and shown for reference. The firmware refuses these numbers for registration and in config, so they cannot be used as extensions, group members or forward targets. Not editable here.</p>
-<dl class="kv">
-<div class="kvrow"><dt class="mono">700-709</dt><dd>Park orbits</dd></div>
-<div class="kvrow"><dt class="mono">980-989</dt><dd>Paging zones</dd></div>
-<div class="kvrow"><dt class="mono">997</dt><dd>Multicast paging</dd></div>
-<div class="kvrow"><dt class="mono">999</dt><dd>All-page (ring all)</dd></div>
-<div class="kvrow"><dt class="mono">777</dt><dd>Echo test</dd></div>
-<div class="kvrow"><dt class="mono">888</dt><dd>Conference room</dd></div>
-<div class="kvrow"><dt class="mono">555</dt><dd>Anchor media bridge</dd></div>
-<div class="kvrow"><dt class="mono">440</dt><dd>Busy and error tone</dd></div>
-<div class="kvrow"><dt class="mono">796</dt><dd>Voicemail retrieval</dd></div>
-<div class="kvrow"><dt class="mono">911, 933</dt><dd>Emergency numbers, handled before ring groups and the dial plan</dd></div>
-</dl>
-</section>)html13";
-#endif
-
 static const char PD_HTML_14[] =
 R"html14(
-)html14";
+</div>
+</section>)html14";
+#endif
 
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 static const char PD_HTML_15[] =
-R"html15(<section id="sec-audio" hidden tabindex="-1" aria-label="Audio">
-<header class="sec-head">
-<h2>Audio</h2>
-<p class="note">Music on hold for parked callers, a preview that rings a handset, and the media transmit switch.</p>
-</header>
+R"html15(
+)html15";
+
+#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
+static const char PD_HTML_16[] =
+R"html16(<section id="sec-audio" hidden tabindex="-1" aria-label="Hold music" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Hold music</h1>
+<p class="m">What people hear while their call is on the shelf (700 to 709).</p>
 <div class="msg" id="moh-gate-msg"></div>
-<h3 class="subhead">Music on hold</h3>
-<p class="note">Played to callers parked on an orbit (700&ndash;709), streamed from memory. Every listener hears the same position in the track.</p>
+<div class="box">
 <dl class="kv">
-<div class="kvrow"><dt>Clip</dt><dd id="moh-clip">—</dd></div>
-<div class="kvrow"><dt>Clip length</dt><dd><span class="well" id="moh-len">—</span><span class="unit">h:m:s</span></dd></div>
-<div class="kvrow"><dt>Listening now</dt><dd><span class="well" id="moh-listeners">—</span><span class="unit">callers</span> <span class="unit" id="moh-listeners-note"></span></dd></div>
+<div class="kvrow"><dt>Music</dt><dd id="moh-clip">—</dd></div>
+<div class="kvrow"><dt>Length</dt><dd id="moh-len">—</dd></div>
+<div class="kvrow"><dt>Listening now</dt><dd><span id="moh-listeners">—</span> <span id="moh-listeners-note"></span></dd></div>
 </dl>
 <div class="msg" id="moh-status-msg"></div>
-<div class="field">
-<label for="moh-file">Replace clip</label>
-<input type="file" id="moh-file" accept=".wav,audio/wav,audio/wave">
 </div>
-<p class="note">Must be <strong>8 kHz mono &micro;-law WAV</strong> (G.711, copied straight through). <code>tools/gen_moh.py</code> converts anything else. 8 MB max; a failed upload leaves the existing clip untouched.</p>
-<div class="row">
-<button class="btn primary" id="moh-upload-btn" aria-disabled="true">Upload clip</button>
-</div>
-<div id="moh-prog-row" hidden>
-<progress id="moh-prog" max="100" value="0" aria-label="Upload progress"></progress>
-<span class="well" id="moh-pct">0</span><span class="unit">%</span>
-</div>
-<div class="msg" id="moh-msg"></div>
-<hr class="hr">
-<h3 class="subhead">Preview</h3>
-<p class="note">Rings an extension and plays the clip to it. Answer to listen; hang up or press Stop to end it.</p>
-<div class="field">
-<label for="moh-preview-ext">Extension to ring</label>
-<input type="text" id="moh-preview-ext" autocomplete="off">
-</div>
-<div class="row">
-<button class="btn primary" id="moh-play-btn" aria-disabled="true">Play</button>
-<button class="btn" id="moh-stop-btn" aria-disabled="true">Stop</button>
-</div>
-<dl class="kv">
-<div class="kvrow"><dt>Preview</dt><dd id="moh-preview-state">—</dd></div>
-</dl>
+<h2>Hear it</h2>
+<div class="box">
+<div class="field"><label for="moh-preview-ext">Phone to ring</label><input type="text" id="moh-preview-ext" autocomplete="off" placeholder="1001"></div>
+<div class="btns"><button class="btn btn-primary" id="moh-play-btn" aria-disabled="true">Play</button><button class="btn" id="moh-stop-btn" aria-disabled="true">Stop</button><span class="m" id="moh-preview-state"></span></div>
 <div class="msg" id="moh-preview-msg"></div>
-<hr class="hr">
-<h3 class="subhead">Media transmit <span class="badge">experimental</span></h3>
-<p class="note">Experimental (#985). Turns off Nagle (TCP no-delay) on the anchor's audio POST socket for an A/B listening test. <code>0</code> leaves Nagle on (default); <code>1</code> turns it off. Off at every boot; applies when the next audio stream opens, not mid-call.</p>
-<div class="field">
-<label for="mtx-nodelay">nodelay</label>
-<select id="mtx-nodelay" aria-disabled="true">
-<option value="0">0: Nagle on (default)</option>
-<option value="1">1: no-delay on</option>
-</select>
 </div>
-<div class="row">
-<button class="btn primary" id="mtx-save" aria-disabled="true">Apply</button>
+<h2>Change it</h2>
+<div class="box">
+<div class="field"><label for="moh-file">Sound file</label><input type="file" id="moh-file" accept=".wav,audio/wav,audio/wave"></div>
+<p class="hint">It has to be an 8 kHz mono &micro;-law WAV, up to 8 MB. <code>tools/gen_moh.py</code> in the project turns other files into one. If it doesn’t work, the old music stays.</p>
+<div class="btns"><button class="btn btn-primary" id="moh-upload-btn" aria-disabled="true">Send it to the box</button></div>
+<div class="btns" id="moh-prog-row" hidden><progress id="moh-prog" max="100" value="0" aria-label="Upload progress"></progress><span><span id="moh-pct">0</span>%</span></div>
+<div class="msg" id="moh-msg"></div>
 </div>
-<div class="msg hint" id="mtx-hint"></div>
-<dl class="kv">
-<div class="kvrow"><dt>Set from this page</dt><dd id="mtx-current">—</dd></div>
-</dl>
+<details>
+<summary>Sound experiment</summary>
+<div class="box">
+<p>A test switch for sound on the outside line (Nagle, #985). It goes back to off when the box restarts, and a change starts with the next call.</p>
+<div class="field"><label for="mtx-nodelay">Send sound without waiting</label>
+<select id="mtx-nodelay" aria-disabled="true"><option value="0">Off (normal)</option><option value="1">On</option></select></div>
+<div class="btns"><button class="btn btn-primary" id="mtx-save" aria-disabled="true">Save</button><span class="m">Set from this page: <span id="mtx-current">—</span></span></div>
+<div class="msg" id="mtx-hint"></div>
 <div class="msg" id="mtx-msg"></div>
-</section>)html15";
+</div>
+</details>
+</section>)html16";
 #endif
 
-static const char PD_HTML_16[] =
-R"html16(
-<section id="sec-security" hidden tabindex="-1" aria-label="Security">
-<h2>Security</h2>
-<div id="sec-login" hidden>
-<h3>Operator login</h3>
-<p class="hint">Admin controls stay locked until you log in. The board ships with a default login until you set a real one.</p>
-<div class="btns"><button class="btn btn-primary" onclick="openLogin('')">Log in</button></div>
-</div>
+static const char PD_HTML_17[] =
+R"html17(
+<section id="sec-security" hidden tabindex="-1" aria-label="Password" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Password</h1>
+<div id="sec-login" hidden><p>Log in to change it.</p><button class="btn btn-primary" onclick="openLogin('')">Log in</button></div>
 <div id="sec-admin" hidden>
-<div class="row"><span class="st ok"><span class="g" aria-hidden="true">&#183;</span>Logged in</span> <span class="mono" id="sec-role"></span></div>
-<div class="btns"><button class="btn" onclick="adminLogout()">Log out</button></div>
-<h3>Admin login</h3>
-<p class="hint">Change the admin username and password. Both are required.</p>
-<div class="field"><label class="lbl" for="sec-cred-user">Username</label><input id="sec-cred-user" type="text" autocomplete="username"></div>
-<div class="field"><label class="lbl" for="sec-cred-pass">New password (8+ characters)</label><input id="sec-cred-pass" type="password" autocomplete="new-password"></div>
-<div class="btns"><button class="btn btn-primary" onclick="securityChangeCredential()">Save login</button></div>
-<div class="msg" id="sec-cred-msg" role="status"></div>
-<h3>DTMF admin PIN</h3>
-<p class="hint">The phone-keypad admin menu stays off until a PIN is set. Enter 4 to 16 digits.</p>
-<div class="field"><label class="lbl" for="sec-cred-pin">New DTMF PIN (4 to 16 digits; must not start with 11, 60, 69, 72, 73 or 80, the star codes that would fire first)</label><input id="sec-cred-pin" type="password" inputmode="numeric" autocomplete="off"></div>
+<div class="box">
+<div class="field"><label for="sec-cred-user">Username</label><input id="sec-cred-user" type="text" autocomplete="username" autocapitalize="none" value="admin"></div>
+<div class="field"><label for="sec-cred-pass">New password</label><input id="sec-cred-pass" type="password" autocomplete="new-password" placeholder="8 or more characters"></div>
+<div class="btns"><button class="btn btn-primary" onclick="securityChangeCredential()">Save password</button></div>
+<div class="msg" id="sec-cred-msg"></div>
+</div>
+<h2>Keypad PIN</h2>
+<div class="box">
+<p class="m">Lets you change a few settings from a phone’s keypad. It stays off until you set one.</p>
+<div class="field"><label for="sec-cred-pin">New PIN</label><input id="sec-cred-pin" type="password" inputmode="numeric" autocomplete="off" aria-describedby="sec-pin-h"></div>
+<p class="hint" id="sec-pin-h">4 to 16 digits. It can’t start with 11, 60, 69, 72, 73 or 80.</p>
 <div class="btns"><button class="btn btn-primary" onclick="securityChangeDtmfPin()">Save PIN</button></div>
-<div class="msg" id="sec-pin-msg" role="status"></div>
-<h3>Owner login</h3>
-<p class="hint" id="sec-owner-state"></p>
-<p class="hint">Owner-only: OTA upload, factory reset, coredump download, media TX, and backup export or import with a password. Once an owner login exists, Sysop sessions cannot use them.</p>
-<div class="field"><label class="lbl" for="sec-owner-user">Owner username</label><input id="sec-owner-user" type="text" autocomplete="off"></div>
-<div class="field"><label class="lbl" for="sec-owner-pass">Owner password</label><input id="sec-owner-pass" type="password" autocomplete="new-password"></div>
+<div class="msg" id="sec-pin-msg"></div>
+</div>
+<details>
+<summary>A second, stronger login (owner)</summary>
+<div class="box">
+<p>If you set an owner login, only the owner can update the box, erase it, or save a backup with passwords in it.</p>
+<p class="m" id="sec-owner-state"></p>
+<div class="field"><label for="sec-owner-user">Owner username</label><input id="sec-owner-user" type="text" autocomplete="off" autocapitalize="none"></div>
+<div class="field"><label for="sec-owner-pass">Owner password</label><input id="sec-owner-pass" type="password" autocomplete="new-password"></div>
 <div class="btns"><button class="btn btn-primary" id="sec-owner-save" aria-disabled="true" onclick="securitySetOwner()">Save owner login</button></div>
-<div class="msg" id="sec-owner-msg" role="status"></div>
-<div id="ap-security-section">
-<h3>Wi-Fi access point security</h3>
-<p class="hint">This board's own access point carries the dashboard, SIP signalling and call audio. Left open, anyone in radio range can join and record calls. WPA2 encrypts all three at once.</p>
-<div class="hint" id="ap-break-note" role="status"><span class="st">· BREAKING CHANGE</span> Turning WPA2 on means every phone already on this access point must re-join using the passphrase below. Nothing changes until the access point next comes up.</div>
-<div class="kv"><div class="kvrow"><span class="k">Current mode</span><span id="ap-mode" class="v">—</span></div></div>
-<div class="field">
-<label class="lbl" for="ap-psk">Access point passphrase (8&ndash;63 characters)</label>
-<div class="row"><input id="ap-psk" class="mono" type="password" autocomplete="off"><button class="btn" id="ap-psk-reveal" aria-pressed="false" aria-controls="ap-psk" onclick="secTogglePsk()">Show</button></div>
+<div class="msg" id="sec-owner-msg"></div>
 </div>
-<div class="row"><label><input type="checkbox" id="ap-secure"> Require WPA2 on the access point</label></div>
-<div class="btns"><button class="btn btn-primary" id="ap-save" onclick="saveApSecurity()">Save</button><button class="btn" id="ap-regen" onclick="regenApPsk()">[ ARM ] Generate new passphrase</button></div>
-<div class="msg" id="ap-msg" role="status"></div>
-</div>
-<p class="hint">Phone registration mode (Learn or Secure) is set in <a href="#devices">Devices</a>.</p>
-<h3>E911 notification</h3>
-<p class="hint">Who is told on site when somebody dials 911. A factory reset clears these.</p>
-<div class="field"><label class="lbl" for="e911-exts">Notify extensions (spaces or commas)</label><input id="e911-exts" class="mono" type="text" autocomplete="off"></div>
-<div class="field"><label class="lbl" for="e911-callback">Callback number</label><input id="e911-callback" class="mono" type="text" autocomplete="off"></div>
-<div class="field"><label class="lbl" for="e911-location">Location</label><input id="e911-location" type="text" autocomplete="off"></div>
-<div class="btns"><button class="btn btn-primary" id="e911-save" disabled onclick="saveE911()">Save</button></div>
-<div class="msg" id="e911-msg" role="status"></div>
+</details>
+<p class="m" id="sec-role"></p>
 </div>
 </section>
-<section id="sec-maintenance" hidden tabindex="-1" aria-label="Maintenance">
-<h2>Maintenance</h2>
-<p class="hint">Firmware, settings backup, reset, network, notifications, logging, crash data and captures. Changes need an admin login. Actions marked <span class="tag">owner</span> also need an owner login.</p>
-<h3>Firmware</h3>
-<dl class="kv">
-<div class="kvrow"><dt>Running partition</dt><dd class="mono" id="mnt-ota-running">—</dd></div>
-<div class="kvrow"><dt>Boot / next</dt><dd class="mono" id="mnt-ota-parts">—</dd></div>
-<div class="kvrow"><dt>Update</dt><dd id="mnt-ota-inprogress">—</dd></div>
-<div class="kvrow"><dt>Firmware update support</dt><dd id="mnt-ota-supported">—</dd></div>
-<div class="kvrow"><dt>Verification</dt><dd id="mnt-ota-pending">—</dd></div>
-</dl>
-<div class="msg" id="mnt-ota-state"></div>
-<div class="field">
-<label for="mnt-ota-file">Firmware image (.bin) <span class="tag">owner</span></label>
-<input type="file" id="mnt-ota-file" accept=".bin,application/octet-stream" data-needs="owner">
+<section id="sec-wireless" hidden tabindex="-1" aria-label="Wi-Fi" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Wi-Fi</h1>
+<div id="ap-security-section">
+<h2>The box’s own Wi-Fi</h2>
+<div class="box">
+<p>When the box makes its own Wi-Fi, your calls travel over it. Left open, anyone nearby can join and listen in.</p>
+<div class="line"><span><strong>Right now</strong></span><span id="ap-mode" class="val">—</span></div>
+<label class="opt"><input type="checkbox" id="ap-secure"> Lock it with a password</label>
+<div class="field"><label for="ap-psk">Wi-Fi password</label><div class="btns" style="margin:0"><input id="ap-psk" type="password" autocomplete="off" style="flex:1 1 220px;width:auto"><button class="btn" id="ap-psk-reveal" aria-pressed="false" aria-controls="ap-psk" onclick="secTogglePsk()">Show</button></div></div>
+<p class="hint" id="ap-break-note">8 to 63 characters. Phones already on this Wi-Fi have to join again with the password. It starts the next time the box turns its Wi-Fi on.</p>
+<div class="btns"><button class="btn btn-primary" id="ap-save" onclick="saveApSecurity()">Save</button><button class="btn" id="ap-regen" onclick="regenApPsk()">Make a new password</button></div>
+<div class="msg" id="ap-msg"></div>
 </div>
-<div class="row">
-<button class="btn btn-primary" id="mnt-ota-upload-btn" data-needs="owner">Upload image</button>
-<button class="btn" id="mnt-ota-reboot-btn" data-needs="login" aria-label="[ ARM ] Reboot device">[ ARM ] Reboot</button>
-</div>
-<div class="row" id="mnt-ota-prog-row" hidden>
-<progress id="mnt-ota-prog" max="100" value="0" aria-label="Upload progress"></progress>
-<span class="well" id="mnt-ota-pct">0</span><span class="unit">%</span>
-</div>
-<div class="msg" id="mnt-ota-msg"></div>
-<h3>Backup and restore</h3>
-<p class="hint">Export downloads the device settings as JSON. Without a password the file has no encrypted secrets block. A password adds that block and needs an owner login. The password must be at least 12 characters.</p>
-<div class="field">
-<label for="mnt-exp-pw">Export password, optional <span class="tag">owner</span></label>
-<input type="password" id="mnt-exp-pw" autocomplete="new-password" data-needs="owner">
-</div>
-<div class="row"><button class="btn" id="mnt-exp-btn" data-needs="login">Export settings</button></div>
-<div class="msg" id="mnt-exp-msg"></div>
-<div class="field">
-<label for="mnt-imp-file">Import file (.json)</label>
-<input type="file" id="mnt-imp-file" accept=".json,application/json" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-imp-pw">Import password, only for a file exported with one <span class="tag">owner</span></label>
-<input type="password" id="mnt-imp-pw" autocomplete="off" data-needs="owner">
-</div>
-<p class="hint">Import replaces the settings the file contains. It does not merge them. Whatever the device cannot take back is listed as skipped.</p>
-<div class="row"><button class="btn" id="mnt-imp-btn" data-needs="login">[ ARM ] Import settings</button></div>
-<div class="msg" id="mnt-imp-msg"></div>
-<h3>Factory reset</h3>
-<div class="dz">
-<p>Returns the device to its install-time seed settings and reboots it. Erases stored logins, credentials, call history and saved Wi-Fi. Owner login required.</p>
-<div class="field">
-<label for="mnt-reset-confirm">Type ERASE to confirm <span class="tag">owner</span></label>
-<input type="text" id="mnt-reset-confirm" autocomplete="off" data-needs="owner">
-</div>
-<div class="row"><button class="btn" id="mnt-reset-btn" data-needs="owner" aria-describedby="mnt-reset-why">[ ARM ] Factory reset</button><span class="hint" id="mnt-reset-why"></span></div>
-<div class="msg" id="mnt-reset-msg"></div>
 </div>
 <div id="wifi-slot">
-)html16";
+)html17";
 
 #if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
-static const char PD_HTML_17[] =
-R"html17(<h3>Network</h3>
-<div class="row"><button class="btn" id="mnt-scan-btn">Scan Wi-Fi</button></div>
+static const char PD_HTML_18[] =
+R"html18(<h2>Join your Wi-Fi</h2>
+<div class="box">
+<p>Put the box on the Wi-Fi you already have.</p>
+<button class="btn" id="mnt-scan-btn">Look for networks</button>
 <div class="msg" id="mnt-scan-msg"></div>
 <div id="mnt-wifi-list" role="group" aria-label="Wi-Fi networks"></div>
-<div class="grp" id="mnt-wifi-connect" hidden>
-<p>Network: <span class="mono" id="mnt-wifi-ssid"></span></p>
-<div class="field">
-<label for="mnt-wifi-pw">Password</label>
-<input type="password" id="mnt-wifi-pw" autocomplete="off" data-needs="login">
-</div>
-<div class="row">
-<button class="btn btn-primary" id="mnt-wifi-connect-btn" data-needs="login">Connect</button>
-<button class="btn" id="mnt-wifi-cancel-btn">Cancel</button>
-</div>
+<div id="mnt-wifi-connect" hidden>
+<div class="field"><label for="mnt-wifi-pw">Password for <span id="mnt-wifi-ssid"></span></label><input type="password" id="mnt-wifi-pw" autocomplete="off" data-needs="login"></div>
+<div class="btns"><button class="btn btn-primary" id="mnt-wifi-connect-btn" data-needs="login">Join</button><button class="btn" id="mnt-wifi-cancel-btn">Cancel</button></div>
 <div class="msg" id="mnt-wifi-msg"></div>
 </div>
-<div class="row">
-<button class="btn" id="mnt-ap-btn" data-needs="login">[ ARM ] Switch to Standalone AP</button>
-<button class="btn" id="mnt-cfg-btn" data-needs="login">Hold setup mode</button>
 </div>
-<p class="hint">Standalone AP stores that as the operating mode and reboots the board about one second later. Hold setup mode pauses the automatic switch to Standalone while you configure the board.</p>
-<div class="msg" id="mnt-net-msg"></div>)html17";
+<h2>Use the box’s own Wi-Fi only</h2>
+<div class="box">
+<p>The box makes its own network and doesn’t need yours. It restarts to switch, and calls in progress end.</p>
+<div class="btns"><button class="btn" id="mnt-ap-btn" data-needs="login">Use its own Wi-Fi</button><button class="btn" id="mnt-cfg-btn" data-needs="login">Not yet, I’m still setting up</button></div>
+<p class="hint">If the box can’t find your Wi-Fi it switches by itself after a while. “Not yet” holds that off.</p>
+<div class="msg" id="mnt-net-msg"></div>
+</div>)html18";
 #endif
 
-static const char PD_HTML_18[] =
-R"html18(
+static const char PD_HTML_19[] =
+R"html19(
 </div>
-<h3>Notifications</h3>
-<p class="hint">SMTP settings for alert email. Save stays off until the current settings load. A blank password, service key or CA certificate keeps the stored one.</p>
-<div class="msg" id="mnt-mail-load-msg"></div>
-<div class="form two">
-<div class="field">
-<label for="mnt-mail-host">SMTP host</label>
-<input type="text" id="mnt-mail-host" autocomplete="off" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-mail-port">Port</label>
-<input type="text" id="mnt-mail-port" inputmode="numeric" autocomplete="off" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-mail-mode">Transport</label>
-<select id="mnt-mail-mode" data-needs="login">
-<option value="starttls">STARTTLS (587)</option>
-<option value="tls">Implicit TLS (465)</option>
-<option value="plain">Plain (25), LAN relay only</option>
-</select>
-</div>
-<div class="field">
-<label for="mnt-mail-auth">Authentication</label>
-<select id="mnt-mail-auth" data-needs="login">
-<option value="none">None</option>
-<option value="plain">AUTH PLAIN</option>
-<option value="login">AUTH LOGIN</option>
-<option value="xoauth2-sa">XOAUTH2 (Workspace service account)</option>
-</select>
-</div>
-<div class="field">
-<label for="mnt-mail-user">User</label>
-<input type="text" id="mnt-mail-user" autocomplete="off" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-mail-pass">Password</label>
-<input type="password" id="mnt-mail-pass" autocomplete="new-password" data-needs="login">
-<span class="hint" id="mnt-mail-pass-state">—</span>
-</div>
-<div class="field">
-<label for="mnt-mail-from">From</label>
-<input type="text" id="mnt-mail-from" autocomplete="off" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-mail-to">To</label>
-<input type="text" id="mnt-mail-to" autocomplete="off" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-mail-gsa">Service account email</label>
-<input type="text" id="mnt-mail-gsa" autocomplete="off" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-mail-gsakey">Service account key</label>
-<textarea id="mnt-mail-gsakey" rows="3" data-needs="login"></textarea>
-<span class="hint" id="mnt-mail-gsakey-state">—</span>
-</div>
-<div class="field">
-<label for="mnt-mail-capem">CA certificate (PEM)</label>
-<textarea id="mnt-mail-capem" rows="3" data-needs="login"></textarea>
-<span class="hint" id="mnt-mail-capem-state">—</span>
-</div>
-<label class="opt"><input type="checkbox" id="mnt-mail-insecure" data-needs="login"> Skip TLS certificate checks (insecure)</label>
-</div>
-<div class="row"><button class="btn btn-primary" id="mnt-mail-save" data-needs="login" aria-disabled="true">Save email settings</button></div>
-<div class="msg" id="mnt-mail-msg"></div>
-<div class="field">
-<label for="mnt-mail-testto">Test recipient, optional</label>
-<input type="text" id="mnt-mail-testto" autocomplete="off" data-needs="login">
-</div>
-<p class="hint">The test uses the saved settings, so save first. A blank recipient uses the saved To address.</p>
-<div class="row"><button class="btn" id="mnt-mail-test-btn" data-needs="login">Send test email</button></div>
-<div class="msg" id="mnt-mail-test-msg"></div>
-<h3>Logging</h3>
-<p class="hint">Remote syslog sends log lines to one collector, by IPv4 address. An empty host turns remote logging off.</p>
-<dl class="kv">
-<div class="kvrow"><dt>Remote logging</dt><dd id="mnt-sys-state">—</dd></div>
-</dl>
-<div class="form two">
-<div class="field">
-<label for="mnt-sys-host">Collector IPv4 address</label>
-<input type="text" id="mnt-sys-host" inputmode="decimal" autocomplete="off" data-needs="login">
-</div>
-<div class="field">
-<label for="mnt-sys-port">Port</label>
-<input type="text" id="mnt-sys-port" inputmode="numeric" autocomplete="off" data-needs="login">
-</div>
-</div>
-<div class="row"><button class="btn" id="mnt-sys-save" data-needs="login">Save syslog target</button></div>
-<div class="msg" id="mnt-sys-msg"></div>
-<h3>Crash dump</h3>
-<dl class="kv" id="mnt-core-kv"></dl>
-<div class="row">
-<button class="btn" id="mnt-core-refresh" data-needs="login">Refresh</button>
-<button class="btn" id="mnt-core-dl" data-needs="owner">Download dump <span class="tag">owner</span></button>
-<button class="btn" id="mnt-core-erase" data-needs="login">[ ARM ] Erase dump</button>
-</div>
-<div class="msg" id="mnt-core-msg"></div>
-<h3>Capture</h3>
-<p class="hint">The pcap holds raw SIP bytes, so it needs a login.</p>
-<div class="row"><button class="btn" id="mnt-pcap-btn" data-needs="login">Download pcap</button></div>
-<div class="msg" id="mnt-pcap-msg"></div>
-<h3>Metrics</h3>
-<p class="hint">Prometheus text, readable without a login: <a href="/metrics">/metrics</a>. This page does not read it.</p>
 </section>
-<section id="sec-console" hidden tabindex="-1" aria-label="Live console">
-<h2>Live console</h2>
-<p class="hint">Read-only. The device has no push channel, so this view polls: status (calls, roster, parked) every 2 s, the call log every 5 s, and the SIP trace every 1.5 s while it is on.</p>
-<div id="con-link" class="row"></div>
-<dl class="kv" aria-label="Live counts">
-<div class="kvrow"><dt>Phones registered</dt><dd><span class="well" id="con-phones">—</span><span class="unit">phones</span></dd></div>
-<div class="kvrow"><dt>Calls up</dt><dd><span class="well" id="con-calls-n">—</span><span class="unit">calls</span></dd></div>
-<div class="kvrow"><dt>Parked</dt><dd><span class="well" id="con-parked-n">—</span><span class="unit">parked</span></dd></div>
-<div class="kvrow"><dt>Oldest call</dt><dd><span class="well" id="con-oldest">—</span><span class="unit">h:m:s</span></dd></div>
-</dl>
-<h3>Calls</h3>
-<div class="scroll">
-<table class="data">
-<caption class="sr">Calls up now</caption>
-<thead><tr>
-<th>Caller</th>
-<th>Callee</th>
-<th>State</th>
-<th>Duration</th>
-</tr></thead>
-<tbody id="con-calls-body"></tbody>
-</table>
+<section id="sec-updates" hidden tabindex="-1" aria-label="Updates" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Updates</h1>
+<div class="box">
+<div class="line"><span><strong>Version</strong></span><span class="val" id="upd-version">—</span></div>
+<div class="line"><span><strong>Update</strong></span><span class="val" id="mnt-ota-inprogress">—</span></div>
+<div class="msg" id="mnt-ota-state"></div>
 </div>
-<div class="gempty" id="con-calls-empty" hidden><p id="con-calls-empty-txt">No calls up right now.</p></div>
-<h3>Parked calls</h3>
-<ul class="plain" id="con-parked" aria-label="Parked calls"></ul>
-<p class="hint" id="con-parked-note"></p>
-<h3>Registered phones</h3>
-<p class="msg" id="con-roster-msg"></p>
-<ul class="plain" id="con-roster" aria-label="Registered phones"></ul>
-<h3>Recent calls</h3>
-<p class="msg" id="con-cdr-msg"></p>
-<div class="scroll">
-<table class="data">
-<caption class="sr">Recent calls, newest first</caption>
-<thead><tr>
-<th>Caller</th>
-<th>Callee</th>
-<th>Result</th>
-<th>Length</th>
-<th>When</th>
-</tr></thead>
-<tbody id="con-cdr-body"></tbody>
-</table>
+<h2>Put new software on the box</h2>
+<div class="box">
+<p>Download the file for your board, then pick it here. Phones keep working until you restart.</p>
+<div class="field"><label for="mnt-ota-file">Software file (.bin)</label><input type="file" id="mnt-ota-file" accept=".bin,application/octet-stream" data-needs="owner"></div>
+<div class="btns"><button class="btn btn-primary" id="mnt-ota-upload-btn" data-needs="owner">Send it to the box</button></div>
+<div class="btns" id="mnt-ota-prog-row" hidden><progress id="mnt-ota-prog" max="100" value="0" aria-label="Upload progress"></progress><span><span id="mnt-ota-pct">0</span>%</span></div>
+<div class="msg" id="mnt-ota-msg"></div>
 </div>
-<div class="gempty" id="con-cdr-empty" hidden><p>No calls recorded yet.</p></div>
-<p class="hint">Newest first, 20 at most. The device can stop recording calls without showing an error, so an old or short list does not prove that no calls were made.</p>
-<h3>SIP trace</h3>
-<div class="row">
-<button class="btn" id="con-trace-btn" data-needs="login" onclick="conTraceToggle()">Start trace</button>
-<a class="lnk" id="con-pcap" href="/api/pcap" download="pocket-dial.pcap" data-needs="login">Download capture (.pcap)</a>
+<h2>Restart</h2>
+<div class="box">
+<p>Takes about half a minute. Calls in progress end, and no phone can call 911 until it’s back.</p>
+<button class="btn" id="mnt-ota-reboot-btn" data-needs="login">Restart the box</button>
 </div>
-<div id="con-trace-state" class="row"></div>
-<p class="hint">Lines come from the device's SIP trace ring.</p>
-<div class="term" id="con-trace" role="log" aria-label="SIP trace lines">
-<p class="hint" id="con-trace-empty">Trace is off.</p>
+<details>
+<summary>Technical details</summary>
+<div class="box"><dl class="kv">
+<div class="kvrow"><dt>Running from</dt><dd id="mnt-ota-running">—</dd></div>
+<div class="kvrow"><dt>Starts from, then writes to</dt><dd id="mnt-ota-parts">—</dd></div>
+<div class="kvrow"><dt>Can update itself</dt><dd id="mnt-ota-supported">—</dd></div>
+<div class="kvrow"><dt>On trial</dt><dd id="mnt-ota-pending">—</dd></div>
+</dl></div>
+</details>
+</section>
+<section id="sec-backup" hidden tabindex="-1" aria-label="Backup" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Backup</h1>
+<h2>Save a copy</h2>
+<div class="box">
+<p>Downloads your settings as a file. Keep it somewhere safe.</p>
+<div class="field"><label for="mnt-exp-pw">Password for the file, if you want saved passwords in it too</label><input type="password" id="mnt-exp-pw" autocomplete="new-password" placeholder="12 or more characters" data-needs="owner"></div>
+<p class="hint">Without one, passwords and provider secrets are left out and you type them again later.</p>
+<button class="btn btn-primary" id="mnt-exp-btn" data-needs="login">Save a backup</button>
+<div class="msg" id="mnt-exp-msg"></div>
+</div>
+<h2>Bring one back</h2>
+<div class="box">
+<p>What’s in the file replaces what’s on the box. Anything the box can’t take back is listed.</p>
+<div class="field"><label for="mnt-imp-file">Backup file (.json)</label><input type="file" id="mnt-imp-file" accept=".json,application/json" data-needs="login"></div>
+<div class="field"><label for="mnt-imp-pw">Its password, if it has one</label><input type="password" id="mnt-imp-pw" autocomplete="off" data-needs="owner"></div>
+<button class="btn" id="mnt-imp-btn" data-needs="login">Bring it back</button>
+<div class="msg" id="mnt-imp-msg"></div>
+</div>
+</section>
+<section id="sec-email" hidden tabindex="-1" aria-label="Email" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Email alerts</h1>
+<p class="m">The mail account the box sends from. Your mail provider has these details.</p>
+<div class="msg" id="mnt-mail-load-msg"></div>
+<p><button class="btn" id="mnt-mail-gmail" data-needs="login">I use Gmail</button></p>
+<div class="msg" id="mnt-mail-gmail-msg"></div>
+<div class="box">
+<div class="field"><label for="mnt-mail-to">Send alerts to</label><input type="text" id="mnt-mail-to" inputmode="email" autocomplete="off" data-needs="login"></div>
+<div class="field"><label for="mnt-mail-from">Send them from</label><input type="text" id="mnt-mail-from" inputmode="email" autocomplete="off" data-needs="login"></div>
+<div class="field"><label for="mnt-mail-host">Mail server</label><input type="text" id="mnt-mail-host" autocomplete="off" placeholder="smtp.example.com" data-needs="login"></div>
+<div class="field"><label for="mnt-mail-port">Port</label><input type="text" id="mnt-mail-port" inputmode="numeric" autocomplete="off" data-needs="login"></div>
+<div class="field"><label for="mnt-mail-mode">Protection</label>
+<select id="mnt-mail-mode" data-needs="login"><option value="starttls">STARTTLS (port 587)</option><option value="tls">TLS (port 465)</option><option value="plain">None (port 25, only inside your network)</option></select></div>
+<div class="field"><label for="mnt-mail-auth">Sign in with</label>
+<select id="mnt-mail-auth" data-needs="login"><option value="none">Nothing</option><option value="plain">Username and password (PLAIN)</option><option value="login">Username and password (LOGIN)</option><option value="xoauth2-sa">Google Workspace service account</option></select></div>
+<div class="field"><label for="mnt-mail-user">Username</label><input type="text" id="mnt-mail-user" autocomplete="off" autocapitalize="none" data-needs="login"></div>
+<div class="field"><label for="mnt-mail-pass">Password</label><input type="password" id="mnt-mail-pass" autocomplete="new-password" placeholder="Blank keeps the one saved" data-needs="login"><span class="hint" id="mnt-mail-pass-state">—</span></div>
+<details>
+<summary>Google service account and certificates</summary>
+<div class="field"><label for="mnt-mail-gsa">Service account email</label><input type="text" id="mnt-mail-gsa" autocomplete="off" data-needs="login"></div>
+<div class="field"><label for="mnt-mail-gsakey">Service account key</label><textarea id="mnt-mail-gsakey" rows="3" data-needs="login"></textarea><span class="hint" id="mnt-mail-gsakey-state">—</span></div>
+<div class="field"><label for="mnt-mail-capem">CA certificate (PEM)</label><textarea id="mnt-mail-capem" rows="3" data-needs="login"></textarea><span class="hint" id="mnt-mail-capem-state">—</span></div>
+<label class="opt"><input type="checkbox" id="mnt-mail-insecure" data-needs="login"> Don’t check the server’s certificate (not safe)</label>
+</details>
+<div class="btns"><button class="btn btn-primary" id="mnt-mail-save" data-needs="login" aria-disabled="true">Save</button></div>
+<div class="msg" id="mnt-mail-msg"></div>
+</div>
+<h2>Try it</h2>
+<div class="box">
+<p>Save first: the test uses the saved settings.</p>
+<div class="field"><label for="mnt-mail-testto">Send the test to (blank uses the address above)</label><input type="text" id="mnt-mail-testto" inputmode="email" autocomplete="off" data-needs="login"></div>
+<button class="btn" id="mnt-mail-test-btn" data-needs="login">Send a test email</button>
+<div class="msg" id="mnt-mail-test-msg"></div>
+</div>
+</section>
+<section id="sec-console" hidden tabindex="-1" aria-label="Health and logs" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1 id="con-title">Health and logs</h1>
+<div class="box" id="con-health"></div>
+<h2>This box</h2>
+<div class="box"><dl class="kv" id="con-kv"></dl></div>
+<h2>For whoever is helping you</h2>
+<div class="box">
+<h3>Watch the phones talk</h3>
+<p class="m">The messages between the box and your phones (SIP), as they happen.</p>
+<div class="btns"><button class="btn" id="con-trace-btn" data-needs="login" onclick="conTraceToggle()">Start watching</button><button class="btn" id="mnt-pcap-btn" data-needs="login">Download a capture</button></div>
+<div class="msg" id="con-trace-state"></div>
+<div class="msg" id="mnt-pcap-msg"></div>
+<div class="term" id="con-trace" role="log" aria-live="off" aria-label="SIP messages" tabindex="0" hidden></div>
+</div>
+<div class="box">
+<h3>If the box crashed</h3>
+<dl class="kv" id="mnt-core-kv"></dl>
+<div class="btns"><button class="btn" id="mnt-core-refresh" data-needs="login">Refresh</button><button class="btn" id="mnt-core-dl" data-needs="owner">Download the report</button><button class="btn" id="mnt-core-erase" data-needs="login">Erase the report</button></div>
+<div class="msg" id="mnt-core-msg"></div>
+</div>
+<div class="box">
+<h3>Send logs to another computer</h3>
+<p class="m">Syslog, to one IPv4 address. Blank turns it off. <span id="mnt-sys-state"></span></p>
+<div class="field"><label for="mnt-sys-host">Address</label><input type="text" id="mnt-sys-host" inputmode="decimal" autocomplete="off" data-needs="login"></div>
+<div class="field"><label for="mnt-sys-port">Port</label><input type="text" id="mnt-sys-port" inputmode="numeric" autocomplete="off" data-needs="login"></div>
+<button class="btn" id="mnt-sys-save" data-needs="login">Save</button>
+<div class="msg" id="mnt-sys-msg"></div>
+</div>
+<p class="hint">Numbers for monitoring tools: <a href="/metrics">/metrics</a>. No login needed.</p>
+</section>
+<section id="sec-reset" hidden tabindex="-1" aria-label="Start over" data-under="settings">
+<button class="back" data-go="settings">Settings</button>
+<h1>Start over</h1>
+<div class="box">
+<p>Puts the box back to how it was when it was new. Save a backup first if you might want any of it.</p>
+<p id="mnt-reset-why"></p>
+<div class="field"><label for="mnt-reset-confirm">Type ERASE to go ahead</label><input type="text" id="mnt-reset-confirm" autocomplete="off" autocapitalize="characters" data-needs="owner"></div>
+<button class="btn bad" id="mnt-reset-btn" data-needs="owner" aria-describedby="mnt-reset-why">Erase everything</button>
+<div class="msg" id="mnt-reset-msg"></div>
 </div>
 </section>
 </main>
 </div>
-</div>
-<nav class="fkey-bar" id="fkey-bar" aria-label="Function keys">
-<button type="button" data-sec="overview" aria-keyshortcuts="F1"><span class="fk">F1</span>MAIN</button>
-<button type="button" data-sec="extensions" aria-keyshortcuts="F2"><span class="fk">F2</span>EXT</button>
-<button type="button" data-sec="trunks-numbers" aria-keyshortcuts="F3"><span class="fk">F3</span>TRUNKS</button>
-<button type="button" data-sec="routing" aria-keyshortcuts="F4"><span class="fk">F4</span>ROUTES</button>
-<button type="button" data-sec="call-handling" aria-keyshortcuts="F6"><span class="fk">F6</span>CALLS</button>
-<button type="button" data-sec="audio" aria-keyshortcuts="F7"><span class="fk">F7</span>AUDIO</button>
-<button type="button" data-sec="security" aria-keyshortcuts="F8"><span class="fk">F8</span>SEC</button>
-<button type="button" data-sec="maintenance" aria-keyshortcuts="F9"><span class="fk">F9</span>MAINT</button>
-<button type="button" data-sec="console" aria-keyshortcuts="F10"><span class="fk">F10</span>LIVE</button>
-</nav>
-<div class="toasts" id="toasts">
+<div class="sr" id="say" role="status"></div>
+<div class="toasts">
 <div id="toast-status" role="status" aria-live="polite"></div>
 <div id="toast-alert" role="alert"></div>
 </div>
-<dialog id="confirm-dlg" class="gdlg" aria-labelledby="confirm-t" aria-describedby="confirm-d">
-<form method="dialog" class="gdlg-body">
-<fieldset>
-<legend id="confirm-t"></legend>
+<dialog id="confirm-dlg" aria-labelledby="confirm-t" aria-describedby="confirm-d">
+<form method="dialog">
+<h2 id="confirm-t"></h2>
 <p id="confirm-d"></p>
-<div class="gdlg-actions">
-<button type="submit" class="btn" value="cancel" id="confirm-no" autofocus>Cancel</button>
+<div class="btns">
+<button type="submit" class="btn w" value="cancel" id="confirm-no" autofocus>Cancel</button>
 <button type="submit" class="btn btn-primary" value="confirm" id="confirm-yes">Confirm</button>
 </div>
-</fieldset>
 </form>
 </dialog>
-<dialog id="accept-dlg" class="gdlg" aria-labelledby="accept-t" aria-describedby="accept-d">
-<form method="dialog" class="gdlg-body">
-<fieldset>
-<legend id="accept-t">Enable anchor calling? Default: NO</legend>
+<dialog id="accept-dlg" aria-labelledby="accept-t" aria-describedby="accept-d">
+<form method="dialog">
+<h2 id="accept-t">Before you turn on the outside line</h2>
 <div id="accept-d">
-<p><b>Not for public deployment.</b> Do not expose this system to the internet or offer it to the public.</p>
-<p><b>E911 has limits.</b> A 911 or 933 call leaves only through the configured Telephony API route. If that route is down or not set up, the call is refused. Read the E911 and demarcation notes before you rely on it.</p>
-<p><b>The deployment is yours.</b> You, the administrator who deploys this, are responsible for how it is used, including emergency calling. Pocket-dial does not take that responsibility.</p>
+<p><b>911 has limits.</b> A 911 or 933 call leaves only through this line. If the line is down or not set up, the call is refused. Read the 911 notes before you rely on it.</p>
+<p><b>Keep it private.</b> Don’t put this box on the open internet or offer it to the public.</p>
+<p><b>It’s your system.</b> You are responsible for how it is used, including emergency calls. Pocket-Dial does not take that responsibility.</p>
 </div>
 <label class="opt"><input type="checkbox" id="accept-ck"> I have read this and I accept it.</label>
-<div class="gdlg-actions">
+<div class="btns">
 <button type="submit" class="btn btn-primary" value="no" id="accept-no" autofocus>No, keep it off</button>
-<button type="submit" class="btn" value="yes" id="accept-yes" disabled>Accept and enable</button>
+<button type="submit" class="btn w" value="yes" id="accept-yes" disabled>Accept and turn on</button>
 </div>
-</fieldset>
 </form>
 </dialog>
-<dialog id="login-dlg" class="gdlg" aria-labelledby="login-t">
-<form id="login-form" class="gdlg-body" autocomplete="on">
-<fieldset>
-<legend id="login-t">Log in</legend>
-<div class="field"><label for="login-user">Username</label><input id="login-user" name="username" autocomplete="username"></div>
-<div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password"></div>
+<dialog id="login-dlg" aria-labelledby="login-t">
+<form id="login-form" autocomplete="on">
+<h2 id="login-t">Enter your password</h2>
 <p class="msg" id="login-msg"></p>
-<div class="gdlg-actions">
-<button type="button" class="btn" id="login-cancel">Cancel</button>
+<div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password"></div>
+<p class="hint">It’s the one you chose when you set up the box. If it’s lost, the only way back in is to erase the box.</p>
+<details id="login-more"><summary>I changed the username</summary>
+<div class="field"><label for="login-user">Username</label><input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="none" value="admin"></div></details>
+<div class="btns">
+<button type="button" class="btn w" id="login-cancel">Cancel</button>
 <button type="submit" class="btn btn-primary">Log in</button>
 </div>
-</fieldset>
 </form>
 </dialog>
 <script>
@@ -1310,9 +1128,7 @@ var lastAdminKey="";
 var reloadAsked=false;
 var gateQueued=false;
 var SECS=[].map.call(document.querySelectorAll("section[id^='sec-']"),s=>s.id.slice(4));
-document.querySelectorAll("#nav li,#fkey-bar [data-sec],.tabs [data-sec]").forEach(n=>{
-var a=n.querySelector("[data-sec]")||n;
-if(SECS.indexOf(a.getAttribute("data-sec"))<0)n.parentNode.removeChild(n);});
+document.querySelectorAll("[data-sec]").forEach(n=>{if(SECS.indexOf(n.getAttribute("data-sec"))<0)n.remove();});
 var STATUS_TXT={411:"Length required: the upload had no size",413:"File too large",422:"File rejected: wrong format or content",429:"Too many attempts. Locked out; wait a minute and try again.",501:"Not supported on this build"};
 function mk(t){
 return document.createElement(t);
@@ -1342,9 +1158,10 @@ var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;
 return (h>0?h+":"+pad2(m):m)+":"+pad2(s);
 }
 function fmtUptime(sec){
-sec=Math.max(0,Math.floor(sec||0));
-var d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),s=sec%60;
-return (d>0?d+"d ":"")+pad2(h)+":"+pad2(m)+":"+pad2(s);
+var n=[[86400,"day"],[3600,"hour"],[60,"minute"]].find(u=>sec>=u[0]);
+if(!n)return "less than a minute";
+var v=Math.floor(sec/n[0]);
+return v+" "+n[1]+(v===1?"":"s");
 }
 function fmtBytes(n){
 n=Number(n)||0;
@@ -1387,6 +1204,8 @@ return {signal:signal,effect:effect};
 var CDR_OUT={auth:false,msg:"Log in to view the call log",recs:[]};
 var sig={
 status:store.signal(null),
+book:store.signal([]),
+online:store.signal(true),
 cdr:store.signal(CDR_OUT),
 admin:store.signal({loggedIn:false,needsSetup:false,role:"",ownerProvisioned:false}),
 ota:store.signal(null),
@@ -1395,6 +1214,12 @@ trace:store.signal([]),
 traceOn:store.signal(false),
 traceErr:store.signal(""),
 nav:store.signal("")};
+function setText(e,t){
+if(e.textContent!==t)e.textContent=t;
+}
+function say(t){
+$("say").textContent=t;
+}
 function msgCls(e){return e&&e.status>=400&&e.status<500?"":"err";}
 function fm(id,pre){
 return e=>{setMsg(id,(pre===undefined?"Error: ":pre)+e.message,msgCls(e));};
@@ -1403,44 +1228,38 @@ function setMsg(id,txt,cls){
 var e=$(id);
 if(!e)return;
 e.setAttribute("role",cls==="err"?"alert":"status");
-e.textContent=txt||"";
+setText(e,txt||"");
 e.className="msg"+(cls?" "+cls:"");
 }
-function setSt(el,txt,cls){if(!el)return;el.className="st"+(cls?" "+cls:"");el.textContent=txt;}
+function setSt(el,txt,cls){if(!el)return;el.className="st"+(cls?" "+cls:"");el.textContent=txt.replace(/^[▲◆■·] /,"");}
 var ui={};
-ui.toast=(text,kind)=>{
-var err=kind==="err",warn=kind==="warn";
-var host=$(err?"toast-alert":"toast-status");
-if(!host)return;
-var p=mk("p");
-p.className="toast st "+(err?"p1":warn?"p2":"");
-var g=mk("span");
-g.className="g";
-g.setAttribute("aria-hidden","true");
-g.textContent=err?"◆":warn?"▲":"·";
-var t=mk("span");
-t.textContent=text;
-var x=mk("button");
-x.type="button";
-x.className="lnk";
-x.textContent="DISMISS";
-const gone=()=>{if(p.parentNode)p.parentNode.removeChild(p);};
-x.addEventListener("click",gone);
-p.append(g,t,x);
+)html19";
+
+static const char PD_HTML_20[] =
+R"html20(ui.toast=(text,kind)=>{
+var err=kind==="err",host=$(err?"toast-alert":"toast-status"),p=mk("button");
+p.type="button";
+p.className="toast"+(err?" err":"");
+p.textContent=text;
+p.title="Close";
+const gone=()=>p.remove();
+p.addEventListener("click",gone);
 host.appendChild(p);
-while(host.children.length>4)host.removeChild(host.firstChild);
-setTimeout(gone,err?15000:warn?9000:5000);};
+while(host.children.length>3)host.firstChild.remove();
+const later=()=>{if(p.matches(":hover,:focus"))setTimeout(later,2000);else gone();};
+setTimeout(later,err?15000:6000);};
 function showDlg(d){
 if(d.open)return;
 if(d.showModal)d.showModal();else d.setAttribute("open","");
 }
 var armCur=null;
 function armPaint(b,on){
-var pre=on?"[ EXEC ] ":"[ ARM ] ",a=(b.getAttribute("aria-label")||"").replace(/^\[ (ARM|EXEC) \] /,"");
+if(on){b._t=b.textContent;b._a=b.getAttribute("aria-label");}
 b.classList.toggle("armed",on);
-b.classList.toggle("btn-exec",on);
-b.textContent=pre+b._armLabel;
-b.setAttribute("aria-label",pre+(a||b._armLabel));
+b.textContent=on?"Sure? Press again":b._t;
+if(on)b.setAttribute("aria-label","Sure? Press again: "+b._armLabel);
+else if(b._a)b.setAttribute("aria-label",b._a);
+else b.removeAttribute("aria-label");
 }
 ui.disarm=b=>{
 if(!b||!b._armT)return;
@@ -1450,16 +1269,19 @@ if(b===armCur)armCur=null;
 armPaint(b,false);};
 ui.arm=(b,label,onExec)=>{
 if(!b)return;
-)html18";
-
-static const char PD_HTML_19[] =
-R"html19(b._armLabel=label;
-if(b._armT){ui.disarm(b);onExec();return;}
+if(b._armT){
+if(Date.now()-b._armAt<500)return;
+ui.disarm(b);
+onExec();
+return;}
+b._armLabel=label;
 ui.disarm(armCur);
 armCur=b;
-b.classList.add("btn-arm");
 armPaint(b,true);
-b._armT=setTimeout(()=>ui.disarm(b),10000);};
+b._armAt=Date.now();
+say("Press again to confirm: "+label);
+b._armT=setTimeout(()=>{ui.disarm(b);say("Cancelled. Nothing changed.");},20000);};
+document.addEventListener("keydown",e=>{if(e.repeat&&e.key==="Enter"&&e.target.closest("button"))e.preventDefault();},true);
 var confirmRes=null;
 ui.confirm=(title,line,actionLabel)=>{
 var d=$("confirm-dlg");
@@ -1506,9 +1328,9 @@ if(need==="owner")return canWrite()&&isOwner();
 return true;
 }
 function gateReason(need){
-if(adminState.needsSetup)return "Finish first-time setup first.";
-if(need==="owner"&&adminState.loggedIn)return "Owner login required.";
-return "Log in to use this control.";
+if(adminState.needsSetup)return "Choose a password first.";
+if(need==="owner"&&adminState.loggedIn)return "Only the owner login can do this.";
+return "Log in to change this.";
 }
 ui.gate=root=>{
 (root||document).querySelectorAll("[data-needs]").forEach(n=>{
@@ -1531,7 +1353,7 @@ requestAnimationFrame(()=>{gateQueued=false;ui.gate(document);});
 function gateDenied(n){
 var need=n.getAttribute("data-needs");
 if(need&&!gateAllowed(need)){
-if(!adminState.loggedIn&&!adminState.needsSetup){openLogin("Log in to use this control.");return;}
+if(!adminState.loggedIn&&!adminState.needsSetup){openLogin("Log in to change this.");return;}
 ui.toast(gateReason(need),"");
 return;}
 ui.toast(n.getAttribute("title")||"Not available right now.","");
@@ -1544,6 +1366,7 @@ if(n.getAttribute("aria-disabled")!=="true"&&!(need&&!gateAllowed(need)))return;
 e.preventDefault();
 e.stopPropagation();
 gateDenied(n);},true);
+var NO_ANSWER="The box didn’t answer. Try again in a moment.";
 function wire(method,path,bs,up){
 if(up)return new Promise((res,rej)=>{
 var x=new XMLHttpRequest();
@@ -1561,7 +1384,7 @@ o.headers["X-CSRF"]=PD_CSRF;
 if(bs){
 o.headers["Content-Type"]="application/x-www-form-urlencoded";
 o.body=bs;}}
-return fetch(path,o);
+return fetch(path,o).catch(()=>{throw new Error(NO_ANSWER);});
 }
 function httpMethod(method,path,body,quiet,up){
 var bs=typeof body==="string"?body:(body?formBody(body):"");
@@ -1573,14 +1396,14 @@ var e=new Error(msg);
 e.status=r.status;
 e.data=d;
 if(st===401){
-if(adminState.loggedIn){e.message="Session expired: log in again to continue.";handleAuthExpired();}
+if(adminState.loggedIn){e.message="You were logged out. Log in again.";handleAuthExpired();}
 else{e.message="Log in to continue.";if(!quiet)openLogin("Log in to continue.");}
 }else if(st===403){
-if(d.error==="setup_required"){e.message="Finish first-time setup before changing settings.";fetchAdminStatus();}
-else if(/owner/i.test(d.error||""))e.message="Owner login required.";
-else{e.message="Rejected: stale security token or cross-origin request. Reload the page.";reloadPrompt();}
+if(d.error==="setup_required"){e.message="Choose a password first.";fetchAdminStatus();}
+else if(/owner/i.test(d.error||""))e.message="Only the owner login can do this.";
+else{e.message="This page is out of date. Reload it and try again.";reloadPrompt();}
 }else if(st===409&&path==="/api/registrar"&&method==="POST"&&!/(^|&)confirm=/.test(bs)){
-return ui.confirm("Confirm this change",msg,"Apply anyway").then(ok=>{
+return ui.confirm("Are you sure?",msg,"Do it anyway").then(ok=>{
 if(!ok){e.cancelled=true;throw e;}
 return httpMethod(method,path,(bs?bs+"&":"")+"confirm=LOCKOUT",quiet);});}
 return Promise.reject(e);}));
@@ -1603,7 +1426,7 @@ return httpMethod("POST",path,"",true,{blob:blob,onprog:onprog});
 function reloadPrompt(){
 if(reloadAsked)return;
 reloadAsked=true;
-ui.confirm("Reload required","The security token for this page was rejected, or the request came from another origin. Reload to get a fresh token. Anything typed into a form will be lost.","Reload").then(ok=>{
+ui.confirm("Reload this page?","The page is out of date, so the box did not accept that. Anything you typed and did not save will be lost.","Reload").then(ok=>{
 reloadAsked=false;
 if(ok)location.reload();});
 }
@@ -1627,23 +1450,18 @@ poll.list.push(e);
 poll.sync();
 return e;};
 function setOnline(ok){
-$("conn").className="st "+(ok?"":"p2");
-$("conn-g").textContent=ok?"·":"▲";
-$("conn-txt").textContent=ok?"online":"offline";
-}
-function updateRail(d){
-$("s-uptime").textContent=fmtUptime(d.uptime);
-$("s-ip").textContent=(d.ip||"0.0.0.0")+":"+(d.port||5060);
-$("s-phones").textContent=typeof d.clientCount==="number"?d.clientCount:(d.clients||[]).length;
-$("s-calls").textContent=typeof d.sessionCount==="number"?d.sessionCount:(d.sessions||[]).length;
-if(d.version)$("build").textContent="fw "+d.version;
+if(ok&&!sig.online.peek())document.querySelectorAll(".msg").forEach(e=>{if(e.textContent.indexOf(NO_ANSWER)>=0)e.textContent="";});
+var back=ok&&!sig.online.peek();
+if(!ok&&!adminState.needsSetup)setupBanner("");
+sig.online.set(ok);
+if(back)fetchAdminStatus();
+$("offline").hidden=ok;
 }
 function fetchStatus(){
 if(document.hidden)return Promise.resolve();
 return fetch("/api/status",{credentials:"same-origin"}).then(rj).then(d=>{
 failCount=0;
 setOnline(true);
-updateRail(d);
 applyE911(d);
 applyEmergencyRoute(d);
 if(typeof renderBoard==="function"){try{renderBoard(d);}catch(x){if(window.console)console.error(x);}}
@@ -1657,16 +1475,26 @@ var b=$("e911-route-banner");
 if(!b||!d||typeof d.emergencyRoute==="undefined")return;
 b.style.display=d.emergencyRoute==="none"?"":"none";
 }
+var offReads=0;
 function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
 var t=$("e911-banner-text");
 if(!t)return;
 if(t._def===undefined)t._def=t.textContent;
-t.textContent=d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. This board's on-site notify list is empty.":t._def;
+var off=d.emergencyRoute===undefined;
+offReads=off?offReads+1:0;
+b.querySelector("a").hidden=off;
+b.setAttribute("role",off?"alert":"status");
+if(off){
+b.style.display=adminState.needsSetup||!adminState.known||offReads<2?"none":"";
+setText(t,"The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the box from Settings, Updates.");
+return;
+ }
+setText(t,d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def);
 }
-/* #167: wifiCapable is read from sig.status (applyApCapable in 80-security.js). Absent means capable. */
+/* #167: wifiCapable is read from sig.status (applyApCapable in 82-wireless.js). Absent means capable. */
 function fetchCdr(){
 if(document.hidden)return Promise.resolve();
-if(!adminState.loggedIn){sig.cdr.set(CDR_OUT);return Promise.resolve();}
+if(!canWrite()){sig.cdr.set(CDR_OUT);return Promise.resolve();}
 return fetch("/api/cdr",{credentials:"same-origin"}).then(r=>{
 if(r.status===401){
 if(adminState.loggedIn)handleAuthExpired();
@@ -1711,62 +1539,19 @@ sig.traceErr.set("");
 sig.trace.set(recs||[]);
 }).catch(e=>{sig.traceErr.set(e.message);});
 }
-var ALARM_POOL_KEYS=["msgPoolRefusals","vpeerPoolRefusals","rtpTxPoolRefused","rtpTxPoolRetired","droppedNoPool","repliesRefused","trunkRefusedDialogByes","httpStatusRefusals","httpPerSourceRefusals"];
-var ALARM_IDS=["setup","e911","ota","pool"];
-var ackMem={};
-var alarmSeen="";
-function ackGet(id){
-try{return sessionStorage.getItem("pd-ack-"+id);}catch(e){return ackMem[id]||null;}
-}
-function ackSet(id,v){
-try{if(v===null)sessionStorage.removeItem("pd-ack-"+id);else sessionStorage.setItem("pd-ack-"+id,v);}
-catch(e){if(v===null)delete ackMem[id];else ackMem[id]=v;}
-}
-function alarmsNow(){
-var out=[],s=sig.status.get(),o=sig.ota.get();
-if(adminState.needsSetup)out.push({id:"setup",p:2,sig:"on",txt:"SETUP: admin login not set, SIP stays off"});
-if(s&&s.emergencyRoute==="none")out.push({id:"e911",p:1,sig:"on",txt:"911 ROUTE NONE: 911 and 933 refused"});
-if(o&&o.pendingVerify===true)out.push({id:"ota",p:2,sig:"on",txt:"OTA: new firmware pending verification"});
-var hot=[];
-if(s)ALARM_POOL_KEYS.forEach(k=>{var v=s[k];if(typeof v==="number"&&v>0)hot.push(k+" "+v);});
-if(hot.length)out.push({id:"pool",p:2,sig:hot.join(","),txt:"POOL/REFUSAL: "+hot.join(", ")});
-return out;
-}
-function alarmRender(){
-var st=$("alarm-state"),tx=$("alarm-text");
-if(!st||!tx)return;
-var all=alarmsNow(),show=[],acked=0;
-ALARM_IDS.forEach(id=>{if(!all.some(a=>a.id===id))ackSet(id,null);});
-all.forEach(a=>{
-if(ackGet(a.id)===a.p+"|"+a.sig)acked++;
-else show.push(a);});
-var top=show.some(a=>a.p===1)?1:show.length?2:0;
-st.className="st"+(top===1?" p1":top===2?" p2":"");
-st.textContent=top===1?"◆ FAULT":top===2?"▲ WARN":acked?"· ACKED":"· IDLE";
-var key=show.map(a=>a.id+"|"+a.p+"|"+a.sig).join(";");
-if(key===alarmSeen)return;
-alarmSeen=key;
-tx.textContent="";
-tx.title=show.map(a=>a.txt).join("; ");
-show.forEach(a=>{
-var s=mk("span");
-s.className="alarm p"+a.p+(a.p===1?" unack":"");
-s.textContent=(a.p===1?"[ ◆ FAULT ] ":"[ ▲ WARN ] ")+a.txt;
-s.title=a.txt;
-tx.appendChild(s);});
-}
-function alarmAck(){
-alarmsNow().forEach(a=>ackSet(a.id,a.p+"|"+a.sig));
-alarmRender();
+function fetchPhones(){
+if(!canWrite()){sig.book.set([]);return Promise.resolve();}
+return getJson("/api/phones").then(d=>{sig.book.set(d.phones||[]);}).catch(e=>{if(e.message!==NO_ANSWER)ui.toast("Could not read your phones: "+e.message,"err");});
 }
 function setupBanner(txt){
 var b=$("setup-banner");
 if(!b)return;
-b.textContent=txt;
+setText(b,txt);
 b.style.display=txt?"":"none";
 }
 function fetchAdminStatus(){
 return fetch("/api/admin/status",{credentials:"same-origin"}).then(rj).then(d=>{
+adminState.known=true;
 adminState.needsSetup=!!d.needsSetup;
 adminState.loggedIn=!!d.authenticated;
 adminState.role=d.authenticated?(d.role||"sysop"):"";
@@ -1774,15 +1559,13 @@ adminState.ownerProvisioned=!!d.ownerProvisioned;
 adminState.remain=d.sessionRemainingSec||0;
 if(adminState.loggedIn)adminState.expired=false;
 adminChanged();
-setupBanner(adminState.needsSetup?"Set the admin login first. Phones cannot register until you do: SIP stays off until a real admin login is set.":"");
-}).catch(e=>{setupBanner("Could not read admin status: "+e.message);});
+setupBanner(adminState.needsSetup?"Phones can’t connect until you choose a password. No call works until then, including 911.":"");
+}).catch(e=>{if(sig.online.peek()&&!(e instanceof TypeError))setupBanner("Could not read admin status: "+e.message);});
 }
 function renderAdminBar(){
 var a=adminState;
 $("auth-btn").textContent=a.loggedIn?"Log out":"Log in";
-$("role").hidden=!(a.loggedIn&&a.role);
-$("role").textContent=a.role||"";
-$("sess").textContent=a.loggedIn?(a.remain>0?"SESSION: "+fmtClock(a.remain):"SESSION: ACTIVE"):(a.expired?"SESSION: EXPIRED":"SESSION: LOGGED OUT");
+$("auth-btn").hidden=a.needsSetup&&!a.loggedIn;
 }
 function adminChanged(){
 var a=adminState;
@@ -1797,6 +1580,7 @@ poll.sync();
 if(!a.loggedIn)stopTrace();
 fetchStatus();
 fetchCdr();
+fetchPhones();
 }
 function handleAuthExpired(){
 if(!adminState.loggedIn)return;
@@ -1805,24 +1589,27 @@ adminState.expired=true;
 adminState.role="";
 adminState.remain=0;
 adminChanged();
-ui.toast("Session expired. Log in again to continue.","");
-openLogin("Session expired. Log in again to continue.");
+openLogin("You were logged out. Log in again to carry on.");
 }
 function openLogin(note){
 if(adminState.needsSetup)return;
 var d=$("login-dlg");
 setMsg("login-msg",note||"","");
 showDlg(d);
-$("login-user").focus();
+if($("login-user").value!=="admin")$("login-more").open=true;
+$("login-pass").focus();
 }
 function adminLogin(userId,passId,msgId){
 var user=$(userId).value,pass=$(passId).value;
-if(!user||!pass){setMsg(msgId,"Enter your username and password.","");return Promise.resolve(false);}
-return fetch("/api/admin/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:formBody({username:user,password:pass})}).then(r=>{
+if(!user||!pass){setMsg(msgId,"Enter your password.","");return Promise.resolve(false);}
 $(passId).value="";
+return adminSignIn(user,pass,msgId,"That password isn’t right.");
+}
+function adminSignIn(user,pass,msgId,refused){
+return fetch("/api/admin/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:formBody({username:user,password:pass})}).then(r=>{
 return r.text().then(t=>{
 var d=parseJsonOr(t);
-if(r.status===401){setMsg(msgId,"Incorrect username or password.","");return false;}
+if(r.status===401){setMsg(msgId,refused,"");return false;}
 if(r.status===429){setMsg(msgId,d.error||STATUS_TXT[429],"");return false;}
 if(!r.ok){setMsg(msgId,"Login failed (HTTP "+r.status+").","");return false;}
 if(d.csrf){PD_CSRF=d.csrf;adminState.csrf=d.csrf;}
@@ -1835,7 +1622,7 @@ adminChanged();
 fetchAdminStatus();
 return true;});
 }).catch(e=>{
-setMsg(msgId,"Login failed: "+e.message,"");
+setMsg(msgId,e instanceof TypeError?NO_ANSWER:"Login failed: "+e.message,"");
 return false;});
 }
 function adminLogout(){
@@ -1849,96 +1636,70 @@ adminState.role="";
 adminState.remain=0;
 stopTrace();
 adminChanged();
-ui.toast("Logged out.","ok");
 return fetchAdminStatus();
 }).catch(e=>{ui.toast("Log out failed: "+e.message,"err");});
 }
 function adminCompleteSetup(){
-var user=$("setup-user").value.trim(),pass=$("setup-pass").value,pass2=$("setup-pass2").value,pin=$("setup-pin").value.trim();
-if(!user||pass.length<8){setMsg("setup-msg","A username and a password of 8 or more characters are required.","");return;}
-if(pass!==pass2){setMsg("setup-msg","The two passwords differ.","");return;}
-if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The DTMF PIN must be 4 to 16 digits.","");return;}
-var b={username:user,password:pass};
+var user=$("setup-user").value.trim(),pass=$("setup-pass").value,pin=$("setup-pin").value.trim();
+if(pass.length<8){setMsg("setup-msg","Use 8 or more characters.","");$("setup-pass").focus();return;}
+if(!user){setMsg("setup-msg","The username can’t be empty.","");return;}
+if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The keypad PIN must be 4 to 16 digits.","");return;}
+if(/^(11|60|69|72|73|80)/.test(pin)){setMsg("setup-msg","The keypad PIN must not start with 11, 60, 69, 72, 73 or 80.","");return;}
+var b={username:user,password:pass},save=$("setup-save"),saved=false;
 if(pin)b.dtmfPin=pin;
-post("/api/admin/set-credential",b).then(()=>{
-)html19";
+save.disabled=true;
+setMsg("setup-msg","Saving…","");
+(adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","This box may already have a password. Reload this page and log in.")).then(ok=>{
+if(!ok)return null;
+)html20";
 
-static const char PD_HTML_20[] =
-R"html20(["setup-pass","setup-pass2","setup-pin"].forEach(i=>{$(i).value="";});
-setMsg("setup-msg","Login saved. The factory login is retired.","ok");
-return fetchAdminStatus();
-}).then(()=>{
-if(!adminState.loggedIn&&!adminState.needsSetup)openLogin("Login saved. Log in with the new credentials.");
-}).catch(e=>{setMsg("setup-msg","Could not save the login: "+e.message,msgCls(e));});
+static const char PD_HTML_21[] =
+R"html21(return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
+if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
+$("setup-pass").value=$("setup-pin").value="";
+$("login-user").value=user;
+setMsg("setup-msg","","");
+nav.show("add",true);
+return adminState.loggedIn||adminSignIn(user,pass,"login-msg","Log in with your new password.");
+}).then(on=>{if(!on)openLogin("Your password is saved. Log in with it to carry on.");});
+}).catch(e=>{
+setMsg("setup-msg",(saved?"Your password was saved, but ":"Could not save your password: ")+e.message,msgCls(e));
+return saved?null:fetchAdminStatus().then(()=>{if(!adminState.needsSetup)ui.toast("Your password was changed, but: "+e.message,"err");});
+}).then(()=>{save.disabled=false;});
 }
-var nav={current:""};
+var nav={current:"",arg:""};
 nav.render=()=>{
-var setup=adminState.needsSetup;
-$("app").className="app"+(setup?" setup":"");
-$("nav").hidden=setup;
-$("fkey-bar").hidden=setup;
+var setup=adminState.needsSetup,out=!setup&&adminState.known&&!adminState.loggedIn&&/^(add|phone)$/.test(nav.current),sec=$("sec-"+nav.current),under=sec&&sec.getAttribute("data-under")||nav.current;
+document.body.classList.toggle("wiz",setup||(nav.current==="add"&&!out));
+$("need-login").hidden=!out;
 $("view-setup").hidden=!setup;
-$("setup-login-form").hidden=adminState.loggedIn;
-$("setup-form").hidden=!adminState.loggedIn;
-SECS.forEach(name=>{var el=$("sec-"+name);if(el)el.hidden=setup||name!==nav.current;});
-document.querySelectorAll("[data-sec]").forEach(a=>{
-if(a.getAttribute("data-sec")===nav.current)a.setAttribute("aria-current","page");
+SECS.forEach(name=>{$("sec-"+name).hidden=setup||out||name!==nav.current;});
+document.querySelectorAll("#nav [data-sec]").forEach(a=>{
+if(a.getAttribute("data-sec")===under)a.setAttribute("aria-current","page");
 else a.removeAttribute("aria-current");});};
 nav.show=(name,focus,replace)=>{
-if(SECS.indexOf(name)<0)name=SECS[0]||"";
-var changed=nav.current!==name;
+var at=String(name).split("/"),arg=at.slice(1).join("/");
+try{arg=decodeURIComponent(arg);}catch(e){arg="";}
+name=SECS.indexOf(at[0])<0?SECS[0]:at[0];
+var key=name+(arg?"/"+encodeURIComponent(arg):""),changed=nav.key!==key;
 nav.current=name;
+nav.arg=arg;
+nav.key=key;
 nav.render();
-if(location.hash!=="#"+name){
-if(replace&&window.history&&history.replaceState)history.replaceState(null,"","#"+name);
-else location.hash=name;}
-var link=document.querySelector('[data-sec="'+name+'"]');
-document.title=(link?link.textContent.trim():name)+" - pocket-dial";
-if(changed){sig.nav.set(name);poll.sync();}
-var sec=$("sec-"+name);
-if(focus&&sec&&!adminState.needsSetup)sec.focus({preventScroll:true});};
+if(location.hash!=="#"+key){
+if(replace)history.replaceState(null,"","#"+key);
+else location.hash=key;}
+var sec=$("sec-"+name),h=sec.querySelector("h1");
+document.title=(h&&h.textContent||name)+" - Pocket-Dial";
+if(changed){ui.disarm(armCur);sig.nav.set(key);poll.sync();scrollTo(0,0);}
+if(focus&&!adminState.needsSetup)sec.focus({preventScroll:true});};
 function hashSection(){
-var h=location.hash.replace(/^#/,"");
-return SECS.indexOf(h)>=0?h:"";
+var h=location.hash.slice(1);
+return SECS.indexOf(h.split("/")[0])>=0?h:"";
 }
 window.addEventListener("hashchange",()=>{
 var h=hashSection();
 if(h)nav.show(h,true);});
-document.addEventListener("keydown",e=>{
-if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||adminState.needsSetup)return;
-var m=/^Digit(\d)$/.exec(e.code||"");
-if(!m)return;
-var name=SECS[m[1]==="0"?9:Number(m[1])-1];
-if(!name)return;
-e.preventDefault();
-nav.show(name,true);});
-var FKEY_ORDER=["F1","F2","F3","F4","F6","F7","F8","F9","F10"];
-var FKEYS={};
-document.querySelectorAll("#fkey-bar [data-sec]").forEach((b,i)=>{
-var k=FKEY_ORDER[i];
-if(!k)return;
-FKEYS[k]=b.getAttribute("data-sec");
-b.setAttribute("aria-keyshortcuts",k);
-var f=b.querySelector(".fk");
-if(f)f.textContent=k;});
-document.addEventListener("keydown",e=>{
-if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||adminState.needsSetup)return;
-if(!Object.prototype.hasOwnProperty.call(FKEYS,e.key))return;
-e.preventDefault();
-nav.show(FKEYS[e.key],true);});
-function applyProfile(){
-var t=$("pb-title");
-if(t)t.textContent=window.PD_PRODUCT||"POCKET-DIAL";
-var m=window.PD_TITLES||{};
-Object.keys(m).forEach(name=>{
-var sec=$("sec-"+name);
-if(!sec)return;
-var h=sec.querySelector("h2");
-if(h)h.textContent=m[name];
-sec.setAttribute("aria-label",m[name]);});
-}
-applyProfile();
-document.addEventListener("DOMContentLoaded",applyProfile);
 document.querySelectorAll("#main button:not([type])").forEach(b=>{b.type="button";});
 document.querySelectorAll("#main input[type=text]").forEach(i=>{i.spellcheck=false;});
 document.querySelectorAll(".msg[id]").forEach(function(e){e.setAttribute("role","status");});
@@ -1946,11 +1707,8 @@ $("auth-btn").addEventListener("click",()=>{
 if(adminState.loggedIn)adminLogout();else openLogin("");});
 $("login-form").addEventListener("submit",e=>{
 e.preventDefault();
-adminLogin("login-user","login-pass","login-msg").then(ok=>{if(ok){$("login-dlg").close();ui.toast("Logged in.","ok");}});});
+adminLogin("login-user","login-pass","login-msg").then(ok=>{if(ok)$("login-dlg").close();});});
 $("login-cancel").addEventListener("click",()=>{$("login-dlg").close();});
-$("setup-login-form").addEventListener("submit",e=>{
-e.preventDefault();
-adminLogin("setup-login-user","setup-login-pass","setup-login-msg");});
 $("setup-form").addEventListener("submit",e=>{
 e.preventDefault();
 adminCompleteSetup();});
@@ -1961,15 +1719,10 @@ store.effect(()=>{
 var n=sig.nav.get();
 if(n==="audio")fetchMohStatus();
 if(n!=="console"&&sig.traceOn.peek())stopTrace();});
-$("alarm-ack").addEventListener("click",alarmAck);
-document.querySelectorAll(".tabs [data-sec]").forEach(b=>{b.addEventListener("click",()=>{nav.show(b.getAttribute("data-sec"),true);});});
-$("fkey-bar").addEventListener("click",e=>{
-var b=e.target.closest?e.target.closest("[data-sec]"):null;
-if(b)nav.show(b.getAttribute("data-sec"),true);});
-store.effect(()=>{
-sig.admin.get();sig.status.get();sig.ota.get();
-alarmRender();});
-nav.show(hashSection()||"overview",false,true);
+document.addEventListener("click",e=>{
+var b=e.target.closest("[data-go]");
+if(b)nav.show(b.getAttribute("data-go"),true);});
+nav.show(hashSection()||"phones",false,true);
 renderAdminBar();
 fetchStatus();fetchAdminStatus();fetchOtaStatus();
 setInterval(fetchStatus,2000);
@@ -1979,497 +1732,887 @@ setInterval(()=>{if(!otaUploading)fetchOtaStatus();},15000);
 setInterval(()=>{if(nav.current==="audio")fetchMohStatus();},3000);
 setInterval(()=>{
 if(adminState.loggedIn&&adminState.remain>0){
-adminState.remain--;renderAdminBar();
+adminState.remain--;
 if(adminState.remain===0)fetchAdminStatus();
  }
 },1000);
 document.documentElement.setAttribute("data-booted","1");
-)html20";
+)html21";
 
 #if defined(POCKETDIAL_PROFILE_SBC)
-static const char PD_HTML_21[] =
-R"html21(window.PD_PRODUCT="POCKET-DIAL SBC";
-window.PD_TITLES={"trunks-numbers":"3CX"};
-window.PD_E911_ANCHOR="· E911 VIA 3CX";
-window.PD_VERIFY="SBC mode: host-tested only";
-document.body.classList.add("sbc");
-document.querySelectorAll('[data-sec="trunks-numbers"]').forEach(a=>{if(a.lastChild)a.lastChild.textContent="3CX";});
-)html21";
+static const char PD_HTML_22[] =
+R"html22(document.body.classList.add("sbc");
+document.querySelector("nav b").textContent="Pocket-Dial SBC";
+document.querySelector('.line[data-sec="trunks-numbers"] strong').textContent="3CX";
+document.querySelector('.line[data-sec="trunks-numbers"] small').textContent="The phone system this box connects to";
+document.querySelector("#sec-trunks-numbers h1").textContent="3CX";
+document.querySelector('.line[data-sec="emergency"] small').textContent="911 goes out through 3CX once it is connected";
+)html22";
 #endif
 
-static const char PD_HTML_22[] =
-R"html22(var ovPktHistory=new Array(24).fill(0);
-var ovLastPkts=null;
-var ovLastDelta=0;
-var OV_WAIT="· WAIT",OV_IDLE="· IDLE",OV_NA="· N/A",OV_CLEAR="· CLEAR",OV_NODATA="◆ NO DATA";
-function ovSetText(id,txt){
-var e=$(id);
-if(e&&e.textContent!==txt)e.textContent=txt;
-}
-function ovSetClass(id,cls){
-var e=$(id);
-if(e&&e.className!==cls)e.className=cls;
-}
-function buildIndex(d){
-var idx={};
-var ensure=n=>{
-n=String(n);
-if(!idx[n])idx[n]={num:n,addr:"",reg:false,dnd:false,voicemail:false,sessionState:"",peer:"",duration:"",parked:false,parkedBy:"",orbit:""};
-return idx[n];
-};
-(d.clients||[]).forEach(c=>{var e=ensure(c.number);e.reg=true;e.addr=c.address||"";});
-(d.dnd||[]).forEach(n=>{ensure(n).dnd=true;});
-(d.voicemail||[]).forEach(n=>{ensure(n).voicemail=true;});
-(d.sessions||[]).forEach(s=>{
-var a=ensure(s.caller),b=ensure(s.callee);
-a.sessionState=s.state||"";a.peer=String(s.callee);a.duration=s.duration||"";
-b.sessionState=s.state||"";b.peer=String(s.caller);b.duration=s.duration||"";
-});
-(d.parkedCalls||[]).forEach(p=>{
-var e=ensure(p.parkedExt);e.parked=true;e.parkedBy=p.parker;e.orbit=p.orbit;
-});
-return idx;
-}
-function jackStateOf(e){
-if(e.parked)return "parked";
-var st=e.sessionState;
-if(st==="Invited")return "ringing";
-if(st==="Connected"||st==="Unknown")return "active";
-if(st==="Unavailable")return "alert";
-if(e.reg)return "idle";
-return "unreg";
-}
-function jackChip(e,state){
-if(state==="active")return {t:"▲ "+(e.duration||"ACTIVE"),c:"live"};
-if(state==="ringing")return {t:"◆ RINGING",c:"live"};
-if(state==="parked")return {t:"■ PARK "+(e.orbit||""),c:""};
-if(state==="alert")return {t:"◆ UNAVAIL",c:"p1"};
-if(state==="idle")return {t:"· IDLE",c:""};
-return {t:"■ UNREG",c:""};
-}
-function renderBoard(d){
-var idx=buildIndex(d);
-var nums=Object.keys(idx).sort((a,b)=>{return (parseInt(a,10)||0)-(parseInt(b,10)||0);});
-var board=$("jacks");
-var act=document.activeElement;
-var keepExt=(act&&board.contains(act)&&act.dataset)?act.dataset.ext:null;
-board.textContent="";
-if(!nums.length){
-var empty=mk("div");
-empty.className="note empty-board";
-empty.textContent=(d.rosterVisible===false)
-?(String(d.clientCount||0)+(d.clientCount===1?' phone':' phones')+' registered. Log in to see them.')
-:'No extensions seen yet. Register a phone to light a jack.';
-board.appendChild(empty);
+static const char PD_HTML_23[] =
+R"html23(var QR_N=37;
+var QR_MASKS=[(x,y)=>(x+y)%2,(x,y)=>y%2,(x,y)=>x%3,(x,y)=>(x+y)%3,(x,y)=>((x/3|0)+(y/2|0))%2,(x,y)=>x*y%2+x*y%3,(x,y)=>(x*y%2+x*y%3)%2,(x,y)=>((x+y)%2+x*y%3)%2];
+function qrCodewords(text){
+var b=[].slice.call(new TextEncoder().encode(text)),n=b.length;
+if(n>84)throw new Error("setup link too long");
+var d=[64|n>>4,(n&15)<<4|(b[0]||0)>>4];
+for(var i=0;i<n;i++)d[i+2]=(b[i]&15)<<4|(b[i+1]||0)>>4;
+for(var p=236;d.length<86;p^=253)d.push(p);
+var ex=[],lg=[];
+for(var v=1,k=0;k<255;k++){ex[k]=v;lg[v]=k;v=v<<1^(v>127?285:0);}
+var mul=(a,c)=>a&&c?ex[(lg[a]+lg[c])%255]:0;
+var g=[1];
+for(var r=0;r<24;r++){
+g.push(0);
+for(var j=g.length-1;j>0;j--)g[j]=g[j]^mul(g[j-1],ex[r]);
  }
-nums.forEach(n=>{
-var e=idx[n];
-var state=jackStateOf(e);
-var b=mk("button");
-b.type="button";
-b.className="jack state-"+state;
-b.dataset.ext=n;
-b.addEventListener("click",()=>{nav.show("extensions");});
-var ring=mk("span");
-ring.className="ring";
-ring.setAttribute("aria-hidden","true");
-var led=mk("span");
-led.className="led";
-led.setAttribute("aria-hidden","true");
-ring.appendChild(led);
-var dnd=null;
-if(e.dnd){
-dnd=mk("span");
-dnd.className="st";
-dnd.textContent="· DND";
- }
-var lab=mk("span");
-lab.className="label";
-lab.textContent=n;
-var sub=mk("span");
-var chip=jackChip(e,state);
-sub.className="sublabel st"+(chip.c?" "+chip.c:"");
-sub.textContent=chip.t;
-b.appendChild(ring);
-b.appendChild(lab);
-b.appendChild(sub);
-if(dnd)b.appendChild(dnd);
-board.appendChild(b);
+var blocks=[d.slice(0,43),d.slice(43)];
+var checks=blocks.map(bl=>{
+var rem=new Array(24).fill(0);
+bl.forEach(x=>{
+var f=x^rem.shift();
+rem.push(0);
+for(var q=0;q<24;q++)rem[q]^=mul(g[q+1],f);
 });
-if(keepExt!==null){
-var same=null;
-board.querySelectorAll(".jack").forEach(j=>{if(j.dataset.ext===keepExt)same=j;});
-if(same)same.focus();
- }
-ovSetText("ov-jacks",String(d.rosterVisible===false?(d.clientCount||0):(d.clients||[]).length));
-ovSetText("board-cap",String(nums.length));
-}
-function ovPushPacketSample(current){
-var delta=0;
-if(ovLastPkts!==null){delta=current-ovLastPkts;if(delta<0)delta=0;}
-ovLastPkts=current;
-ovLastDelta=delta;
-ovPktHistory.shift();ovPktHistory.push(delta);
-ovDrawSparkline();
-ovSetText("ov-pkts",current.toLocaleString());
-}
-function ovDrawSparkline(){
-var max=Math.max.apply(null,ovPktHistory.concat([1]));
-var w=70,h=20;
-var pts=ovPktHistory.map((v,i)=>{return (i/(ovPktHistory.length-1))*w+","+(h-(v/max)*h);}).join(" ");
-var el=$("sparkline");
-if(el){el.setAttribute("points",pts);el.classList.toggle("live",ovLastDelta>0);}
-}
-var OV_TILES=[
-{id:"heap",src:"status",
-has:function(d){return d.resetReason!=="n/a"&&typeof d.largestFreeBlockInternal==="number";},
-f:function(d){
-if(d.largestFreeBlockInternal<4096)return ["p1","◆ FAULT"];
-if(d.largestFreeBlockInternal<16384)return ["p2","▲ LOW"];
-return ["",OV_IDLE];
-}},
-{id:"pool",src:"status",
-has:function(d){return !!d.l2Tx;},
-f:function(d){
-if(d.l2Tx.poolAvailable===0&&(d.l2Tx.poolAllocations||0)>0)return ["p1","◆ FAULT"];
-var refused=(d.msgPoolRefusals||0)+(d.vpeerPoolRefusals||0)+(d.rtpTxPoolRefused||0)+(d.l2Tx.poolExhaustions||0);
-if(refused>0)return ["p2","▲ REFUSED"];
-return ["",OV_IDLE];
-}},
-{id:"e911",src:"status",
-has:function(d){return typeof d.emergencyRoute==="string";},
-f:function(d){
-if(d.emergencyRoute==="none")return ["p1","◆ NO ROUTE"];
-if(d.emergencyRoute==="anchor")return d.e911Configured===false?["p2","▲ NO NOTIFY"]:["",window.PD_E911_ANCHOR||"· ANCHOR"];
-return ["",OV_NA];
-}},
-{id:"ota",src:"ota",f:function(o){
-if(o.fetchError)return ["p1",OV_NODATA];
-if(o.pendingVerify===true)return ["p2","▲ PENDING"];
-if(o.inProgress===true)return ["p2","▲ UPDATING"];
-if(o.otaSupported===false)return ["","· NO OTA"];
-return ["",OV_IDLE];
-}},
-{id:"wdt",src:"status",
-has:function(d){return typeof d.resetReason==="string"&&d.resetReason!=="n/a";},
-f:function(d){
-return /_WDT$/.test(d.resetReason)?["p2","▲ WDT RESET"]:["",OV_CLEAR];
-}},
-{id:"setup",src:"admin",
-has:function(a){return typeof a.needsSetup==="boolean";},
-f:function(a){
-return a.needsSetup===true?["p2","▲ NEEDED"]:["",OV_IDLE];
-}},
-{id:"nvs",src:"status",
-has:function(d){return typeof d.cdrPersistFailures==="number"||typeof d.cdrLoadFailures==="number";},
-f:function(d){
-return ((d.cdrPersistFailures||0)>0||(d.cdrLoadFailures||0)>0)?["p2","▲ FAILED"]:["",OV_IDLE];
-}}
-];
-function ovTile(name,state,txt){
-if(!$("tile-"+name))return;
-ovSetClass("tile-"+name,"tile"+(state==="p1"?" p1":state==="p2"?" p2":""));
-ovSetClass("st-"+name,"st"+(state==="live"?" live":state==="p1"?" p1":state==="p2"?" p2":""));
-ovSetText("st-"+name,txt);
-}
-function ovShowTile(name,on){
-var e=$("tile-"+name);
-if(e&&e.hidden===!!on)e.hidden=!on;
-}
-function ovRenderTiles(){
-var d=sig.status.get(),a=sig.admin.get(),o=sig.ota.get();
-OV_TILES.forEach(t=>{
-var src=t.src==="ota"?o:t.src==="admin"?a:d;
-if(!src){ovShowTile(t.id,true);ovTile(t.id,"",OV_WAIT);return;}
-if(t.src==="status"&&failCount>=2){ovTile(t.id,"p1",OV_NODATA);return;}
-var present=true;
-try{present=!t.has||t.has(src);}catch(e){present=true;}
-ovShowTile(t.id,present);
-if(!present)return;
-var r;
-try{r=t.f(src);}catch(e){r=["p2","▲ ERROR"];}
-ovTile(t.id,r[0],r[1]);
+return rem;
 });
+var out=[];
+[blocks,checks].forEach(set=>{set[0].forEach((x,at)=>{out.push(x,set[1][at]);});});
+return out;
 }
-function ovLive(id,on){
-var e=$(id);
-if(e)e.classList.toggle("live",!!on);
-}
-function ovRenderBus(d){
-ovSetText("ov-bus-rx",(d.packetsProcessed||0).toLocaleString());
-ovSetText("ov-bus-drop",(d.packetsDropped||0).toLocaleString());
-ovSetText("ov-bus-sess",String(d.sessionCount||0));
-ovSetText("ov-bus-park",String(d.parkedCount||0));
-ovSetText("ov-bus-reg",String(d.clientCount||0));
-ovSetText("ov-bus-dnd",String((d.dnd||[]).length));
-ovLive("bus-a",ovLastDelta>0);
-ovLive("bus-b",(d.sessionCount||0)>0);
-}
-function ovRenderCdr(c){
-if(!c)return;
-var recs=c.auth?(c.recs||[]):[];
-var answered=recs.filter(r=>{return String(r.result||"").toLowerCase()==="answered";}).length;
-ovSetText("cdr-count",String(recs.length));
-ovSetText("cdr-summary",recs.length?(answered+" answered · "+(recs.length-answered)+" other"):"");
-ovSetText("cdr-note",!c.auth?(c.msg||"Log in to view the call log"):c.msg?c.msg:recs.length?"The list is in Live console.":"No calls recorded yet");
-}
-function ovRenderOta(o){
-if(!o)return;
-if(window.PD_VERIFY){
-ovSetText("ov-fw-verify",window.PD_VERIFY);
-ovSetClass("ov-fw-verify","");
-if(o.fetchError){ovSetText("ov-fw-part","unavailable: "+o.fetchError);return;}
-ovSetText("ov-fw-part",String(o.runningPartition||"unknown"));
-return;
+function qrFixed(mask){
+var m=[],N=QR_N,x,y;
+for(y=0;y<N;y++)m.push(new Array(N));
+for(x=0;x<N;x++)m[6][x]=m[x][6]=1-x%2;
+[[3,3],[N-4,3],[3,N-4]].forEach(c=>{
+for(var dy=-4;dy<5;dy++)for(var dx=-4;dx<5;dx++){
+var r=Math.max(Math.abs(dx),Math.abs(dy)),X=c[0]+dx,Y=c[1]+dy;
+if(X>=0&&Y>=0&&X<N&&Y<N)m[Y][X]=r===2||r===4?0:1;
  }
-if(o.fetchError){
-ovSetText("ov-fw-part","unavailable: "+o.fetchError);
-ovSetText("ov-fw-verify",OV_NA);
-ovSetClass("ov-fw-verify","st");
-return;
- }
-ovSetText("ov-fw-part",String(o.runningPartition||"unknown"));
-var pend=o.pendingVerify===true;
-ovSetText("ov-fw-verify",pend?"▲ PENDING":"· NONE PENDING");
-ovSetClass("ov-fw-verify",pend?"st p2":"st");
-}
-function ovBody(r){
-if(typeof r!=="string")return r||{};
-return JSON.parse(r);
-}
-function ovRenderSbc(s){
-var on=s.enabled===true||s.enabled===1||s.enabled==="1"||s.enabled==="true";
-ovSetText("ov-mode",on?("SBC on, route "+s.route+" (max "+s.maxRoute+")"):"SBC off");
-}
-function ovRenderNotify(c){
-var list=String(c.notifyExts||"").split(/[\s,]+/).filter(Boolean);
-var n=list.length;
-ovSetText("ov-notify",String(n));
-ovSetText("ov-notify-note",n?"":"NONE SET: nobody on site is notified");
-ovSetClass("ov-notify",n?"well":"well p2");
-}
-function fetchOverview(){
-if(!adminState.loggedIn||adminState.needsSetup){
-ovSetText("ov-mode","log in to view");
-ovSetText("ov-notify","—");
-ovSetText("ov-notify-note","log in to view");
-ovSetClass("ov-notify","well");
-return;
- }
-httpMethod("GET","/api/sbc-mode").then(r=>{ovRenderSbc(ovBody(r));}).catch(e=>{ovSetText("ov-mode","unavailable: "+e.message);});
-httpMethod("GET","/api/e911-config").then(r=>{ovRenderNotify(ovBody(r));}).catch(e=>{
-ovSetText("ov-notify","—");
-ovSetText("ov-notify-note","unavailable: "+e.message);
-ovSetClass("ov-notify","well");
 });
-}
-function refreshNow(){
-fetchStatus();
-fetchCdr();
-fetchOverview();
-ui.toast("Refreshed","ok");
-}
-store.effect(()=>{
-var d=sig.status.get();
-if(d)ovPushPacketSample(d.packetsProcessed||0);
-});
-store.effect(()=>{var d=sig.status.get();if(d)ovRenderBus(d);});
-store.effect(()=>{ovRenderTiles();});
-store.effect(()=>{ovRenderCdr(sig.cdr.get());});
-store.effect(()=>{ovRenderOta(sig.ota.get());});
-store.effect(()=>{sig.admin.get();fetchOverview();});
-store.effect(()=>{if(sig.nav.get()==="overview")fetchOverview();});
-var extUi={cards:Object.create(null)};
-function extNumSort(a,b){
-return (parseInt(a,10)||0)-(parseInt(b,10)||0);
-}
-function extStateOf(e){
-if(e.parked)return {cls:"standby",glyph:"\u25a0",word:"parked"};
-if(e.st==="Invited")return {cls:"live",glyph:"\u25c6",word:"ringing"};
-if(e.st==="Connected"||e.st==="Unknown")return {cls:"live",glyph:"\u25b2",word:"on call"};
-if(e.st==="Unavailable")return {cls:"critical",glyph:"\u25c6",word:"unavailable"};
-if(e.reg)return {cls:"ok",glyph:"\u00b7",word:"registered"};
-return {cls:"standby",glyph:"\u25a0",word:"not registered"};
-}
-function extModel(d){
-var m=Object.create(null);
-function ens(n){var k=String(n);if(!m[k])m[k]={reg:false,dnd:false,vm:false,st:"",parked:false,fwd:{always:"",busy:"",noanswer:"",timeout:""}};return m[k];}
-(d.clients||[]).forEach(c=>{ens(c.number).reg=true;});
-(d.dnd||[]).forEach(n=>{ens(n).dnd=true;});
-(d.voicemail||[]).forEach(n=>{ens(n).vm=true;});
-(d.forwards||[]).forEach(f=>{
-ens(f.extension).fwd={always:String(f.always||""),busy:String(f.busy||""),noanswer:String(f.noanswer||""),timeout:f.noAnswerSeconds?String(f.noAnswerSeconds):""};
-});
-(d.sessions||[]).forEach(s=>{ens(s.caller).st=s.state||"";ens(s.callee).st=s.state||"";});
-(d.parkedCalls||[]).forEach(p=>{ens(p.parkedExt).parked=true;});
+for(y=-2;y<3;y++)for(x=-2;x<3;x++)m[30+y][30+x]=Math.max(Math.abs(x),Math.abs(y))===1?0:1;
+var rem=mask;
+for(var i=0;i<10;i++)rem=rem<<1^(rem>>9)*1335;
+var f=(mask<<10|rem)^21522,bit=k=>f>>k&1;
+for(i=0;i<6;i++)m[i][8]=bit(i);
+m[7][8]=bit(6);m[8][8]=bit(7);m[8][7]=bit(8);
+for(i=9;i<15;i++)m[8][14-i]=bit(i);
+for(i=0;i<8;i++)m[8][N-1-i]=bit(i);
+for(i=8;i<15;i++)m[N-15+i][8]=bit(i);
+m[N-8][8]=1;
 return m;
 }
-function extMakeCheck(ext,act,text){
-var lab=mk("label");lab.className="opt opt-"+act;
-var inp=mk("input");inp.type="checkbox";
-inp.setAttribute("data-act",act);inp.setAttribute("data-needs","login");
-inp.setAttribute("aria-label",text+" for "+ext);
-lab.appendChild(inp);lab.appendChild(document.createTextNode(" "+text));
-return {label:lab,input:inp};
-}
-function extMakeCard(k){
-var root=mk("article");root.className="card";root.setAttribute("data-ext",k);
-var top=mk("div");top.className="pcard-top";
-var name=mk("span");name.className="pname mono";name.textContent=k;
-var fill=mk("span");fill.className="fill";
-var st=mk("span");
-var g=mk("span");g.className="g";
-var word=mk("span");
-st.appendChild(g);st.appendChild(word);
-top.appendChild(name);top.appendChild(fill);top.appendChild(st);
-var tog=mk("div");tog.className="row";
-var dnd=extMakeCheck(k,"dnd","DND");
-var vm=extMakeCheck(k,"vm","Voicemail");
-tog.appendChild(dnd.label);tog.appendChild(vm.label);
-var fwdBox=mk("div");fwdBox.className="rep";
-var fwd={};
-[["always","Always"],["busy","Busy"],["noanswer","No answer"],["timeout","Ring time (s)"]].forEach(p=>{
-var row=mk("div");row.className="rep-row";
-var f=mk("div");f.className="field";
-var l=mk("span");l.className="lbl";l.textContent=p[1];
-var inp=mk("input");inp.type="text";inp.setAttribute("inputmode","numeric");
-inp.placeholder=p[0]==="timeout"?"20":"target ext";inp.setAttribute("data-needs","login");
-inp.setAttribute("aria-label",(p[0]==="timeout"?"Ring time in seconds for ":p[1]+" forward target for ")+k);inp.setAttribute("data-fwd",p[0]);
-var b=mk("button");b.type="button";b.className="btn";b.textContent="Set";
-b.setAttribute("data-needs","login");
-b.setAttribute("data-act","fwd");b.setAttribute("data-trigger",p[0]);
-f.appendChild(l);f.appendChild(inp);row.appendChild(f);row.appendChild(b);
-fwdBox.appendChild(row);
-fwd[p[0]]={input:inp,button:b};
-});
-var killRow=mk("div");killRow.className="row";
-var kb=mk("button");kb.type="button";kb.className="btn";
-kb.textContent="[ ARM ] Disconnect";kb.setAttribute("aria-label","[ ARM ] Force disconnect "+k);kb.setAttribute("data-act","kill");kb.setAttribute("data-needs","login");
-killRow.appendChild(kb);
-root.appendChild(top);root.appendChild(tog);root.appendChild(fwdBox);root.appendChild(killRow);
-return {root:root,st:st,g:g,word:word,dnd:dnd.input,vm:vm.input,fwd:fwd,kill:kb};
-}
-function extSyncToggle(inp,on){
-if(!inp.dataset.pending)inp.checked=!!on;
-}
-function extUpdateCard(c,e){
-var s=extStateOf(e);
-c.st.className="st "+s.cls;
-c.g.textContent=s.glyph;
-c.word.textContent=s.word;
-extSyncToggle(c.dnd,e.dnd);
-extSyncToggle(c.vm,e.vm);
-["always","busy","noanswer","timeout"].forEach(t=>{
-var f=c.fwd[t];
-if(document.activeElement!==f.input&&f.input.dataset.dirty!=="1")f.input.value=e.fwd[t];
-});
-}
-function extRender(d){
-var visible=!!d&&d.rosterVisible!==false;
-var m=visible?extModel(d):Object.create(null);
-var keys=Object.keys(m).sort(extNumSort);
-var list=$("ext-cards");
-Object.keys(extUi.cards).forEach(k=>{
-if(!m[k]){list.removeChild(extUi.cards[k].root);delete extUi.cards[k];}
-});
-var before=null;
-for(var i=keys.length-1;i>=0;i--){
-var k=keys[i];
-var c=extUi.cards[k];
-if(!c){c=extMakeCard(k);extUi.cards[k]=c;list.insertBefore(c.root,before);}
-extUpdateCard(c,m[k]);
-before=c.root;
+function qrMatrix(cw,mask){
+var m=qrFixed(mask),f=QR_MASKS[mask],N=QR_N,at=0;
+for(var right=N-1;right>0;right-=2){
+if(right===6)right=5;
+for(var v=0;v<N;v++)for(var j=0;j<2;j++){
+var x=right-j,y=(right+1&2)?v:N-1-v;
+if(m[y][x]!==undefined)continue;
+m[y][x]=((cw[at>>3]||0)>>7-(at&7)&1)^(f(x,y)?0:1);
+at++;
  }
-$("ext-empty-text").textContent=!d?"Loading extensions.":(visible?"No extensions yet. Learn or zero-touch creates them when a phone registers.":"Log in to see extensions.");
-$("ext-empty").hidden=keys.length>0;
+ }
+return m;
 }
-function extSetFlag(ext,act,inp){
-var on=inp.checked;
-if(!canWrite()){inp.checked=!on;setMsg("ext-msg","Log in to change extension settings.","");return;}
-var path=act==="dnd"?"/api/dnd":"/api/voicemail";
-inp.dataset.pending="1";
-post(path,"extension="+encodeURIComponent(ext)+"&on="+(on?"1":"0"))
-.then(()=>{setMsg("ext-msg",(act==="dnd"?"DND ":"Voicemail ")+(on?"enabled":"disabled")+" for "+ext,"ok");})
-.catch(e=>{inp.checked=!on;setMsg("ext-msg","Error: "+e.message,msgCls(e));})
-.then(()=>{delete inp.dataset.pending;});
+function qrPenalty(m){
+var N=QR_N,p=0,dark=0;
+for(var y=0;y<N;y++)for(var x=0,h=0,w=0;x<N;x++){
+dark+=m[y][x];
+h=x&&m[y][x]===m[y][x-1]?h+1:1;
+w=x&&m[x][y]===m[x-1][y]?w+1:1;
+p+=(h===5?3:h>5?1:0)+(w===5?3:w>5?1:0);
+if(x&&y&&m[y][x]===m[y-1][x]&&m[y][x]===m[y][x-1]&&m[y][x]===m[y-1][x-1])p+=3;
+ }
+return p+Math.floor(Math.abs(dark*20-N*N*10)/(N*N))*10;
 }
-function extSaveForward(ext,trig,inp){
-if(!canWrite()){setMsg("ext-msg","Log in to change extension settings.","");return;}
-var t=inp.value.trim();
-post("/api/forward","extension="+encodeURIComponent(ext)+"&trigger="+trig+"&target="+encodeURIComponent(t))
-.then(()=>{
-inp.dataset.dirty="";
-setMsg("ext-msg",trig==="timeout"?("Ring time "+(t?(t+" s"):"reset to 20 s")+" for "+ext):(trig+" forward "+(t?("\u2192 "+t):"cleared")+" for "+ext),"ok");
-})
-.catch(fm("ext-msg"));
+function qrSvg(text,label){
+var cw=qrCodewords(text),best=null,low=Infinity;
+for(var k=0;k<8;k++){
+var m=qrMatrix(cw,k),p=qrPenalty(m);
+if(p<low){low=p;best=m;}
+ }
+var d="";
+best.forEach((row,y)=>{row.forEach((v,x)=>{if(v)d+="M"+(x+4)+" "+(y+4)+"h1v1h-1z";});});
+var t=mk("div");
+t.innerHTML='<svg viewBox="0 0 45 45" role="img" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h45v45H0z"/><path d="'+d+'"/></svg>';
+t.firstChild.setAttribute("aria-label",label);
+return t.firstChild;
 }
-function extKill(ext,btn){
-if(!canWrite()){setMsg("ext-msg","Log in to change extension settings.","");return;}
-ui.arm(btn,"Disconnect",()=>{
-post("/api/kill","extension="+encodeURIComponent(ext))
-.then(()=>{setMsg("ext-msg","Disconnect signal sent to "+ext+".","ok");})
-.catch(fm("ext-msg"));
+var COLORS=[["red","#c8372d"],["yellow","#e9b32a"],["green","#6f8f4e"],["blue","#3d7fae"],["cream","#eadfc4"],["black","#38404c"]];
+var SERVICES={"777":"the echo test","999":"every phone","997":"every phone","888":"the meeting room","796":"voicemail","911":"911","933":"the 911 test line","555":"an outside line","440":"a tone"};
+function dom(tag,o,...kids){
+var e=mk(tag);
+Object.keys(o||{}).forEach(k=>{
+var v=o[k];
+if(v==null||v===false)return;
+if(k==="text")e.textContent=v;
+else if(k.slice(0,2)==="on")e.addEventListener(k.slice(2),v);
+else e.setAttribute(k,v===true?"":v);
+});
+if(tag==="button")e.type="button";
+kids.forEach(c=>{if(c)e.append(c);});
+return e;
+}
+function colorOf(c){
+return (COLORS[c]||COLORS[0])[1];
+}
+var PHONE_BODY="M48 44h104c8 0 13 5 15 12l17 84c2 10-4 17-14 17H30c-10 0-16-7-14-17l17-84c2-7 7-12 15-12z";
+var PHONE_TOP="M22 20c0-9 7-14 16-14h22c8 0 12 4 14 10 1 4 4 5 8 5h36c4 0 7-1 8-5 2-6 6-10 14-10h22c9 0 16 5 16 14v18c0 8-5 12-13 12h-26c-7 0-10-3-12-7s-5-6-9-6H82c-4 0-7 2-9 6s-5 7-12 7H35c-8 0-13-4-13-12z";
+function phoneSvg(c,up){
+var k=colorOf(c),keys="";
+for(var y=0;y<4;y++)for(var x=0;x<3;x++)keys+='<rect x="'+(70+x*22)+'" y="'+(82+y*16)+'" width="16" height="11" rx="3.5" fill="#fff"/>';
+var t=mk("div");
+t.innerHTML='<svg class="set" viewBox="0 0 200 168" aria-hidden="true"><ellipse cx="100" cy="160" rx="84" ry="6" fill="#152238" opacity=".16"/><path d="'+PHONE_BODY+'" fill="'+k+'"/><path d="M17 136l-1 4c-2 10 4 17 14 17h140c10 0 16-7 14-17l-1-4c0 8-6 12-14 12H31c-8 0-14-4-14-12z" fill="#152238" opacity=".2"/><rect x="60" y="73" width="80" height="75" rx="10" fill="#152238" opacity=".22"/>'+keys+'<g'+(up?' transform="translate(0 -8) rotate(-7 100 30)"':"")+'><path d="'+PHONE_TOP+'" fill="'+k+'"/><path d="M22 32v6c0 8 5 12 13 12h26c7 0 10-3 12-7s5-6 9-6h36c4 0 7 2 9 6s5 7 12 7h26c8 0 13-4 13-12v-6c0 8-5 11-13 11h-26c-7 0-10-3-12-7s-5-6-9-6H82c-4 0-7 2-9 6s-5 7-12 7H35c-8 0-13-3-13-11z" fill="#152238" opacity=".24"/></g></svg>';
+return t.firstChild;
+}
+function phoneGhost(){
+var t=mk("div");
+t.innerHTML='<svg class="set" viewBox="0 0 200 168" aria-hidden="true"><g fill="none" stroke="#4f6d82" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round"><path d="'+PHONE_BODY+'"/><path fill="#cfe3ef" d="'+PHONE_TOP+'"/></g><path d="M100 84v44M78 106h44" fill="none" stroke="#4f6d82" stroke-width="7" stroke-linecap="round"/></svg>';
+return t.firstChild;
+}
+function phoneIndex(){
+var d=sig.status.peek()||{},m=Object.create(null);
+const at=n=>{
+n=String(n);
+if(!m[n])m[n]={ext:n,name:"",color:Math.abs(parseInt(n,10)||0)%6,reg:false,addr:"",dnd:false,vm:false,password:false,secured:false,outside:true,fwd:{always:"",busy:"",noanswer:"",timeout:""},st:"",peer:"",caller:false,parked:""};
+return m[n];
+};
+sig.book.peek().forEach(b=>{Object.assign(at(b.ext),{name:b.name||"",color:b.color,password:!!b.password,secured:!!b.secured,outside:b.outside!==false,saved:true});});
+(d.clients||[]).forEach(c=>{var p=at(c.number);p.reg=true;p.addr=c.address||"";});
+(d.dnd||[]).forEach(n=>{at(n).dnd=true;});
+(d.voicemail||[]).forEach(n=>{at(n).vm=true;});
+(d.forwards||[]).forEach(f=>{at(f.extension).fwd={always:String(f.always||""),busy:String(f.busy||""),noanswer:String(f.noanswer||""),timeout:f.noAnswerSeconds?String(f.noAnswerSeconds):""};});
+(d.sessions||[]).forEach(s=>{
+var a=m[s.caller],b=m[s.callee];
+if(a){a.st=s.state||"";a.peer=String(s.callee);a.caller=true;}
+if(b){b.st=s.state||"";b.peer=String(s.caller);b.caller=false;}
+});
+(d.parkedCalls||[]).forEach(p=>{if(m[p.parkedExt])m[p.parkedExt].parked=String(p.orbit);});
+return m;
+}
+function phoneList(){
+var m=phoneIndex();
+return Object.keys(m).sort((a,b)=>(parseInt(a,10)||0)-(parseInt(b,10)||0)).map(k=>m[k]);
+}
+function phoneName(p){
+return p.name||"Phone "+p.ext;
+}
+function nameOf(n,m){
+n=String(n);
+var p=(m||phoneIndex())[n];
+if(p)return phoneName(p);
+if(/^70\d$/.test(n))return "the hold shelf";
+if(/^98\d$/.test(n))return "a group page";
+return SERVICES[n]||n;
+}
+function inCall(p){
+return p.st==="Connected"||p.st==="Invited"||p.st==="Held";
+}
+function phoneLine(p,m){
+if(p.parked)return ["live","On hold at "+p.parked];
+if(p.st==="Connected")return ["live","Talking to "+nameOf(p.peer,m)];
+if(p.st==="Held")return ["live","On hold"];
+if(p.st==="Invited")return ["live",p.caller?"Calling "+nameOf(p.peer,m):"Ringing…"];
+if(!p.reg)return ["off","Not connected"];
+if(p.dnd)return ["","Do not disturb"];
+if(p.fwd.always)return ["","Sent to "+nameOf(p.fwd.always,m)];
+return ["","Dial "+p.ext];
+}
+var CALL_ON=/^(Connected|Invited|Held)$/;
+function shelfTitle(list,d,m){
+var calls=(d.sessions||[]).filter(s=>CALL_ON.test(s.state));
+if(calls.length>1)return calls.length+" calls right now";
+if(calls.length)return nameOf(calls[0].caller,m)+(calls[0].state==="Invited"?" is calling ":" is talking to ")+nameOf(calls[0].callee,m);
+if(!list.length)return "Let’s add your first phone";
+var on=list.filter(p=>p.reg).length;
+if(!on)return list.length===1?phoneName(list[0])+" isn’t connected yet":"None of your phones are connected";
+if(list.length===1)return "One phone down. Add another and call it.";
+return "All quiet";
+}
+var shelfKey="",shelfNew="";
+function renderBoard(d){
+var hidden=d.rosterVisible===false||!canWrite(),m=phoneIndex(),list=hidden?[]:phoneList();
+var title=!sig.online.peek()?"Can’t see your phones right now":hidden?"Welcome back":shelfTitle(list,d,m);
+setText($("shelf-title"),title);
+setText($("shelf-say"),title);
+$("shelf-login").hidden=!hidden;
+$("shelf").hidden=hidden;
+setText($("shelf-hint"),!sig.online.peek()?"This is how they were before.":hidden?String(d.clientCount||0)+(d.clientCount===1?' phone':' phones')+' connected right now. Log in to see and change them.':!list.length?"":list.some(p=>p.reg)?"Tap a phone to change it.":"Tap it to finish setting it up.");
+var key=JSON.stringify([hidden,list.map(p=>[p.ext,p.name,p.color,phoneLine(p,m),inCall(p),p.caller]),(d.sessions||[]).map(s=>[s.caller,s.callee,s.state])]);
+if(key===shelfKey)return;
+shelfKey=key;
+var shelf=$("shelf"),act=document.activeElement,keep=shelf.contains(act)?act.getAttribute("data-ext")||"add":"";
+shelf.querySelectorAll(".ph").forEach(e=>e.remove());
+list.forEach(p=>{
+var l=phoneLine(p,m),ringing=p.st==="Invited"&&!p.caller;
+if(p.st==="Connected"&&!p.parked&&m[p.peer]&&(d.sessions||[]).length===1)l=["live","Talking"];
+$("cord").before(dom("button",{class:"ph "+l[0]+(ringing?" shake":"")+(p.ext===shelfNew?" new":""),"data-ext":p.ext,"data-go":"phone/"+encodeURIComponent(p.ext)},phoneSvg(p.color,inCall(p)&&!ringing),dom("strong",{text:phoneName(p)}),dom("span",{text:l[1]})));
+});
+shelfNew="";
+var plus=dom("button",{class:"ph","data-go":"add"},phoneGhost(),dom("strong",{text:"Add a phone"}));
+$("cord").before(plus);
+if(keep){
+var back=[].find.call(shelf.querySelectorAll(".ph"),e=>(e.getAttribute("data-ext")||"add")===keep);
+(back||plus).focus();
+ }
+drawCords();
+}
+function cordPath(P){
+var at=[0],i,d="";
+for(i=1;i<P.length;i++)at.push(at[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));
+var len=at[at.length-1],n=Math.max(4,Math.round(len/11)),steps=n*14,k=1;
+for(i=0;i<=steps;i++){
+var u=i/steps,r=u*n*2*Math.PI,f=Math.min(1,u*8,(1-u)*8);
+while(k<P.length-1&&at[k]<u*len)k++;
+var t=(u*len-at[k-1])/(at[k]-at[k-1]||1);
+d+=(i?"L":"M")+(P[k-1][0]+(P[k][0]-P[k-1][0])*t-8*f*Math.sin(r)).toFixed(1)+" "+(P[k-1][1]+(P[k][1]-P[k-1][1])*t+8*f*(Math.cos(r)-1)).toFixed(1);
+ }
+return d;
+}
+function drawCords(){
+var svg=$("cord"),d=sig.status.peek(),shelf=$("shelf"),cells=[].slice.call(shelf.querySelectorAll(".ph")),far=0;
+svg.textContent="";
+if(!d||!cells.length||shelf.hidden||$("sec-phones").hidden)return;
+var box=svg.getBoundingClientRect(),css=getComputedStyle(shelf),gapY=parseFloat(css.rowGap)||0,first=cells[0].getBoundingClientRect();
+var pitch=first.width+(parseFloat(css.columnGap)||0),last=Math.max(1,Math.round(box.width/pitch))-1;
+const spot=ext=>{
+var e=cells.find(x=>x.getAttribute("data-ext")===String(ext));
+if(!e)return null;
+var c=e.getBoundingClientRect(),r=e.querySelector("svg").getBoundingClientRect();
+return {x:r.left-box.left+r.width/2,y:r.top-box.top+r.height*.16,w:r.width*.42,top:c.top-box.top,col:Math.round((c.left-first.left)/pitch)};
+};
+(d.sessions||[]).forEach(s=>{
+var a=spot(s.caller),b=spot(s.callee),P,t;
+if(!a||!b||s.caller===s.callee||!CALL_ON.test(s.state))return;
+if(a.top-b.top>4||(Math.abs(a.top-b.top)<=4&&a.col>b.col)){t=a;a=b;b=t;}
+var row=Math.abs(a.top-b.top)<=4;
+if(row&&b.col-a.col===1){
+var x0=a.x+a.w,x1=b.x-b.w,sag=Math.min(46,(x1-x0)*.28);
+P=[0,.15,.3,.5,.7,.85,1].map(u=>[x0+(x1-x0)*u,a.y+sag*4*u*(1-u)]);
+}else{
+var off=12*far++,lane=b.top-gapY/2+8+off%24,dir=b.col>a.col?1:b.col<a.col?-1:a.col===last&&last?-1:1,g=a.x+dir*pitch/2+off%24;
+if(row)P=[[a.x+a.w,a.y],[g,lane],[b.x-pitch/2,lane],[b.x-b.w,b.y]];
+else if(a.col===b.col)P=[[a.x+dir*a.w,a.y],[g,a.y+6],[g,b.y+6],[b.x+dir*b.w,b.y]];
+else P=[[a.x+dir*a.w,a.y],[g,a.y+6],[g,lane],[b.x-dir*pitch/2,lane],[b.x-dir*pitch/2,b.y+6],[b.x-dir*b.w,b.y]];
+ }
+var p=document.createElementNS("http://www.w3.org/2000/svg","path");
+p.setAttribute("d",cordPath(P));
+svg.append(p);
 });
 }
-function extOnChange(ev){
-)html22";
+function nameFits(name){
+return new TextEncoder().encode(name).length<=32;
+}
+var NAME_IDEAS=["Kitchen","Front desk","Workshop","Office","Upstairs","Garage"];
+function paintPicker(ideas,cols,name,color,pick){
+if(!cols.children.length){
+if(ideas)NAME_IDEAS.forEach(n=>{ideas.append(dom("button",{text:n,onclick:()=>pick("name",n)}));});
+COLORS.forEach((c,i)=>{cols.append(dom("button",{"aria-label":c[0],title:c[0],style:"background:"+c[1],onclick:()=>pick("color",i)}));});
+ }
+if(ideas)[].forEach.call(ideas.children,b=>{b.setAttribute("aria-pressed",String(b.textContent===name));});
+[].forEach.call(cols.children,(b,i)=>{b.setAttribute("aria-pressed",String(i===color));});
+}
+function phoneChips(box,input){
+var now=input.value.split(/[\s,]+/).filter(Boolean);
+box.textContent="";
+phoneList().forEach(p=>{
+box.append(dom("button",{text:phoneName(p),"aria-pressed":String(now.indexOf(p.ext)>=0),onclick:e=>{
+var v=input.value.split(/[\s,]+/).filter(Boolean),i=v.indexOf(p.ext);
+if(i<0)v.push(p.ext);else v.splice(i,1);
+input.value=v.join(",");
+e.target.setAttribute("aria-pressed",String(i<0));
+input.dispatchEvent(new Event("input"));
+}}));
+});
+}
+window.addEventListener("resize",drawCords);
+store.effect(()=>{
+var d=sig.status.get();
+sig.book.get();sig.admin.get();sig.online.get();
+if(d)renderBoard(d);
+});
+store.effect(()=>{if(sig.nav.get()==="phones")drawCords();});
+poll.register("/api/phones",15000,d=>{if(d)sig.book.set(d.phones||[]);},"phones");
+$("setup-art").append(phoneSvg(0));
+var add={step:1,ext:"",name:"",color:0,pass:"",wasOn:false,mode:"",poll:0,heard:false,back:"phones",way:"",since:0,renew:false,made:0,modeRead:null};
+var addPassFor=null;
+function addFreeExt(){
+var m=phoneIndex(),d=sig.status.peek()||{},used={};
+(d.groups||[]).forEach(g=>{used[g.extension]=1;});
+for(var n=1001;n<9999;n++)if(!m[n]&&!used[n])return String(n);
+return "";
+}
+function addShow(step){
+add.step=step;
+for(var i=1;i<5;i++)$("add-"+i).hidden=i!==step;
+$("add-step").textContent="Step "+Math.min(step,3)+" of 3";
+clearInterval(add.poll);
+add.poll=0;
+addArt();
+if(step===3)add.poll=setInterval(addRingPoll,1000);
+var h=$("add-"+step).querySelector("h1");
+h.tabIndex=-1;
+if(!$("sec-add").hidden)h.focus();
+}
+function addArt(){
+var art=$("add-art");
+art.textContent="";
+art.classList.toggle("shake",add.step===3&&!add.heard);
+art.append(phoneSvg(add.color,add.step===3&&add.heard),dom("b",{text:add.name||"Your phone"}),dom("span",{class:"m",text:"Dial "+add.ext}));
+}
+function addPaint(){
+$("add-num").textContent=add.ext;
+paintPicker($("add-ideas"),$("add-cols"),add.name,add.color,(k,v)=>{
+add[k]=v;
+if(k==="name")$("add-name").value=v;
+addPaint();
+});
+addArt();
+}
+function addOpen(ext){
+var list=phoneList(),p=ext&&phoneIndex()[ext];
+add.heard=false;
+add.pass="";
+add.mode="";
+add.renew=false;
+add.modeRead=getJson("/api/registrar").then(r=>{add.mode=r.mode||"";addServer();}).catch(()=>{});
+if(p){
+Object.assign(add,{ext:p.ext,name:phoneName(p),color:p.color,back:"phone/"+encodeURIComponent(p.ext)});
+if(addPassFor&&addPassFor.ext===p.ext){add.pass=addPassFor.pass;add.renew=true;}
+addPassFor=null;
+return addCode();
+ }
+var used=list.map(x=>x.color),free=COLORS.findIndex((c,i)=>used.indexOf(i)<0);
+Object.assign(add,{ext:addFreeExt(),name:"",color:free<0?0:free,back:"phones"});
+$("add-title").textContent=list.length?"Add a phone":"Now, your first phone";
+$("add-name").value="";
+$("add-ext").value=add.ext;
+setMsg("add-msg","","");
+addPaint();
+addShow(1);
+}
+function addSave(){
+var name=add.name.trim(),ext=add.ext;
+if(!name){setMsg("add-msg","Give it a name first.","");$("add-name").focus();return;}
+if(!nameFits(name)){setMsg("add-msg","That name is too long.","");$("add-name").focus();return;}
+if(!/^\d{2,6}$/.test(ext)){setMsg("add-msg","The number has to be 2 to 6 digits.","");return;}
+if(phoneIndex()[ext]&&phoneIndex()[ext].saved){setMsg("add-msg","Another phone already has number "+ext+".","");return;}
+add.name=name;
+)html23";
 
-static const char PD_HTML_23[] =
-R"html23(var t=ev.target;
-var act=t.getAttribute?t.getAttribute("data-act"):null;
-if(act!=="dnd"&&act!=="vm")return;
-extSetFlag(t.closest(".card").getAttribute("data-ext"),act,t);
+static const char PD_HTML_24[] =
+R"html24($("add-next").disabled=true;
+post("/api/phones",{extension:ext,name:name,color:add.color}).then(()=>fetchPhones()).then(()=>addCode()).catch(fm("add-msg","")).then(()=>{$("add-next").disabled=false;});
 }
-function extOnClick(ev){
-var b=ev.target.closest("button[data-act]");
-if(!b)return;
-var card=b.closest(".card");
-var ext=card.getAttribute("data-ext");
-var act=b.getAttribute("data-act");
-if(act==="kill"){extKill(ext,b);return;}
-if(act==="fwd"){
-var trig=b.getAttribute("data-trigger");
-extSaveForward(ext,trig,card.querySelector('[data-fwd="'+trig+'"]'));
- }
+function addServer(){
+var d=sig.status.peek()||{},p=phoneIndex()[add.ext]||{},ip=d.ip&&d.ip!=="0.0.0.0"?d.ip:location.hostname;
+$("add-server").textContent=ip+(d.port&&d.port!==5060?":"+d.port:"");
+$("add-user").textContent=add.ext;
+$("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?(p.reg?"It already has one. To change it, set a new one on this phone’s page.":"One moment…"):"Leave blank");
+return ip;
 }
-function extOnInput(ev){
-var t=ev.target;
-if(t.getAttribute&&t.getAttribute("data-fwd"))t.dataset.dirty="1";
+var ADD_WAYS={here:"Set up this phone",scan:"Get the app, then scan this",desk:"Type these into the phone"};
+function addWay(way){
+add.way=way;
+add.since=Date.now();
+$("add-which").hidden=!!way;
+Object.keys(ADD_WAYS).forEach(w=>{$("add-way-"+w).hidden=w!==way;});
+$("add-code-title").textContent=ADD_WAYS[way]||(add.renew?add.name+" has a new password":"What kind of phone is "+add.name+"?");
+$("add-code-why").textContent=!way&&add.renew?"Set the phone up again so it gets the new password. Until then it may stop working. What kind of phone is it?":"";
+$("add-slow-app").parentNode.hidden=$("add-slow-new").hidden=way==="desk";
+addWait();
+if(way)addMakeCode();
+if(!$("sec-add").hidden){$("add-code-title").tabIndex=-1;$("add-code-title").focus();}
 }
-function extOnKey(ev){
-var t=ev.target;
-if(ev.key!=="Enter"||!t.getAttribute||!t.getAttribute("data-fwd"))return;
-extSaveForward(t.closest(".card").getAttribute("data-ext"),t.getAttribute("data-fwd"),t);
+function addCode(){
+var p=phoneIndex()[add.ext];
+add.wasOn=!!(p&&p.reg);
+document.querySelector("[data-way=here]").hidden=!(/Mobi|Android|iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1);
+addShow(2);
+addWay("");
 }
-function extGate(){
-$("ext-gate").hidden=canWrite();
+function addNeedPass(ext){
+return Promise.resolve(add.modeRead).then(()=>{
+var p=phoneIndex()[ext]||{};
+if(p.reg||p.password||add.pass||!(p.secured||add.mode==="secure"))return null;
+var pass=makePassword();
+return post("/api/phones/password",{extension:ext,password:pass}).then(()=>{if(add.ext===ext)add.pass=pass;return fetchPhones();});
+});
 }
-function extStatusValue(){
+function addClear(){
+add.pass="";
+add.made=0;
+$("add-qr").textContent=$("add-pass").textContent="";
+$("add-link").href="#add";
+}
+function addMakeCode(){
+var ext=add.ext,made=add.made=Date.now(),box=$("add-qr");
+$("add-link").href="#add";
+box.textContent="One moment…";
+setMsg("add-code-msg","","");
+return addNeedPass(ext).then(()=>post("/api/phones/code",{extension:ext})).then(r=>{
+if(add.made!==made)return;
+var ip=addServer(),url="http://"+ip+(location.port?":"+location.port:"")+r.path;
+box.textContent="";
+box.append(qrSvg(url,"Setup code for "+add.name));
+$("add-link").href="linphone-config:"+url+".xml";
+}).catch(e=>{
+if(add.made!==made)return;
+box.textContent="";
+box.append(dom("button",{class:"btn w",text:"Try again",onclick:addMakeCode}));
+setMsg("add-code-msg","Could not make the code: "+e.message,msgCls(e));
+});
+}
+function addWait(){
+if(add.step!==2||$("sec-add").hidden)return;
+var p=phoneIndex()[add.ext],on=!!(p&&p.reg);
+$("add-ring").hidden=!on;
+setText($("add-wait"),on?(add.renew?"":"This phone is connected."):add.way?"Waiting for the phone to connect…":"");
+$("add-slow").hidden=on||!add.way||Date.now()-add.since<30000;
+if(!on)add.wasOn=false;
+else if(!add.wasOn)addRing();
+}
+function addRing(){
+add.heard=false;
+add.seen="";
+post("/api/phones/ring",{extension:add.ext}).then(()=>{
+$("add-ring-title").textContent=add.name+" is ringing. Pick it up!";
+$("add-ring-text").textContent="Then say something. You should hear your own voice come back.";
+say(add.name+" is ringing. Pick it up!");
+addShow(3);
+}).catch(e=>{
+add.wasOn=true;
+if(add.step===2)setMsg("add-code-msg","Could not ring it: "+e.message,msgCls(e));
+else addHelp("Could not ring it: "+e.message,true);
+});
+}
+function addHelp(why,ring){
+$("add-help-title").textContent=ring?"Nobody picked up":"Let’s fix the sound";
+$("add-help-ring").hidden=!ring;
+$("add-help-sound").hidden=!!ring;
+addShow(4);
+setMsg("add-help-msg",why||"","");
+}
+function addRingPoll(){
+if(document.hidden)return;
+if($("sec-add").hidden){addStop();return;}
+getJson("/api/phones/ring").then(r=>{
+if(add.step!==3)return;
+var st=r.extension===add.ext?r.state:"idle";
+if(st==="answered"&&!add.heard){
+add.heard=true;
+$("add-ring-title").textContent="Say something. Can you hear yourself?";
+$("add-ring-text").textContent="Your voice should come back a moment later.";
+say("Say something. Can you hear yourself?");
+addArt();
+}else if(st==="refused"||(st==="idle"&&!add.heard))addHelp("",true);
+}).catch(()=>{});
+}
+function addStop(){
+clearInterval(add.poll);
+add.poll=0;
+post("/api/phones/ring",{extension:add.ext,stop:1}).catch(()=>{});
+}
+function addDone(){
+if(add.step>2)addStop();
+nav.show(add.back,true);
+}
+var PASS_WORDS="amber anchor apple arrow autumn badger bakery banjo barley basket beacon berry bishop blanket bottle branch brick bridge bronze bucket butter button cabin cactus camera candle canoe canyon carbon carrot castle cedar cherry chimney cider cinder clover cobalt coffee comet copper coral cotton cougar cradle cricket crystal daisy dancer desert dolphin dragon eagle echo ember falcon feather fennel ferry fiddle finch flannel forest fossil fox galaxy garden garnet ginger glacier granite grape guitar hammer harbor hazel helmet heron hickory honey indigo island ivory jacket jasmine jungle kettle kitten ladder lagoon lantern lemon lilac linen lizard lobster magnet mango maple marble meadow melon mirror mitten monkey nectar needle nickel oak oasis olive onion orange orchid otter owl paddle panda paper parrot pebble pepper piano pickle pigeon pilot pine planet plum pocket pony poppy potato prairie pumpkin puzzle quartz quilt rabbit raccoon radish raven ribbon river robin rocket saddle salmon sapphire scarf shadow silver sparrow spruce squid stable sunset swallow tango teapot thistle thunder tiger timber tomato tulip tunnel turtle umbrella valley vanilla velvet violet violin walnut willow window winter wizard yellow zebra zipper".split(" ");
+function makePassword(){
+var r=new Uint32Array(4);
+crypto.getRandomValues(r);
+const w=i=>PASS_WORDS[r[i]%PASS_WORDS.length];
+return w(0)+"-"+w(1)+"-"+w(2)+"-"+(1000+r[3]%9000);
+}
+$("add-name").addEventListener("input",e=>{add.name=e.target.value;addPaint();});
+$("add-name").addEventListener("keydown",e=>{if(e.key==="Enter")addSave();});
+$("add-ext").addEventListener("input",e=>{add.ext=e.target.value.trim();addPaint();});
+$("add-next").addEventListener("click",addSave);
+$("add-back").addEventListener("click",()=>{if(add.way)addWay("");else nav.show(add.back,true);});
+$("add-which").addEventListener("click",e=>{var b=e.target.closest("[data-way]");if(b)addWay(b.getAttribute("data-way"));});
+$("add-link").addEventListener("click",e=>{if(e.currentTarget.getAttribute("href")==="#add"){e.preventDefault();setMsg("add-code-msg","One moment, then tap it again.","");}});
+$("add-new-code").addEventListener("click",()=>{add.since=Date.now();addWait();addMakeCode();say("Here is a new code.");});
+$("add-later").addEventListener("click",()=>{nav.show(add.back,true);});
+$("add-ring").addEventListener("click",addRing);
+$("add-yes").addEventListener("click",()=>{shelfNew=add.ext;shelfKey="";addDone();});
+$("add-no").addEventListener("click",()=>{addStop();addHelp("");});
+$("add-again").addEventListener("click",addRing);
+$("add-skip").addEventListener("click",addDone);
+var addAt="";
+store.effect(()=>{
+var n=sig.nav.get(),d=sig.status.get();
 sig.admin.get();
-return sig.status.get();
+var on=/^add(\/|$)/.test(n);
+if(!on){
+if(addAt&&add.step===3)addStop();
+if(addAt)addClear();
+addAt="";
+addPassFor=null;
+return;
+ }
+if(!canWrite()&&add.made){addClear();addWay("");}
+if(!d||!canWrite())return;
+if(addAt===n){addWait();return;}
+addAt=n;
+fetchPhones().then(()=>{if(addAt===n)addOpen(nav.arg);});
+});
+var one={ext:"",edit:false,busy:{},key:"",asking:"",ringing:false};
+function oneBody(more){
+return Object.assign({extension:one.ext},more);
 }
-function extOnStatus(d){
-extGate();
-extRender(d);
+function oneSay(id,txt,cls){
+var row=id&&$(id)&&$(id).closest(".line"),m=$("one-msg");
+if(row)row.after(m);else $("one-line").after(m);
+setMsg("one-msg",txt,cls);
 }
-function extWire(){
-var root=$("ext-cards");
-root.addEventListener("change",extOnChange);
-root.addEventListener("click",extOnClick);
-root.addEventListener("input",extOnInput);
-root.addEventListener("keydown",extOnKey);
-store.effect(()=>{extOnStatus(extStatusValue());});
-extGate();
+function oneSend(id,path,body,done){
+var ext=one.ext;
+one.busy[id]=true;
+oneSay("","","");
+return post(path,oneBody(body)).then(()=>{if(done)ui.toast(done,"ok");},e=>{if(one.ext===ext)oneSay(id,"Not saved. "+e.message,msgCls(e));})
+.then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{
+delete one.busy[id];
+if($(id))$(id).dataset.ext="";
+one.key="";
+onePaint();
+});
 }
-try{extWire();}catch(e){setMsg("ext-msg","Extensions failed to start: "+e.message,"err");}
+function oneSwitch(id,on){
+if(!one.busy[id])$(id).setAttribute("aria-checked",String(!!on));
+}
+function oneFlip(id){
+var on=$(id).getAttribute("aria-checked")!=="true";
+$(id).setAttribute("aria-checked",String(on));
+return on;
+}
+function oneSelect(id,value,options){
+var s=$(id);
+if(one.busy[id]||one.asking===id||document.activeElement===s&&s.dataset.ext===one.ext)return;
+s.dataset.ext=one.ext;
+s.textContent="";
+options.forEach(o=>{s.append(dom("option",{value:o[0],text:o[1]}));});
+s.value=value;
+}
+function oneTargets(value,first,m){
+var out=[["",first]],d=sig.status.peek()||{};
+Object.keys(m).forEach(k=>{if(k!==one.ext)out.push([k,"Send to "+phoneName(m[k])]);});
+(d.groups||[]).forEach(g=>{out.push([g.extension,"Send to group "+g.extension]);});
+if(value&&!out.some(o=>o[0]===value))out.push([value,"Send to "+value]);
+out.push(["?","Another number…"]);
+return out;
+}
+function onePaint(){
+if(!one.ext)return;
+var m=phoneIndex(),p=m[one.ext],d=sig.status.peek();
+if(!d)return;
+$("one-none").hidden=!!p||!canWrite();
+$("one-body").hidden=!p;
+if(!p)return;
+var key=JSON.stringify([m,d.groups,one.edit,one.ringing,canWrite()]);
+if(key===one.key)return;
+one.key=key;
+var name=phoneName(p),line=phoneLine(p,m);
+$("one-name").textContent=name;
+document.title=name+" - Pocket-Dial";
+$("one-line").textContent=line[0]==="live"?line[1]+".":!p.reg?"Not connected yet.":p.dnd?"Not taking calls right now.":p.fwd.always?"Every call goes to "+nameOf(p.fwd.always,m)+".":"Other phones reach it by dialing "+p.ext+".";
+var art=$("one-art");
+art.textContent="";
+art.append(phoneSvg(p.color,p.st==="Connected"||p.st==="Held"));
+art.className=(one.ringing||(p.st==="Invited"&&!p.caller)?"shake":"")+(p.reg?"":" ph off");
+$("one-ring").hidden=!p.reg;
+$("one-code").textContent=p.reg?"Show setup code":"Finish setting up";
+$("one-code").className=p.reg?"btn w":"btn btn-primary";
+$("one-ring").textContent=one.ringing?"Stop ringing":"Ring it now";
+$("one-hang").hidden=p.st!=="Connected"&&p.st!=="Held";
+oneSwitch("one-dnd",p.dnd);
+oneSwitch("one-vm",p.vm);
+oneSwitch("one-outside",p.outside);
+oneSelect("one-always",p.fwd.always,oneTargets(p.fwd.always,"No, ring here",m));
+oneSelect("one-noanswer",p.fwd.noanswer,oneTargets(p.fwd.noanswer,p.vm?"Take a message":"Just stop ringing",m));
+oneSelect("one-busy",p.fwd.busy,oneTargets(p.fwd.busy,p.vm?"Take a message":"Busy tone",m));
+var secs=["10","15","20","30","45","60","90"],now=p.fwd.timeout||"20";
+if(secs.indexOf(now)<0)secs.push(now);
+oneSelect("one-timeout",now,secs.map(s=>[s,s+" seconds"]));
+$("one-vm-hint").textContent=p.vm?"When nobody answers, or it’s busy":"Off: callers can’t leave a message";
+$("one-vm-how").hidden=!p.vm;
+var on=p.password;
+$("one-pw-on").hidden=!on||one.edit;
+$("one-pw-form").hidden=on&&!one.edit;
+$("one-pw-cancel").hidden=!on;
+$("one-pw-why").textContent=on?"Type a new password. Then set the phone up again with it. Until you do, it may not be able to call anyone, 911 included.":p.secured?"This box asks this phone for a password, and none was set on this page. If the phone can’t connect, set one here.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again. Until it has it, it may not be able to call anyone, 911 included.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
+if(document.activeElement!==$("one-new")&&$("one-new").dataset.ext!==one.ext+name){$("one-new").value=p.name;$("one-new").dataset.ext=one.ext+name;}
+paintPicker(null,$("one-cols"),"",p.color,(k,v)=>oneSaveLook(phoneIndex()[one.ext].name,v));
+$("one-addr").textContent=p.reg&&p.addr?"Number "+p.ext+", connected from "+p.addr:"Number "+p.ext;
+}
+function oneSaveLook(name,color){
+if(!canWrite()){openLogin("Log in to change this.");return;}
+oneSend("look","/api/phones",{name:name||"Phone "+one.ext,color:color});
+}
+function oneAskEnd(){
+var s=one.asking&&$(one.asking);
+one.asking="";
+if(s&&!$("one-other").hidden)s.focus();
+$("one-other").hidden=true;
+}
+function oneForward(trigger,target){
+oneAskEnd();
+oneSend("one-"+trigger,"/api/forward",{trigger:trigger,target:target});
+}
+["always","noanswer","busy","timeout"].forEach(t=>{
+var s=$("one-"+t),keys=false,wait=false;
+const take=()=>{
+wait=false;
+if(s.value!=="?"){oneForward(t,s.value);return;}
+one.asking="one-"+t;
+s.closest(".line").after($("one-other"));
+setMsg("one-other-msg","","");
+$("one-other").hidden=false;
+$("one-other-num").value="";
+$("one-other-num").focus();
+};
+s.addEventListener("pointerdown",()=>{keys=false;});
+s.addEventListener("keydown",e=>{
+if(e.key==="Enter"&&wait){e.preventDefault();take();}
+else if(e.key!=="Tab"&&e.key!=="Shift")keys=true;
+});
+s.addEventListener("change",()=>{
+if(!keys){take();return;}
+wait=true;
+oneSay("one-"+t,"Press Enter to save.","");
+});
+s.addEventListener("blur",()=>{if(wait)take();});
+});
+$("one-other-save").addEventListener("click",()=>{
+var v=$("one-other-num").value.replace(/[\s().-]/g,"");
+if(!/^[+]?[\d*#]{2,20}$/.test(v)){setMsg("one-other-msg","Use digits only, like 1002 or 5550101234.","");$("one-other-num").focus();return;}
+oneForward(one.asking.slice(4),v);
+});
+$("one-other-no").addEventListener("click",()=>{var s=$(one.asking);oneAskEnd();s.dataset.ext="";one.key="";onePaint();});
+$("one-dnd").addEventListener("click",()=>{oneSend("one-dnd","/api/dnd",{on:oneFlip("one-dnd")?1:0});});
+$("one-vm").addEventListener("click",()=>{oneSend("one-vm","/api/voicemail",{on:oneFlip("one-vm")?1:0});});
+$("one-outside").addEventListener("click",()=>{oneSend("one-outside","/api/phones/outside",{on:oneFlip("one-outside")?1:0});});
+$("one-code").addEventListener("click",()=>{nav.show("add/"+encodeURIComponent(one.ext),true);});
+$("one-hang").addEventListener("click",e=>{ui.arm(e.target,"Hang up its call",()=>{$("one-name").focus();oneSend("kill","/api/kill",{},"Hung up.");});});
+$("one-new-save").addEventListener("click",()=>{
+var v=$("one-new").value.trim(),p=phoneIndex()[one.ext];
+if(!nameFits(v)){oneSay("","That name is too long.","");$("one-new").focus();return;}
+if(!v){oneSay("","A phone needs a name.","");$("one-new").focus();return;}
+$("one-new").blur();
+oneSaveLook(v,p.color);
+});
+$("one-ring").addEventListener("click",()=>{
+var stop=one.ringing;
+one.ringing=!stop;
+one.key="";
+onePaint();
+post("/api/phones/ring",stop?oneBody({stop:1}):oneBody()).catch(e=>{one.ringing=false;one.key="";onePaint();oneSay("","Could not ring it. "+e.message,msgCls(e));});
+});
+$("one-pw-make").addEventListener("click",()=>{$("one-pw").value=makePassword();});
+$("one-pw-change").addEventListener("click",()=>{one.edit=true;onePaint();$("one-pw").focus();});
+$("one-pw-cancel").addEventListener("click",()=>{one.edit=false;$("one-pw").value="";setMsg("one-pw-msg","","");onePaint();$("one-pw-change").focus();});
+$("one-pw-save").addEventListener("click",()=>{
+var v=$("one-pw").value,ext=one.ext;
+if(!/^[\x21-\x7e]{8,32}$/.test(v)){setMsg("one-pw-msg","Use 8 to 32 letters, numbers or symbols, with no spaces.","");return;}
+setMsg("one-pw-msg","Saving…","");
+post("/api/phones/password",oneBody({password:v})).then(()=>fetchPhones()).then(()=>{
+if(one.ext!==ext)return;
+one.edit=false;
+$("one-pw").value="";
+setMsg("one-pw-msg","","");
+addPassFor={ext:ext,pass:v};
+nav.show("add/"+encodeURIComponent(ext),true);
+}).catch(fm("one-pw-msg","Not saved. "));
+});
+$("one-pw-off").addEventListener("click",e=>{ui.arm(e.target,"Turn the password off",()=>{
+)html24";
+
+static const char PD_HTML_25[] =
+R"html25(post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
+});});
+$("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
+var name=$("one-name").textContent,ext=one.ext;
+post("/api/phones/remove",oneBody()).then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{ui.toast(name+" was removed.","ok");if(one.ext===ext)nav.show("phones",true);}).catch(e=>oneSay("","Not removed. "+e.message,msgCls(e)));
+});});
+store.effect(()=>{
+var n=sig.nav.get(),here=/^phone\//.test(n);
+sig.status.get();sig.book.get();sig.admin.get();
+if(one.ringing&&one.ext&&(!here||one.ext!==nav.arg)){one.ringing=false;post("/api/phones/ring",oneBody({stop:1})).catch(()=>{});}
+if(!here){one.ext="";return;}
+if(one.ext!==nav.arg){
+Object.assign(one,{ext:nav.arg,edit:false,busy:{},key:"",asking:"",ringing:false});
+$("one-other").hidden=true;
+$("one-pw").value="";
+oneSay("","","");
+setMsg("one-pw-msg","","");
+fetchPhones();
+ }
+onePaint();
+});
+setInterval(()=>{
+if(!one.ext||!one.ringing||document.hidden)return;
+getJson("/api/phones/ring").then(r=>{
+if(r.extension===one.ext&&(r.state==="ringing"||r.state==="answered"))return;
+one.ringing=false;
+one.key="";
+onePaint();
+}).catch(()=>{});
+},1500);
+var CALL_WORDS={busy:"Busy",cancelled:"Hung up before anyone answered",unavailable:"Not connected",failed:"Didn’t go through"};
+var callsKey="";
+function talkTime(sec){
+sec=Math.max(0,Math.round(Number(sec)||0));
+if(sec<60)return sec+(sec===1?" second":" seconds");
+var m=Math.round(sec/60);
+if(m<60)return m+(m===1?" minute":" minutes");
+return Math.floor(m/60)+" h "+m%60+" min";
+}
+function callWhen(ageSec){
+var t=new Date(Date.now()-(Number(ageSec)||0)*1000),now=new Date(),y=new Date(now-864e5);
+var clock=t.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+if(t.toDateString()===now.toDateString())return clock;
+if(t.toDateString()===y.toDateString())return "Yesterday, "+clock;
+return t.toLocaleDateString([],{month:"short",day:"numeric"})+", "+clock;
+}
+function callLine(m,ext,title,sub,val,live){
+var p=m[ext],dot=p?phoneSvg(p.color,live):dom("i",{class:"dot"});
+return dom("div",{class:"line",role:"listitem"},dot,dom("span",{style:"flex:1;min-width:0"},dom("strong",{text:title}),dom("small",{text:sub})),dom("span",{class:"val"+(live?" live":""),text:val}));
+}
+function callsRender(){
+var d=sig.status.get(),c=sig.cdr.get(),m;
+sig.book.get();
+if(!d||$("sec-calls").hidden)return;
+m=phoneIndex();
+var live=(d.sessions||[]).map(s=>[s.caller,nameOf(s.caller,m)+(s.state==="Invited"?" is calling ":" and ")+nameOf(s.callee,m),s.state==="Connected"?"Talking":s.state==="Invited"?"Ringing":s.state==="Held"?"On hold":"",String(s.duration||"")]);
+(d.parkedCalls||[]).forEach(p=>{live.push([p.parkedExt,nameOf(p.parkedExt,m)+" is on the hold shelf",nameOf(p.parker,m)+" put it there. Dial "+p.orbit+" from any phone to pick it up.",fmtClock(p.secondsParked)]);});
+var key=JSON.stringify([live.map(l=>l.slice(0,3)),c,Object.keys(m).map(k=>[k,m[k].name,m[k].color]),Math.floor(Date.now()/6e4)]);
+if(key===callsKey){
+live.forEach((l,i)=>{var r=$("calls-now").children[i];if(r)setText(r.querySelector(".val"),l[3]);});
+return;
+ }
+callsKey=key;
+$("calls-now-box").hidden=$("calls-then").hidden=!live.length;
+var now=$("calls-now"),list=$("calls-list");
+now.textContent=list.textContent="";
+list.setAttribute("role",c.auth&&(c.recs||[]).length?"list":"none");
+live.forEach(l=>{now.append(callLine(m,l[0],l[1],l[2],l[3],true));});
+if(!c.auth){
+list.append(dom("p",{text:c.msg||"Log in to view the call log"}),dom("button",{class:"btn btn-primary",text:"Log in",onclick:()=>openLogin("")}));
+return;
+ }
+setMsg("calls-msg",c.msg||"",c.msg?"err":"");
+(c.recs||[]).forEach(r=>{
+var how=String(r.result||"").toLowerCase();
+list.append(callLine(m,r.caller,nameOf(r.caller,m)+" called "+nameOf(r.callee,m),callWhen(r.ageSec)+" \u00b7 "+(how==="answered"?"Talked for "+talkTime(r.duration):CALL_WORDS[how]||String(r.result||"")),""));
+});
+if(!list.children.length)list.append(dom("p",{text:"Nothing yet. Calls show up here once two phones have talked."}));
+}
+store.effect(()=>{sig.nav.get();sig.admin.get();callsRender();});
+var setExtra={mode:"",ap:undefined};
+function needLogin(msgId){
+if(canWrite())return true;
+setMsg(msgId,adminState.needsSetup?"Choose a password first.":"Log in to change this.","");
+return false;
+}
+function healthNow(){
+var d=sig.status.get(),o=sig.ota.get(),out=[];
+if(!sig.online.get())return ["The box isn’t answering."];
+if(!d)return out;
+if(!adminState.needsSetup&&d.emergencyRoute===undefined)out.push("The phone part isn’t running. No call works, including 911.");
+if(d.resetReason!=="n/a"&&typeof d.largestFreeBlockInternal==="number"&&d.largestFreeBlockInternal<16384)out.push("Memory is running low. Restart the box when nobody is on a call.");
+if(d.l2Tx&&d.l2Tx.poolAvailable===0&&(d.l2Tx.poolAllocations||0)>0)out.push("Every sound buffer is in use. New calls may have no sound.");
+if(/_WDT$|PANIC/.test(d.resetReason||""))out.push("The box restarted itself after a fault ("+d.resetReason+").");
+if((d.cdrPersistFailures||0)+(d.cdrLoadFailures||0)>0)out.push("The call log could not be saved.");
+var no=["msgPoolRefusals","vpeerPoolRefusals","rtpTxPoolRefused","rtpTxPoolRetired","droppedNoPool","repliesRefused","trunkRefusedDialogByes","httpStatusRefusals","httpPerSourceRefusals"].filter(k=>d[k]>0).map(k=>k+" "+d[k]);
+if(d.l2Tx&&d.l2Tx.poolExhaustions>0)no.push("poolExhaustions "+d.l2Tx.poolExhaustions);
+if(no.length)out.push("The box was too busy at times and turned something away ("+no.join(", ")+").");
+if(o&&o.pendingVerify===true)out.push("New software is on trial. The box goes back to the old one if it fails.");
+return out;
+}
+function setVal(id,txt,cls){
+var e=$(id);
+if(!e)return;
+e.textContent=txt;
+e.className="val"+(cls?" "+cls:"");
+}
+function setRender(){
+var d=sig.status.get();
+sig.admin.get();
+if(!d)return;
+var route=d.emergencyRoute,bad=healthNow(),rules=(d.dialplan||[]).length,groups=(d.groups||[]).length;
+setVal("set-911",route==="none"?"Not working":route==="anchor"?(d.e911Configured===false?"Nobody is told":"Line is set"):"Phones are off",route==="anchor"&&d.e911Configured!==false?"":"bad");
+setVal("set-line",route==="anchor"?"Set up":"");
+setVal("set-rules",canWrite()?rules?rules+(rules===1?" rule":" rules"):"None":"");
+setVal("set-groups",canWrite()&&groups?groups+(groups===1?" group":" groups"):"");
+setVal("set-version",String(d.version||"").split("-")[0]);
+setVal("set-health",bad.length?"Needs a look":"All good",bad.length?"bad":"");
+$("set-wifi-line").hidden=d.wifiCapable===false;
+setVal("set-wifi",setExtra.ap===undefined?"":setExtra.ap?"Locked":"Open",setExtra.ap===false?"bad":"");
+setVal("set-join",setExtra.mode==="learn"?"New phones welcome":setExtra.mode==="secure"?"Only with a password":"");
+}
+store.effect(setRender);
+store.effect(()=>{
+var a=sig.admin.get();
+if(sig.nav.get()!=="settings"||!a.loggedIn||a.needsSetup)return;
+getJson("/api/registrar").then(r=>{setExtra.mode=r.mode||"";setRender();}).catch(()=>{});
+var d=sig.status.peek();
+if(d&&d.wifiCapable===false)return;
+getJson("/api/ap-security").then(r=>{setExtra.ap=typeof r.secure==="boolean"?r.secure:undefined;setRender();}).catch(()=>{setExtra.ap=undefined;setRender();});
+});
+var e911Kept=null;
+function fillE911(d){
+if(!d)return;
+if(d.notifyExts!==undefined)e911Kept=String(d.notifyExts).split(/[\s,]+/).filter(Boolean);
+if(d.notifyExts!==undefined)$("e911-exts").value=d.notifyExts;
+if(d.callback!==undefined)$("e911-callback").value=d.callback;
+if(d.location!==undefined)$("e911-location").value=d.location;
+phoneChips($("e911-pick"),$("e911-exts"));
+}
+function fetchE911(){
+fetch("/api/e911-config",{credentials:"same-origin"}).then(r=>{
+if(r.status===401)throw new Error("log in again");
+return rj(r);
+}).then(d=>{
+fillE911(d);
+renderEmergency(sig.status.peek());
+$("e911-save").disabled=false;
+setMsg("e911-msg","","");
+})
+.catch(e=>{
+$("e911-save").disabled=true;
+setMsg("e911-msg","Could not load these ("+e.message+"). Save is off until they load.",msgCls(e));
+});
+}
+function saveE911(){
+if(!needLogin("e911-msg"))return;
+put("/api/e911-config",{notifyExts:$("e911-exts").value.trim(),callback:$("e911-callback").value.trim(),location:$("e911-location").value.trim()})
+.then(d=>{
+fillE911(d);
+setMsg("e911-msg","Saved.","ok");
+fetchStatus();
+})
+.catch(fm("e911-msg",""));
+}
+$("e911-exts").addEventListener("change",()=>{phoneChips($("e911-pick"),$("e911-exts"));});
+function renderEmergency(d){
+if(!d)return;
+var set=d.emergencyRoute==="anchor";
+$("sos-none").hidden=set;
+$("sos-title").textContent=set?"911 calls":"Make 911 work";
+$("sos-route").textContent=set?"A line is set. Only a 933 test shows it really works.":d.emergencyRoute===undefined?"The phone part isn’t running, so this can’t be checked.":"Not done. 911 and 933 are refused until it is.";
+var m=phoneIndex(),on=(e911Kept||[]).filter(n=>m[n]&&m[n].reg).map(n=>phoneName(m[n]));
+$("sos-told").textContent=!d.e911Configured?"Not done. Nobody here is told.":on.length?"Set. These get an alert: "+on.join(", ")+".":e911Kept?"Nobody on your list is connected right now, so nobody would be told.":"Someone is chosen. Log in to see who.";
+}
+store.effect(()=>{renderEmergency(sig.status.get());});
+store.effect(()=>{
+sig.admin.get();
+$("sos-form").hidden=!canWrite();
+if(sig.nav.get()==="emergency"&&canWrite())fetchE911();
+});
 function devParse(t){
 if(typeof t==="string"){try{return JSON.parse(t);}catch(e){return {};}}
 return t||{};
-}
-function devGate(msgId){
-if(canWrite())return true;
-setMsg(msgId,adminState.needsSetup?"Finish the admin setup first.":"Log in before changing devices.","");
-return false;
 }
 function devSet(id,v){
 var e=$(id);
@@ -2489,10 +2632,10 @@ tr.appendChild(td);
 body.appendChild(tr);
 }
 function devicesShown(){
-if(!canWrite()){
-setMsg("reg-msg","Log in to view devices.","");
-return;
- }
+var ok=canWrite();
+$("reg-out").hidden=ok;
+$("reg-in").hidden=!ok;
+if(!ok)return;
 setMsg("reg-msg","","");
 devFetchRegistrar();
 devFetchPnp();
@@ -2502,13 +2645,13 @@ function devFetchRegistrar(){
 if(!canWrite())return Promise.resolve();
 return httpMethod("GET","/api/registrar",null)
 .then(t=>{renderRegistrar(devParse(t));})
-.catch(e=>{setMsg("reg-msg","Could not read devices ("+e.message+").",msgCls(e));});
+.catch(e=>{setMsg("reg-msg","Could not read this ("+e.message+").",msgCls(e));});
 }
 function renderRegistrar(d){
 d=d||{};
 var mode=d.mode||"unknown";
-$("reg-mode-cur").textContent=(d.attached===false)?"(SIP engine not attached yet)":mode;
-if(d.attached!==false&&mode!=="unknown"){$("reg-mode").value=mode;}
+$("reg-mode-cur").textContent=(d.attached===false)?"the phone part isn’t running":mode==="learn"?"new phones welcome":mode==="secure"?"only with a password":mode;
+if(d.attached!==false&&mode!=="unknown"){document.querySelectorAll("[name=reg-mode]").forEach(r=>{r.checked=r.value===mode;});}
 var body=$("reg-roster-body");
 body.textContent="";
 var devs=d.devices||[];
@@ -2517,68 +2660,78 @@ devs.forEach(x=>{if(x.state!=="secured")learned++;});
 $("reg-forget-all").setAttribute("aria-disabled",learned?"false":"true");
 if(!devs.length){
 devEmptyRow(body,4,(mode==="learn")
-? "No phones adopted yet. Register one now and it will appear here."
-: "No phones adopted. Switch to Learn mode to onboard them.");
+? "None yet. Connect a phone and it shows up here."
+: "None.");
 return;
  }
 devs.forEach(x=>{
 var tr=mk("tr");
-devCell(tr,x.extension);
+devCell(tr,nameOf(x.extension)+" ("+x.extension+")");
 devCell(tr,x.mac);
 var tdS=mk("td");
-var sec=x.state==="secured";
-tdS.textContent=(sec?"secured":"learned")+(sec?"":x.shared?" \u00b7 shared":x.locked?" \u00b7 locked":" \u00b7 unlocked")+(x.online?" \u00b7 online":"");
+var known=phoneIndex()[x.extension],sec=x.state==="secured"||!!(known&&known.password);
+tdS.textContent=(sec?"password":"no password")+(sec?"":x.shared?" \u00b7 shared":x.locked?" \u00b7 locked":" \u00b7 unlocked")+(x.online?" \u00b7 online":"");
 tr.appendChild(tdS);
-var tdA=mk("td");
+var tdA=mk("div"),tdW=mk("td");
+tdA.className="row-btns";
+tdW.appendChild(tdA);
 if(!sec){
 var b=mk("button");
 b.type="button";
 b.className="btn";
-b.textContent="Secure";
-b.title="Needs a SIP password, which this UI cannot set";
-b.disabled=true;
-b.setAttribute("aria-describedby","reg-secure-why");
+b.textContent="Set a password";
+b.setAttribute("aria-label","Set a password for "+nameOf(x.extension));
+b.setAttribute("data-go","phone/"+encodeURIComponent(x.extension));
 tdA.appendChild(b);
  }
 var f=mk("button");
 f.type="button";
 f.className="btn";
-f.textContent="[ ARM ] Forget";
-f.setAttribute("aria-label","[ ARM ] Forget "+x.mac);
+f.textContent="Forget";
+f.setAttribute("aria-label","Forget "+x.extension);
 f.onclick=()=>{devRegistrarAction("forget",x.mac,f);};
 tdA.appendChild(f);
-tr.appendChild(tdA);
+tr.appendChild(tdW);
 body.appendChild(tr);
 });
 }
 function devSaveMode(){
-if(!devGate("reg-msg"))return;
-var mode=$("reg-mode").value;
+if(!needLogin("reg-msg"))return;
+var pick=document.querySelector("[name=reg-mode]:checked"),mode=pick&&pick.value;
+if(!mode){setMsg("reg-msg","Pick one first.","");return;}
+const send=()=>{
 post("/api/registrar","mode="+encodeURIComponent(mode))
 .then(t=>{
 renderRegistrar(devParse(t));
-setMsg("reg-msg","Registration mode is now "+mode+".","ok");
+setMsg("reg-msg","Saved.","ok");
 })
 .catch(fm("reg-msg"));
+};
+if(mode!=="secure")return send();
+var bare=phoneList().filter(p=>!p.password&&!p.secured).map(phoneName);
+if(bare.length)setMsg("reg-msg",(bare.length===1?"This phone has no password and will stop working: ":"These phones have no password and will stop working: ")+bare.join(", ")+".","err");
+ui.arm($("reg-mode-save"),"Save",send);
 }
 function devRegistrarAction(action,target,btn){
-if(!devGate("reg-msg"))return;
+if(!needLogin("reg-msg"))return;
 var send=()=>{
 post("/api/registrar/device","action="+encodeURIComponent(action)+"&target="+encodeURIComponent(target))
 .then(t=>{
 renderRegistrar(devParse(t));
-setMsg("reg-msg",(action==="secure"?"Extension secured.":"Device forgotten."),"ok");
+$("reg-known").focus();
+ui.toast("Forgotten.","ok");
 }).catch(fm("reg-msg"));
 };
 if(action==="forget")ui.arm(btn,"Forget",send);else send();
 }
 function devForgetLearned(){
-if(!devGate("reg-msg"))return;
+if(!needLogin("reg-msg"))return;
 if($("reg-forget-all").getAttribute("aria-disabled")==="true")return;
 ui.arm($("reg-forget-all"),"Forget all",()=>{
 post("/api/registrar/forget-learned","").then(t=>{
 renderRegistrar(devParse(t));
-setMsg("reg-msg","Learned devices forgotten.","ok");
+$("reg-known").focus();
+ui.toast("All forgotten.","ok");
 }).catch(fm("reg-msg"));
 });
 }
@@ -2586,13 +2739,13 @@ function devFetchPnp(){
 if(!canWrite())return Promise.resolve();
 return httpMethod("GET","/api/pnp",null)
 .then(t=>{devRenderPnp(devParse(t));})
-.catch(e=>{setMsg("pnp-msg","Could not read PnP state ("+e.message+").",msgCls(e));});
+.catch(e=>{setMsg("pnp-msg","Could not read this ("+e.message+").",msgCls(e));});
 }
 function devRenderPnp(d){
 d=d||{};
 var on=d.attached!==false;
 var mode=d.mode||"unknown";
-devSet("pnp-mode-cur",on?mode:"(SIP engine not attached yet)");
+devSet("pnp-mode-cur",on?mode:"The phone part isn’t running");
 if(on&&mode!=="unknown"){$("pnp-mode").value=mode;}
 devPnpLabel();
 devSet("pnp-listening",on?(d.listening?"yes":"no"):null);
@@ -2607,7 +2760,7 @@ var body=$("pnp-body");
 body.textContent="";
 var devs=(on&&d.devices)||[];
 if(!devs.length){
-devEmptyRow(body,8,"No phones seen yet.");
+devEmptyRow(body,8,"None seen yet.");
 return;
  }
 devs.forEach(x=>{
@@ -2624,22 +2777,22 @@ body.appendChild(tr);
 });
 }
 function devSavePnp(){
-if(!devGate("pnp-msg"))return;
+if(!needLogin("pnp-msg"))return;
 var mode=$("pnp-mode").value;
 var was=$("pnp-mode-cur").textContent;
 var send=()=>{
 post("/api/pnp","mode="+encodeURIComponent(mode))
 .then(t=>{
 devRenderPnp(devParse(t));
-setMsg("pnp-msg","PnP mode is now "+mode+".","ok");
+setMsg("pnp-msg","Saved.","ok");
 }).catch(fm("pnp-msg"));
 };
-if(mode==="provision"&&was!=="provision")ui.arm($("pnp-apply"),"Turn on provisioning",send);else send();
+if(mode==="provision"&&was!=="provision")ui.arm($("pnp-apply"),"Start answering",send);else send();
 }
 function devPnpLabel(){
 var b=$("pnp-apply"),on=$("pnp-mode").value==="provision"&&$("pnp-mode-cur").textContent!=="provision";
 ui.disarm(b);
-b.textContent=on?"[ ARM ] Turn on provisioning":"Apply PnP mode";
+b.textContent=on?"Start answering":"Save";
 b.className=on?"btn":"btn btn-primary";
 }
 $("pnp-mode").addEventListener("change",devPnpLabel);
@@ -2647,15 +2800,18 @@ function devFetchZeroTouch(){
 if(!canWrite())return Promise.resolve();
 return httpMethod("GET","/api/zero-touch",null)
 .then(t=>{devRenderZeroTouch(devParse(t));})
-.catch(e=>{setMsg("zt-msg","Could not read zero-touch state ("+e.message+").",msgCls(e));});
+.catch(e=>{setMsg("zt-msg","Could not read this ("+e.message+").",msgCls(e));});
 }
 function devRenderZeroTouch(d){
 d=d||{};
 var on=d.attached!==false;
 var open=on&&!!d.open;
-setSt($("zt-state"),!on?"(SIP engine not attached yet)":(open?"\u00B7 OPEN":"\u00B7 CLOSED"));
+setSt($("zt-state"),!on?"The phone part isn’t running":(open?"Open":"Closed"));
 devSet("zt-range",(open&&d.lo!==undefined)?(d.lo+" to "+d.hi):null);
-devSet("zt-secs",open?d.secondsLeft:null);
+)html25";
+
+static const char PD_HTML_26[] =
+R"html26(devSet("zt-secs",open?d.secondsLeft:null);
 devSet("zt-unclaimed",on?d.unclaimed:null);
 devSet("zt-free",on?d.free:null);
 devSet("zt-refusals",on?d.refusals:null);
@@ -2663,25 +2819,25 @@ devSet("zt-lastref",on?d.lastRefusal:null);
 devSet("zt-learnonly",on?(d.learnOnly?"yes":"no"):null);
 }
 function devOpenZeroTouch(){
-if(!devGate("zt-msg"))return;
+if(!needLogin("zt-msg"))return;
 var lo=$("zt-lo").value.trim(),hi=$("zt-hi").value.trim(),min=$("zt-minutes").value.trim();
 if(!lo||!hi||!min){
-setMsg("zt-msg","Enter the first and last extension and the minutes.","");
+setMsg("zt-msg","Fill in all three.","");
 return;
  }
 post("/api/zero-touch","open=1&lo="+encodeURIComponent(lo)+"&hi="+encodeURIComponent(hi)+"&minutes="+encodeURIComponent(min))
 .then(t=>{
 devRenderZeroTouch(devParse(t));
-setMsg("zt-msg","Window open.","ok");
+setMsg("zt-msg","Open.","ok");
 })
 .catch(fm("zt-msg"));
 }
 function devCloseZeroTouch(){
-if(!devGate("zt-msg"))return;
+if(!needLogin("zt-msg"))return;
 post("/api/zero-touch","open=0")
 .then(t=>{
 devRenderZeroTouch(devParse(t));
-setMsg("zt-msg","Window closed.","ok");
+setMsg("zt-msg","Closed.","ok");
 })
 .catch(fm("zt-msg"));
 }
@@ -2713,11 +2869,7 @@ function tnThen(p,id,txt,refresh){
 return p.then(()=>{setMsg(id,txt,"ok");return refresh();}).catch(fm(id,""));
 }
 function tnStatusEl(cls,glyph,word){
-var s=tnEl("span",0,"st "+cls);
-var g=tnEl("span",glyph,"g");
-g.setAttribute("aria-hidden","true");
-s.append(g,word);
-return s;
+return tnEl("span",word,"st "+(cls==="warning"?"p2":cls==="ok"?"live":""));
 }
 function tnText(s){
 return tnEl("span",s,"mono");
@@ -2732,7 +2884,7 @@ function tnApplyGate(){
 var ready=canWrite();
 tnWriteIds.forEach(id=>tnSetOff(id,!ready));
 if(ready)return setMsg("tn-gate","","");
-setMsg("tn-gate",adminState.needsSetup?"Finish admin setup first. Trunks and numbers are unavailable until then.":"Log in to view or change trunks and numbers.","");
+setMsg("tn-gate",adminState.needsSetup?"Choose a password first.":"Log in to see this.","");
 }
 function tnGuard(){
 var ok=canWrite();
@@ -2743,7 +2895,7 @@ function tnClearViews(){
 ["tn-tapi-body","tn-trunk-kv","tn-tapi-secret-state"].forEach(id=>$(id).textContent="");
 $("tn-tapi-active").textContent="—";
 $("tn-accept-banner").style.display="none";
-$("tn-tapi-edit-title").textContent="Configure slot";
+$("tn-tapi-edit-title").textContent="Provider details";
 tnFieldIds.forEach(id=>$(id).value="");
 $("tn-tapi-enabled").checked=false;
 tnSlots=[];
@@ -2769,10 +2921,10 @@ else tnSelectSlot(tnSelected);
 });
 }
 function tnChipEl(s){
-if(!(s.baseUrl||s.clientId||s.secretSet||s.routeDn||s.enabled))return tnStatusEl("standby","·","Not configured");
-if(!s.implemented)return tnStatusEl("warning","▲","Configured, not yet connected");
+if(!(s.baseUrl||s.clientId||s.secretSet||s.routeDn||s.enabled))return tnStatusEl("standby","·","Empty");
+if(!s.implemented)return tnStatusEl("warning","▲","Saved, not yet connected");
 if(s.active&&!s.enabled)return tnStatusEl("warning","▲","Selected, disabled");
-return s.active?tnStatusEl("ok","·","Active"):tnStatusEl("standby","·","Configured");
+return s.active?tnStatusEl("ok","·","In use"):tnStatusEl("standby","·","Saved");
 }
 function tnBtn(cls,label,aria,enabled,fn){
 var b=tnEl("button",label,cls);
@@ -2784,31 +2936,33 @@ return b;
 }
 function tnRenderSlots(){
 var body=$("tn-tapi-body");
-var lbl="None (loopback default)";
+var lbl="None";
 var miss=[];
 body.textContent="";
 tnSlots.forEach((s,i)=>{
-if(s.active)lbl="Slot "+(i+1)+(!s.enabled?" (disabled, loopback runs)":s.implemented?"":" (not yet connected)");
+if(s.active)lbl="Place "+(i+1)+(!s.enabled?" (disabled, loopback runs)":s.implemented?"":" (not yet connected)");
 if(s.acceptanceMissing)miss.push(i+1);
 var acts=tnEl("div",0,"row-btns");
-acts.append(tnBtn("btn","Edit","Edit slot "+(i+1),canWrite(),()=>tnEditSlot(i)));
-if(!s.active)acts.append(tnBtn("btn","Activate","Activate slot "+(i+1),canWrite(),()=>tnActivate(i)));
+acts.append(tnBtn("btn","Edit","Edit place "+(i+1),canWrite(),()=>tnEditSlot(i)));
+if(!s.active)acts.append(tnBtn("btn","Use","Use place "+(i+1),canWrite(),()=>tnActivate(i)));
 var tr=tnEl("tr");
-tr.append(tnEl("td","Slot "+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
+tr.append(tnEl("td",""+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
 body.append(tr);
 });
 $("tn-tapi-active").textContent=lbl;
+$("tn-saved").hidden=!tnSlots.some(s=>s.baseUrl||s.clientId||s.secretSet||s.routeDn||s.enabled);
 $("tn-accept-banner").style.display=miss.length?"":"none";
-$("tn-accept-text").textContent=miss.length?"Slot "+miss.join(", ")+(miss.length>1?" are":" is")+" enabled without a recorded acceptance of the limitations. It keeps working. Edit it and accept to record who accepted and when.":"";
+$("tn-accept-text").textContent=miss.length?"Place "+miss.join(", ")+(miss.length>1?" are":" is")+" on, but nobody has accepted the 911 notes for it. It keeps working. Press Edit, then Save, to read and accept them.":"";
 }
 function tnEditSlot(i){
 tnSelectSlot(i);
 setMsg(tnSlotMsg,"","");
+$("tn-tapi-baseurl").focus();
 }
 function tnSecretState(set){
 var el=$("tn-tapi-secret-state");
 el.textContent="";
-el.append(set?tnStatusEl("ok","·","Secret stored. Leave blank to keep it."):tnStatusEl("standby","·","No secret stored."));
+el.append(set?tnStatusEl("ok","·","One is saved. Leave blank to keep it."):tnStatusEl("standby","·","None saved."));
 }
 function tnSelectSlot(i){
 if(!tnSlots.length)return;
@@ -2826,8 +2980,12 @@ tnShowTest(tnSelected);
 function tnUpdateEditMeta(){
 if(!tnSlots.length)return;
 var s=tnSlots[tnSelected]||{};
-$("tn-tapi-edit-title").textContent="Configure slot "+(tnSelected+1)+(s.active?" (active)":"");
+$("tn-tapi-edit-title").textContent="Provider details"+(tnSelected||s.active?", place "+(tnSelected+1):"")+(s.active?" (in use)":"");
 tnSetOff("tn-tapi-test",!(canWrite()&&s.active&&s.implemented));
+var has=!!(s.baseUrl||s.clientId||s.secretSet||s.routeDn);
+$("tn-tapi-activate").hidden=!has||s.active;
+$("tn-tapi-test").hidden=$("tn-test-hint").hidden=!(s.active&&s.implemented);
+$("tn-tapi-clear").hidden=!has;
 }
 function tnSaveSlot(){
 if(!tnGuard()||!tnSlots.length)return;
@@ -2836,7 +2994,7 @@ var turningOn=$("tn-tapi-enabled").checked&&!(tnSlots[i]&&tnSlots[i].enabled&&tn
 if(turningOn){
 ui.accept().then(ok=>{
 if(ok)tnSaveSlotNow(i,true);
-else{$("tn-tapi-enabled").checked=false;setMsg(tnSlotMsg,"Not enabled. The slot stays off until you accept the limitations.","");}
+else{$("tn-tapi-enabled").checked=false;setMsg(tnSlotMsg,"Not turned on. It stays off until you accept the notes.","");}
 });
 return;
 }
@@ -2852,31 +3010,31 @@ routeDn:$("tn-tapi-routedn").value.trim()
 };
 if(accepted)f.acceptLimitations=String(tnAcceptVer);
 var q=new URLSearchParams(f).toString();
-tnThen(put("/api/telephony-config/"+i,q),tnSlotMsg,"Slot "+(i+1)+" saved.",()=>tnFetchSlots(false));
+tnThen(put("/api/telephony-config/"+i,q),tnSlotMsg,"Saved in place "+(i+1)+".",()=>tnFetchSlots(false));
 }
 function tnActivate(i){
 if(!tnGuard()||!tnSlots.length)return;
 if(tnSlots[i]&&tnSlots[i].active)return;
 if(tnSlots[i]&&tnSlots[i].accepted)return tnActivateNow(i,false);
 ui.accept().then(ok=>{
-if(!ok){setMsg(tnSlotMsg,"Not activated. The slot stays off until you accept the limitations.","");return;}
+if(!ok){setMsg(tnSlotMsg,"Not changed. It stays off until you accept the notes.","");return;}
 tnActivateNow(i,true);
 });
 }
 function tnActivateNow(i,accepted){
-tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Slot "+(i+1)+" is now active.",()=>tnFetchSlots(true));
+tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Place "+(i+1)+" is in use now.",()=>tnFetchSlots(true).then(()=>{var b=$("tn-tapi-body").querySelectorAll("tr")[i];if(b)b.querySelector("button").focus();}));
 }
 function tnShowTest(i){
 if(i!==tnSelected)return;
 var r=tnTest[i];
 if(!r)return setMsg("tn-test-result","","");
-setMsg("tn-test-result","last test: "+(r.ok?"OK":"FAIL")+(r.detail?" · "+r.detail:"")+" · "+r.at.toLocaleTimeString(),r.ok?"ok":"err");
+setMsg("tn-test-result",(r.ok?"The test call worked":"The test call failed")+(r.detail?": "+r.detail:"")+" ("+r.at.toLocaleTimeString()+")",r.ok?"ok":"err");
 }
 function tnTestSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
 var s=tnSlots[i]||{};
-if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Slot "+(i+1)+" must be active and connected before testing.","");
+if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Place "+(i+1)+" has to be in use and connected first.","");
 var btn=$("tn-tapi-test");
 btn.setAttribute("aria-disabled","true");
 btn.textContent="Dialing…";
@@ -2884,7 +3042,7 @@ post("/api/telephony-config/"+i+"/test","").then(t=>{
 var d=tnBody(t);
 tnTest[i]={ok:!!d.ok,detail:(d.ok?d.participantId:d.error)||"",at:new Date()};
 }).catch(e=>tnTest[i]={ok:false,detail:e.message,at:new Date()}).then(()=>{
-btn.textContent="Test dial";
+btn.textContent="Test call";
 tnShowTest(i);
 tnUpdateEditMeta();
 });
@@ -2892,13 +3050,10 @@ tnUpdateEditMeta();
 function tnClearSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
-ui.arm($("tn-tapi-clear"),"Clear slot",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Slot "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
+ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Place "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
 }
 function tnFetchTrunk(){
-)html23";
-
-static const char PD_HTML_24[] =
-R"html24(return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
+return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
 }
 function tnKvRow(dl,label,valueEl){
 var row=tnEl("div",0,"kvrow");
@@ -2909,18 +3064,18 @@ function tnRenderTrunk(t){
 var dl=$("tn-trunk-kv");
 dl.textContent="";
 tnKvRow(dl,"Enabled",t.enabled?tnStatusEl("ok","·","On"):tnStatusEl("standby","·","Off"));
-[["Host",t.host],["Port",t.port?""+t.port:""],["Outbound proxy",t.proxyHost?t.proxyHost+(t.proxyPort?":"+t.proxyPort:""):""],["From user",t.fromUser],["Caller ID",t.callerId],["Auth user",t.authUser]].forEach(p=>tnKvRow(dl,p[0],tnText(p[1]||"not set")));
+[["Host",t.host],["Port",t.port?""+t.port:""],["Proxy",t.proxyHost?t.proxyHost+(t.proxyPort?":"+t.proxyPort:""):""],["From user",t.fromUser],["Caller ID",t.callerId],["Username",t.authUser]].forEach(p=>tnKvRow(dl,p[0],tnText(p[1]||"Not set")));
 tnKvRow(dl,"Password",t.hasPassword?tnStatusEl("ok","·","Stored"):tnStatusEl("standby","·","Not set"));
 }
 store.effect(()=>{
 sig.admin.get();
 if(sig.nav.get()==="trunks-numbers")tnLoad();
 });
-)html24";
+)html26";
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_25[] =
-R"html25(var tnDidMsg="tn-did-msg";
+static const char PD_HTML_27[] =
+R"html27(var tnDidMsg="tn-did-msg";
 var tnDidWriteIds=["tn-did-new","tn-did-ext","tn-did-add"];
 var tnReserved={"777":1,"999":1,"555":1,"888":1,"440":1,"796":1,"997":1,"pbx":1,"moh":1,"server":1};
 function tnDidLoad(){
@@ -2936,10 +3091,10 @@ return tnGet("/api/did-mapping",tnDidMsg,d=>tnRenderDids(d.mappings||[]));
 function tnRenderDids(list){
 var body=$("tn-did-body");
 body.textContent="";
-if(!list.length)return body.append(tnEl("tr",Object.assign(tnEl("td","No DID mappings configured. Add one below to route an incoming number to an extension.","hint"),{colSpan:3})));
+if(!list.length)return body.append(tnEl("tr",Object.assign(tnEl("td","None. Every phone rings.","hint"),{colSpan:3})));
 list.forEach(m=>{
 var tr=tnEl("tr");
-tr.append(tnEl("td",m.did,"mono"),tnEl("td",m.extension,"mono"),tnEl("td",tnBtn("btn","[ ARM ] Remove","[ ARM ] Remove DID "+m.did,canWrite(),b=>tnRemoveDid(m.did,b))));
+tr.append(tnEl("td",m.did,"mono"),tnEl("td",nameOf(m.extension)),tnEl("td",tnBtn("btn","Remove","Remove line "+m.did,canWrite(),b=>tnRemoveDid(m.did,b))));
 body.append(tr);
 });
 }
@@ -2947,23 +3102,23 @@ function tnAddDid(){
 if(!tnGuard())return;
 var did=$("tn-did-new").value.trim();
 var ext=$("tn-did-ext").value.trim();
-if(!did||!ext)return setMsg(tnDidMsg,"DID and extension are both required.","");
-if(!/^[A-Za-z0-9#*]+$/.test(ext))return setMsg(tnDidMsg,"Extension may contain only letters, digits, '#' and '*'.","");
-if(tnReserved[ext.toLowerCase()])return setMsg(tnDidMsg,"Cannot map a DID to a virtual/reserved extension ("+ext+").","");
+if(!did||!ext)return setMsg(tnDidMsg,"Fill in both.","");
+if(!/^[A-Za-z0-9#*]+$/.test(ext))return setMsg(tnDidMsg,"That isn’t a phone or group number.","");
+if(tnReserved[ext.toLowerCase()])return setMsg(tnDidMsg,ext+" is a number the box uses itself.","");
 var p=put("/api/did-mapping",new URLSearchParams({did:did,extension:ext}).toString()).then(()=>{$("tn-did-new").value=$("tn-did-ext").value="";});
-tnThen(p,tnDidMsg,"Mapping saved.",tnFetchDids);
+tnThen(p,tnDidMsg,"Saved.",tnFetchDids);
 }
 function tnRemoveDid(did,btn){
 if(!tnGuard())return;
-ui.arm(btn,"Remove",()=>tnThen(del("/api/did-mapping",new URLSearchParams({did:did}).toString()),tnDidMsg,"Mapping removed.",tnFetchDids));
+ui.arm(btn,"Remove",()=>tnThen(del("/api/did-mapping",new URLSearchParams({did:did}).toString()),tnDidMsg,"Removed.",tnFetchDids));
 }
-)html25";
+)html27";
 #endif
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_26[] =
-R"html26(var RT_ACTION_LABEL={trunk:"Trunk",group:"Ring group",page:"Page zone",park:"Park orbit"};
-var RT_TARGET_LABEL={trunk:"Prepend after stripping (blank = prepend nothing)",group:"Ring group extension",page:"Paging zone (980–989)",park:"Park orbit (700–709)"};
+static const char PD_HTML_28[] =
+R"html28(var RT_ACTION_LABEL={trunk:"Outside line",group:"Ring a group",page:"Page a zone",park:"Hold shelf"};
+var RT_TARGET_LABEL={trunk:"Then add in front (can be blank)",group:"The group’s number",page:"Zone, 980 to 989",park:"Shelf, 700 to 709"};
 var rtLoaded=false;
 var rtSbcReady=false;
 var rtRowsSig="";
@@ -2972,7 +3127,7 @@ var el=$(id);
 if(el)el.setAttribute("aria-disabled",off?"true":"false");
 }
 function rtNeedLogin(id){
-setMsg(id,adminState.needsSetup?"Finish admin setup first.":"Admin login required.","");
+setMsg(id,adminState.needsSetup?"Choose a password first.":"Log in to change this.","");
 }
 function rtStatusValue(){
 sig.admin.get();
@@ -2992,7 +3147,7 @@ function rtNoteRow(body,text){
 var tr=mk("tr");
 var td=mk("td");
 td.colSpan=6;
-td.className="note";
+td.className="m";
 td.textContent=text;
 tr.appendChild(td);
 body.appendChild(tr);
@@ -3016,11 +3171,11 @@ var body=$("rt-rules-body");
 $("rt-count").textContent=String(rules.length);
 body.textContent="";
 if(!adminState.loggedIn){
-rtNoteRow(body,"Log in to view dial plan rules.");
+rtNoteRow(body,"Log in to see the rules.");
 return;
  }
 if(!rules.length){
-rtNoteRow(body,"No rules. Outside numbers are not routed until a trunk rule exists.");
+rtNoteRow(body,"No rules yet. Regular phone numbers don’t go anywhere until you add one.");
 return;
  }
 rules.forEach((r,i)=>{
@@ -3031,11 +3186,12 @@ rtCell(tr,r.pattern,"mono");
 rtCell(tr,RT_ACTION_LABEL[r.action]||r.action);
 rtCell(tr,isTrunk?(r.target||"none"):(r.target||""),"mono");
 rtCell(tr,isTrunk?String(Number(r.stripDigits||0)):"—","mono");
-var acts=mk("td");
-acts.className="row-actions";
+var acts=mk("div"),actsCell=mk("td");
+actsCell.appendChild(acts);
+acts.className="row-btns";
 acts.appendChild(rtRowButton("Edit","Edit rule "+r.pattern,()=>{rtStartEdit(r);}));
-acts.appendChild(rtRowButton("[ ARM ] Delete","[ ARM ] Delete rule "+r.pattern,ev=>{rtDeleteRule(r,ev.currentTarget);}));
-tr.appendChild(acts);
+acts.appendChild(rtRowButton("Delete","Delete rule "+r.pattern,ev=>{rtDeleteRule(r,ev.currentTarget);}));
+tr.appendChild(actsCell);
 body.appendChild(tr);
 });
 }
@@ -3052,8 +3208,8 @@ $("rt-action").value=r.action;
 $("rt-target").value=r.target||"";
 $("rt-strip").value=String(r.stripDigits||0);
 rtActionChanged();
-$("rt-form-title").textContent="Edit rule "+r.pattern;
-$("rt-form-note").textContent="Saving keeps this rule's position. To change the pattern, delete the rule and add a new one; it goes to the end.";
+$("rt-form-title").textContent="Change rule "+r.pattern;
+$("rt-form-note").textContent="It keeps its place in the list. To change the number itself, delete the rule and add a new one.";
 $("rt-cancel").hidden=false;
 setMsg("rt-dp-msg","","status");
 $("rt-target").focus();
@@ -3073,15 +3229,15 @@ setMsg("rt-dp-msg","","status");
 function rtSaveRule(){
 if(!canWrite()){rtNeedLogin("rt-dp-msg");return;}
 var pattern=$("rt-pattern").value.trim();
-if(!pattern){setMsg("rt-dp-msg","Pattern required.","");return;}
+if(!pattern){setMsg("rt-dp-msg","Fill in what someone dials.","");return;}
 var action=$("rt-action").value;
 var target=$("rt-target").value.trim();
-if(!target&&action!=="trunk"){setMsg("rt-dp-msg","Target required for a "+RT_ACTION_LABEL[action]+" rule.","");return;}
+if(!target&&action!=="trunk"){setMsg("rt-dp-msg","Fill in where to send it.","");return;}
 var body="pattern="+encodeURIComponent(pattern)+"&action="+action+"&target="+encodeURIComponent(target);
 if(action==="trunk"){
 var strip=$("rt-strip").value.trim()||"0";
-if(!/^\d{1,3}$/.test(strip)){setMsg("rt-dp-msg","Strip must be a small non-negative integer.","");return;}
-if(pattern.charAt(pattern.length-1)!=="*"&&Number(strip)>pattern.length){setMsg("rt-dp-msg","Strip is longer than this pattern's fixed length.","");return;}
+if(!/^\d{1,3}$/.test(strip)){setMsg("rt-dp-msg","Digits to drop has to be a number.","");return;}
+if(pattern.charAt(pattern.length-1)!=="*"&&Number(strip)>pattern.length){setMsg("rt-dp-msg","That drops more digits than were dialed.","");return;}
 body+="&stripDigits="+strip;
  }
 setMsg("rt-dp-msg","Saving "+pattern+"…","");
@@ -3098,6 +3254,7 @@ if(!canWrite()){rtNeedLogin("rt-dp-msg");return;}
 ui.arm(btn,"Delete",()=>{
 post("/api/dialplan","pattern="+encodeURIComponent(r.pattern)+"&target=").then(()=>{
 if($("rt-pattern").readOnly&&$("rt-pattern").value===r.pattern)rtCancelEdit();
+$("rt-form-title").focus();
 setMsg("rt-dp-msg","Rule "+r.pattern+" deleted.","ok");
 fetchStatus();
 }).catch(e=>{
@@ -3113,14 +3270,14 @@ sel.textContent="";
 for(var i=0;i<max;i++){
 var o=mk("option");
 o.value=String(i);
-o.textContent="Slot "+(i+1);
+o.textContent="Place "+(i+1);
 sel.appendChild(o);
  }
 if(!max)throw new Error("this build has no telephony slots");
 var route=Number(d.route)||0;
 sel.value=String(route);
 $("rt-sbc-enabled").checked=!!d.enabled;
-$("rt-sbc-current").textContent=(d.enabled?"On":"Off")+", slot "+(route+1);
+$("rt-sbc-current").textContent=(d.enabled?"On":"Off")+", place "+(route+1);
 rtSbcReady=true;
 rtAria("rt-sbc-save",!canWrite());
 return true;
@@ -3128,13 +3285,13 @@ return true;
 rtSbcReady=false;
 rtAria("rt-sbc-save",true);
 $("rt-sbc-current").textContent="—";
-setMsg("rt-sbc-msg","Could not read SBC mode ("+e.message+"). Save is off until it loads.",msgCls(e));
+setMsg("rt-sbc-msg","Could not read this ("+e.message+").",msgCls(e));
 return false;
 });
 }
 function rtSbcSave(){
 if(!canWrite()){rtNeedLogin("rt-sbc-msg");return;}
-if(!rtSbcReady){setMsg("rt-sbc-msg","SBC mode has not loaded. Save is off until it does.","");return;}
+if(!rtSbcReady){setMsg("rt-sbc-msg","This has not loaded yet.","");return;}
 var en=$("rt-sbc-enabled").checked;
 var route=$("rt-sbc-route").value||"0";
 setMsg("rt-sbc-msg","Saving…","");
@@ -3145,11 +3302,11 @@ if(sl.active||sl.accepted)return "";
 return ui.accept().then(ok=>ok?"&acceptLimitations="+(d.acceptanceVersion||0):null);
 }):Promise.resolve("");
 ask.then(acc=>{
-if(acc===null){setMsg("rt-sbc-msg","Not enabled. SBC mode stays as it was until you accept the limitations.","");return rtSbcLoad();}
+if(acc===null){setMsg("rt-sbc-msg","Not turned on. It stays as it was until you accept the notes.","");return rtSbcLoad();}
 return put("/api/sbc-mode","enabled="+(en?"1":"0")+"&route="+encodeURIComponent(route)+acc).then(()=>{
 return rtSbcLoad();
 }).then(ok=>{
-if(ok)setMsg("rt-sbc-msg",en?"SBC mode enabled, slot "+(Number(route)+1)+".":"SBC mode disabled.","ok");
+if(ok)setMsg("rt-sbc-msg",en?"Saved: on, slot "+(Number(route)+1)+".":"Saved: off.","ok");
 });
 }).catch(e=>{
 setMsg("rt-sbc-msg",e.message,msgCls(e));
@@ -3165,7 +3322,7 @@ rtAria("rt-save",!w);
 rtAria("rt-sbc-save",!w||!rtSbcReady);
 rtAria("rt-sbc-enabled",!w);
 rtAria("rt-sbc-route",!w);
-var gateTxt=w?"":(adminState.needsSetup?"Admin setup is not finished. Routing changes are locked.":"Log in as admin to change routing.");
+var gateTxt=w?"":(adminState.needsSetup?"Choose a password first.":"Log in to change this.");
 if($("rt-gate-msg").textContent!==gateTxt)setMsg("rt-gate-msg",gateTxt,"");
 }
 function rtLoadAdmin(){
@@ -3176,6 +3333,7 @@ setMsg("rt-sbc-msg","","status");
 rtSbcLoad();
 }
 function rtShown(){
+rtGate();
 rtRowsSig="";
 rtRenderRules(rtStatusValue());
 rtLoaded=false;
@@ -3204,32 +3362,21 @@ store.effect(()=>{rtOnStatus(rtStatusValue());});
 rtActionChanged();
 rtGate();
 }
-try{rtBind();}catch(e){setMsg("rt-gate-msg","Routing failed to start: "+e.message,"err");}
-)html26";
+try{rtBind();}catch(e){setMsg("rt-gate-msg","This page failed to start: "+e.message,"err");}
+)html28";
 #endif
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_27[] =
-R"html27(var chPaint={groups:"",parked:""};
+static const char PD_HTML_29[] =
+R"html29(var chPaint={groups:"",pick:""};
 function chSecHidden(){
 var s=$("sec-call-handling");
 return !s||s.hidden;
 }
-function chWriteGate(msgId){
-if(canWrite())return true;
-setMsg(msgId,adminState.needsSetup?"Finish the admin setup first.":"Log in before changing call handling.","");
-return false;
-}
 function chModeLabel(m){
-if(m==="hunt")return "Hunt";
-if(m==="ringall")return "Ring all";
+if(m==="hunt")return "One after another";
+if(m==="ringall")return "All at once";
 return String(m||"");
-}
-function chClock(s){
-s=Math.max(0,Math.floor(s||0));
-var h=Math.floor(s/3600),m=Math.floor((s%3600)/60),r=s%60;
-var t=(h>0&&m<10?"0":"")+m+":"+(r<10?"0":"")+r;
-return h>0?h+":"+t:t;
 }
 function chHint(parent,text){
 var p=mk("p");
@@ -3237,38 +3384,22 @@ p.className="hint";
 p.textContent=text;
 parent.appendChild(p);
 }
-function chRow(parts){
-var row=mk("div");
-row.className="kvrow";
-row.setAttribute("role","listitem");
-parts.forEach(el=>{
-var cell=mk("div");
-cell.appendChild(el);
-row.appendChild(cell);
-});
-return row;
-}
-function chSpan(cls,text){
-var s=mk("span");
-if(cls)s.className=cls;
-s.textContent=text;
-return s;
-}
 function renderCallHandling(d){
 if(!d||chSecHidden())return;
 var authed=canWrite();
 chRenderGroups(d.groups||[],authed);
-chRenderParked(d,authed);
+var pick=JSON.stringify([phoneList().map(p=>[p.ext,p.name]),authed]);
+if(pick!==chPaint.pick){chPaint.pick=pick;phoneChips($("ch-grp-pick"),$("ch-grp-members"));}
 if(typeof chPagingTick==="function")chPagingTick(authed);
 }
 function chRenderGroups(groups,authed){
-var key=JSON.stringify(groups)+"|"+authed;
+var key=JSON.stringify([groups,authed,sig.book.peek()]);
 if(key===chPaint.groups)return;
 chPaint.groups=key;
 var list=$("ch-groups-list");
 list.textContent="";
 if(!groups.length){
-chHint(list,authed?"No ring or hunt groups defined.":"Log in to see ring and hunt groups.");
+chHint(list,authed?"No groups yet.":"Log in to see groups.");
 return;
  }
 groups.forEach(g=>{
@@ -3278,25 +3409,24 @@ btn.className="btn";
 btn.textContent="Edit";
 btn.setAttribute("aria-label","Edit group "+g.extension);
 btn.onclick=()=>{chEditGroup(g);};
-var head=mk("span");
-head.appendChild(chSpan("mono",g.extension));
-head.appendChild(document.createTextNode(" "));
-head.appendChild(chSpan("tag",chModeLabel(g.mode)));
-list.appendChild(chRow([head,chSpan("mono muted",g.members||"no members"),btn]));
+var m=phoneIndex();
+list.appendChild(dom("div",{class:"line",role:"listitem"},dom("span",{},dom("strong",{text:g.extension}),dom("small",{text:String(g.members||"").split(",").filter(Boolean).map(x=>nameOf(x,m)).join(", ")||"Nobody"})),dom("span",{class:"val",text:chModeLabel(g.mode)}),btn));
 });
 }
 function chEditGroup(g){
 $("ch-grp-ext").value=g.extension||"";
 $("ch-grp-members").value=g.members||"";
 $("ch-grp-mode").value=g.mode==="hunt"?"hunt":"ringall";
-setMsg("ch-grp-msg","Editing group "+g.extension+". Save to apply, or empty the members to delete it.","ok");
+setMsg("ch-grp-msg","","");
 chGrpLabel();
+chPaint.pick="";
+renderCallHandling(sig.status.peek());
 $("ch-grp-ext").focus();
 }
 function chSaveGroup(){
-if(!chWriteGate("ch-grp-msg"))return;
+if(!needLogin("ch-grp-msg"))return;
 var ext=$("ch-grp-ext").value.trim();
-if(!ext){setMsg("ch-grp-msg","Group extension required.","");return;}
+if(!ext){setMsg("ch-grp-msg","Give the group a number.","");return;}
 var members=$("ch-grp-members").value.trim();
 var mode=$("ch-grp-mode").value;
 var body="extension="+encodeURIComponent(ext)+"&members="+encodeURIComponent(members)+"&mode="+encodeURIComponent(mode);
@@ -3309,45 +3439,25 @@ if(members)send().catch(fm("ch-grp-msg",""));
 else ui.arm($("ch-grp-save"),"Delete group",()=>{send().catch(fm("ch-grp-msg",""));});
 }
 function chGrpLabel(){
-var b=$("ch-grp-save"),del=!$("ch-grp-members").value.trim();
+var b=$("ch-grp-save"),del=!!$("ch-grp-ext").value.trim()&&!$("ch-grp-members").value.trim();
 ui.disarm(b);
-b.textContent=del?"[ ARM ] Delete group":"Save group";
+b.textContent=del?"Delete group":"Save group";
 b.className=del?"btn":"btn btn-primary";
-b.setAttribute("aria-label",del?"[ ARM ] Delete group "+$("ch-grp-ext").value.trim():"Save group");
 }
-$("ch-grp-members").addEventListener("input",chGrpLabel);
+["members","ext"].forEach(k=>{$("ch-grp-"+k).addEventListener("input",chGrpLabel);});
+$("ch-grp-members").addEventListener("change",()=>{phoneChips($("ch-grp-pick"),$("ch-grp-members"));});
 chGrpLabel();
-function chRenderParked(d,authed){
-var list=d.parkedCalls||[];
-var count=Number(d.parkedCount||0);
-var key=JSON.stringify(list)+"|"+count+"|"+authed;
-if(key===chPaint.parked)return;
-chPaint.parked=key;
-setMsg("ch-parked-count",count===0?"Nothing parked.":(count+(count===1?" call parked.":" calls parked.")),"ok");
-var ul=$("ch-parked-list");
-ul.textContent="";
-if(count>0&&!list.length){
-chHint(ul,authed?"Parked calls are listed here.":"Log in to see the orbit and parker for each parked call.");
- }
-list.forEach(p=>{
-ul.appendChild(chRow([
-chSpan("mono","orbit "+p.orbit),
-chSpan("mono muted","ext "+p.parkedExt+", parked by "+p.parker),
-chSpan("mono muted",chClock(p.secondsParked))
-]));
-});
-}
 store.effect(()=>{
 sig.admin.get();
 var d=sig.status.get();
 if(sig.nav.get()==="call-handling")renderCallHandling(d);
 });
-)html27";
+)html29";
 #endif
 
 #if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
-static const char PD_HTML_28[] =
-R"html28(var chMc={loaded:false,ok:false};
+static const char PD_HTML_30[] =
+R"html30(var chMc={loaded:false,ok:false};
 function chPagingTick(authed){
 if(!adminState.loggedIn)chMc.loaded=false;
 if(authed&&!chMc.loaded)chLoadMulticast();
@@ -3357,47 +3467,47 @@ $("ch-mc-save").setAttribute("aria-disabled",on?"false":"true");
 }
 function chLoadMulticast(){
 if(!canWrite()){
-setMsg("ch-mc-msg","Log in to read paging settings.","");
+setMsg("ch-mc-msg","Log in to see this.","");
 return;
  }
 chMc.loaded=true;
-setMsg("ch-mc-state","Reading paging settings...","ok");
+setMsg("ch-mc-state","Reading…","ok");
 Promise.resolve(httpMethod("GET","/api/multicast-paging")).then(d=>{
 chMc.ok=true;
 $("ch-mc-enabled").checked=!!d.enabled;
 $("ch-mc-group").value=d.group||"";
 $("ch-mc-port").value=d.port!==undefined?String(d.port):"";
 chSetSaveEnabled(true);
-setMsg("ch-mc-state",(d.enabled?"Paging enabled":"Paging off")+", group "+(d.group||"unset")+", port "+(d.port!==undefined?d.port:"unset")+".","ok");
+setMsg("ch-mc-state",d.enabled?"On now.":"Off now.","ok");
 }).catch(err=>{
 chMc.ok=false;
 chSetSaveEnabled(false);
-setMsg("ch-mc-state","Paging settings could not be read. This firmware build may not include multicast paging.",msgCls(err));
+setMsg("ch-mc-state","Could not read this. The box may not have network paging.",msgCls(err));
 setMsg("ch-mc-msg",err.message,msgCls(err));
 });
 }
 function chSaveMulticast(){
 if($("ch-mc-save").getAttribute("aria-disabled")==="true"){
-setMsg("ch-mc-msg","Paging settings have not loaded. Use Reload paging first.","");
+setMsg("ch-mc-msg","Not loaded yet. Press Reload.","");
 return;
  }
-if(!chWriteGate("ch-mc-msg"))return;
+if(!needLogin("ch-mc-msg"))return;
 var on=$("ch-mc-enabled").checked?"1":"0";
 var group=$("ch-mc-group").value.trim();
 var port=$("ch-mc-port").value.trim();
 put("/api/multicast-paging","enabled="+on+"&group="+encodeURIComponent(group)+"&port="+encodeURIComponent(port))
 .then(()=>{
-setMsg("ch-mc-msg","Paging settings saved.","ok");
+setMsg("ch-mc-msg","Saved.","ok");
 chLoadMulticast();
 })
 .catch(fm("ch-mc-msg",""));
 }
-)html28";
+)html30";
 #endif
 
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_29[] =
-R"html29(var mohUploading=false;
+#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
+static const char PD_HTML_31[] =
+R"html31(var mohUploading=false;
 var MOH_MAX_BYTES=8*1024*1024;
 function audioOwner(){
 return canWrite()&&isOwner();
@@ -3412,7 +3522,7 @@ if(el&&el.textContent===txt)return;
 setMsg(id,txt,cls);
 }
 function audioNeedLogin(id){
-setMsg(id,adminState.needsSetup?"Finish admin setup first.":"Admin login required.","");
+setMsg(id,adminState.needsSetup?"Choose a password first.":"Log in to change this.","");
 }
 function audioGate(){
 var w=canWrite(),o=audioOwner();
@@ -3421,48 +3531,48 @@ audioAria("moh-play-btn",!w);
 audioAria("moh-stop-btn",!w);
 audioAria("mtx-save",!o);
 audioAria("mtx-nodelay",!o);
-audioSetText("moh-gate-msg",w?"":(adminState.needsSetup?"Admin setup is not finished. Music on hold and media transmit are locked.":"Log in as admin to manage music on hold."),"");
-audioSetText("mtx-hint",(w&&!o)?"Owner login required to change this switch.":"","");
+audioSetText("moh-gate-msg",w?"":(adminState.needsSetup?"Choose a password first.":"Log in to change this."),"");
+audioSetText("mtx-hint",(w&&!o)?"Only the owner can change this.":"","");
 }
 function audioRenderMoh(d){
 audioGate();
 if(!canWrite())return;
 if(!d)return;
 if(d.fetchError){
-setMsg("moh-status-msg","Could not read music on hold status ("+d.fetchError+").","err");
+setMsg("moh-status-msg","Could not read this ("+d.fetchError+").","err");
 return;
  }
 audioSetText("moh-status-msg","","status");
 var clip=$("moh-clip"),len=$("moh-len"),lis=$("moh-listeners"),note=$("moh-listeners-note"),ps=$("moh-preview-state");
 if(!d.supported){
-setSt(clip,"· NOT AVAILABLE: NO SD CARD SUPPORT");
+setSt(clip,"This box has no memory card slot");
 len.textContent="—";
 note.textContent="";
 lis.textContent="\u2014";
 ps.textContent="\u2014";
 return;
  }
-setSt(clip,d.loaded?"· LOADED":"· NO CLIP ON THE CARD");
+setSt(clip,d.loaded?"Ready":"None on the card");
 len.textContent=d.loaded?fmtClock(d.seconds):"—";
 var n=d.listeners||0;
 lis.textContent=String(n);
-note.textContent=d.preview?"includes the preview":"";
-setSt(ps,d.preview?("▲ PLAYING TO "+d.preview):"· NO PREVIEW RUNNING",d.preview?"live":"");
+note.textContent=d.preview?"(with yours)":"";
+setSt(ps,d.preview?"Playing to "+nameOf(d.preview):"",d.preview?"live":"");
 }
 function mohUpload(){
 if(mohUploading)return;
 if(!canWrite()){audioNeedLogin("moh-msg");return;}
 var file=$("moh-file").files[0];
-if(!file){setMsg("moh-msg","Choose a .wav file first.","");return;}
-if(file.size===0){setMsg("moh-msg","The file is empty. Choose a WAV file with content.","");return;}
-if(file.size>MOH_MAX_BYTES){setMsg("moh-msg","File is too large (8 MB max).","");return;}
+if(!file){setMsg("moh-msg","Pick a .wav file first.","");return;}
+if(file.size===0){setMsg("moh-msg","That file is empty.","");return;}
+if(file.size>MOH_MAX_BYTES){setMsg("moh-msg","That file is too big (8 MB at most).","");return;}
 var row=$("moh-prog-row"),bar=$("moh-prog"),pct=$("moh-pct");
 row.hidden=false;
 bar.value=0;
 pct.textContent="0";
 mohUploading=true;
 audioAria("moh-upload-btn",true);
-setMsg("moh-msg","Uploading "+file.name+" ("+file.size.toLocaleString()+" bytes)...","");
+setMsg("moh-msg","Sending "+file.name+"…","");
 uploadBody("/api/moh/upload",file,f=>{
 var p=Math.round(f*100);
 bar.value=p;
@@ -3470,12 +3580,12 @@ pct.textContent=String(p);
 }).then(()=>{
 bar.value=100;
 pct.textContent="100";
-setMsg("moh-msg","Upload complete. Reboot to load the new clip.","ok");
+setMsg("moh-msg","The box has it. Restart the box to start using it.","ok");
 fetchMohStatus();
 }).catch(e=>{
 row.hidden=true;
 var bad=e.status===422;
-setMsg("moh-msg",bad?"Not a valid 8 kHz mono mu-law WAV. Convert it with tools/gen_moh.py.":e.message,bad?"":"err");
+setMsg("moh-msg",bad?"That isn’t an 8 kHz mono µ-law WAV.":e.message,bad?"":"err");
 }).then(()=>{
 mohUploading=false;
 audioGate();
@@ -3484,30 +3594,30 @@ audioGate();
 function mohPreview(){
 if(!canWrite()){audioNeedLogin("moh-preview-msg");return;}
 var ext=$("moh-preview-ext").value.trim();
-if(!ext){setMsg("moh-preview-msg","Enter an extension to ring.","");return;}
-if(!/^[A-Za-z0-9#*]+$/.test(ext)){setMsg("moh-preview-msg","Extension may contain only letters, digits, '#' and '*'.","");return;}
-setMsg("moh-preview-msg","Ringing "+ext+"...","");
+if(!ext){setMsg("moh-preview-msg","Which phone should ring?","");return;}
+if(!/^[A-Za-z0-9#*]+$/.test(ext)){setMsg("moh-preview-msg","That isn’t a phone number on this box.","");return;}
+setMsg("moh-preview-msg","Ringing…","");
 post("/api/moh/preview",{extension:ext}).then(()=>{
-setMsg("moh-preview-msg","Ringing "+ext+". Answer to listen.","ok");
+setMsg("moh-preview-msg",nameOf(ext)+" is ringing. Pick it up to listen.","ok");
 fetchMohStatus();
 }).catch(fm("moh-preview-msg",""));
 }
 function mohPreviewStop(){
 if(!canWrite()){audioNeedLogin("moh-preview-msg");return;}
 post("/api/moh/preview/stop").then(()=>{
-setMsg("moh-preview-msg","Preview stopped.","ok");
+setMsg("moh-preview-msg","Stopped.","ok");
 fetchMohStatus();
 }).catch(fm("moh-preview-msg",""));
 }
 function mediaTxApply(){
 if(!canWrite()){audioNeedLogin("mtx-msg");return;}
-if(!audioOwner()){setMsg("mtx-msg","Owner login required to change this switch.","");return;}
+if(!audioOwner()){setMsg("mtx-msg","Only the owner can change this.","");return;}
 var v=$("mtx-nodelay").value==="1"?"1":"0";
-setMsg("mtx-msg","Applying nodelay="+v+"...","");
+setMsg("mtx-msg","Saving…","");
 post("/api/media-tx",{nodelay:v}).then(d=>{
 var n=(d&&d.nodelay!==undefined)?(d.nodelay===1||d.nodelay==="1"?1:0):Number(v);
-$("mtx-current").textContent="nodelay="+n;
-setMsg("mtx-msg","Applied: nodelay="+n+". Takes effect when the next audio stream opens, not mid-call.","ok");
+$("mtx-current").textContent=n?"On":"Off";
+setMsg("mtx-msg","Saved. It starts with the next call.","ok");
 }).catch(fm("mtx-msg",""));
 }
 function audioBind(){
@@ -3524,21 +3634,12 @@ store.effect(()=>{
 sig.admin.get();
 audioRenderMoh(sig.moh.get());
 });
-)html29";
+)html31";
 #endif
 
-static const char PD_HTML_30[] =
-R"html30(var secApSecure=false;
-function secWriteGate(msgId){
-if(canWrite())return true;
-setMsg(msgId,adminState.needsSetup?"Finish the admin setup first.":"Log in before changing settings.","");
-return false;
-}
-function securityShown(){
+static const char PD_HTML_32[] =
+R"html32(function securityShown(){
 securityRender();
-if(!adminState.loggedIn||adminState.needsSetup)return;
-fetchE911();
-fetchApSecurity();
 }
 function securityRender(){
 var authed=canWrite();
@@ -3546,40 +3647,39 @@ $("sec-login").hidden=authed;
 $("sec-admin").hidden=!authed;
 if(!authed)return;
 var role=String(adminState.role||"").toLowerCase();
-$("sec-role").textContent="Role: "+(role||"unknown");
-if(!adminState.ownerProvisioned)$("sec-owner-state").textContent="No owner login exists yet. Any admin session can create the first one.";
-else if(role==="owner")$("sec-owner-state").textContent="You are signed in as owner.";
-else $("sec-owner-state").textContent="An owner login is set. Only an owner session can change it.";
+$("sec-role").textContent=role?"Logged in as "+(role==="owner"?"the owner.":"an admin."):"";
+if(!adminState.ownerProvisioned)$("sec-owner-state").textContent="There is no owner login yet.";
+else if(role==="owner")$("sec-owner-state").textContent="You are logged in as the owner.";
+else $("sec-owner-state").textContent="An owner login is set. Only the owner can change it.";
 var b=$("sec-owner-save");
 b.setAttribute("aria-disabled",isOwner()?"false":"true");
 ui.disarm(b);
-b.textContent=adminState.ownerProvisioned?"[ ARM ] Replace owner login":"Save owner login";
+b.textContent=adminState.ownerProvisioned?"Replace the owner login":"Save owner login";
 b.className=adminState.ownerProvisioned?"btn":"btn btn-primary";
-b.setAttribute("aria-label",b.textContent);
 }
 function securityChangeCredential(){
-if(!secWriteGate("sec-cred-msg"))return;
+if(!needLogin("sec-cred-msg"))return;
 var user=$("sec-cred-user").value.trim(),pass=$("sec-cred-pass").value;
-if(!user||pass.length<8){setMsg("sec-cred-msg","Username and an 8+ character password are required.","");return;}
+if(!user||pass.length<8){setMsg("sec-cred-msg","Fill in a username and a password of 8 or more characters.","");return;}
 post("/api/admin/set-credential",{username:user,password:pass}).then(()=>{
 $("sec-cred-pass").value="";
-setMsg("sec-cred-msg","Admin login updated.","ok");
+setMsg("sec-cred-msg","Password changed.","ok");
 }).catch(fm("sec-cred-msg"));
 }
 function securityChangeDtmfPin(){
-if(!secWriteGate("sec-pin-msg"))return;
+if(!needLogin("sec-pin-msg"))return;
 var pin=$("sec-cred-pin").value;
-if(!/^\d{4,16}$/.test(pin)){setMsg("sec-pin-msg","The DTMF PIN must be 4 to 16 digits.","");return;}
+if(!/^\d{4,16}$/.test(pin)){setMsg("sec-pin-msg","The PIN has to be 4 to 16 digits.","");return;}
 post("/api/admin/set-credential",{dtmfPin:pin}).then(()=>{
 $("sec-cred-pin").value="";
-setMsg("sec-pin-msg","DTMF PIN updated.","ok");
+setMsg("sec-pin-msg","PIN saved.","ok");
 }).catch(fm("sec-pin-msg"));
 }
 function securitySetOwner(){
-if(!secWriteGate("sec-owner-msg"))return;
-if(!isOwner()){setMsg("sec-owner-msg","Only an owner session can change the owner login.","");return;}
+if(!needLogin("sec-owner-msg"))return;
+if(!isOwner()){setMsg("sec-owner-msg","Only the owner can change this.","");return;}
 var user=$("sec-owner-user").value.trim(),pass=$("sec-owner-pass").value;
-if(!user||!pass){setMsg("sec-owner-msg","Owner username and password are required.","");return;}
+if(!user||!pass){setMsg("sec-owner-msg","Fill in both.","");return;}
 var send=()=>{
 post("/api/admin/set-owner-credential",{ownerUsername:user,ownerPassword:pass}).then(()=>{
 $("sec-owner-pass").value="";
@@ -3587,13 +3687,19 @@ setMsg("sec-owner-msg","Owner login saved.","ok");
 return fetchAdminStatus();
 }).catch(fm("sec-owner-msg"));
 };
-if(adminState.ownerProvisioned)ui.arm($("sec-owner-save"),"Replace owner login",send);else send();
+if(adminState.ownerProvisioned)ui.arm($("sec-owner-save"),"Replace the owner login",send);else send();
 }
+store.effect(()=>{
+sig.admin.get();
+if(sig.nav.get()==="security")securityShown();
+});
+var secApSecure=false;
 function renderApSecurity(d){
 if(typeof d.secure!=="undefined"){
 secApSecure=!!d.secure;
 $("ap-secure").checked=secApSecure;
-setSt($("ap-mode"),secApSecure?"· WPA2 (ENCRYPTED)":"▲ OPEN (UNENCRYPTED)",secApSecure?"":"p2");
+$("ap-mode").textContent=secApSecure?"Locked":"Open";
+$("ap-mode").className="val "+(secApSecure?"live":"bad");
  }
 if(typeof d.psk!=="undefined")$("ap-psk").value=d.psk||"";
 secApLabel();
@@ -3601,13 +3707,13 @@ secApLabel();
 function secApLabel(){
 var b=$("ap-save"),on=$("ap-secure").checked&&!secApSecure;
 ui.disarm(b);
-b.textContent=on?"[ ARM ] Turn on WPA2":"Save";
+b.textContent=on?"Lock the Wi-Fi":"Save";
 b.className=on?"btn":"btn btn-primary";
 }
 function fetchApSecurity(){
 getJson("/api/ap-security")
 .then(d=>{renderApSecurity(d);})
-.catch(e=>{setMsg("ap-msg","Could not read access point security ("+e.message+").",msgCls(e));});
+.catch(e=>{setMsg("ap-msg","Could not read the Wi-Fi settings ("+e.message+").",msgCls(e));});
 }
 function secTogglePsk(){
 var f=$("ap-psk"),b=$("ap-psk-reveal"),reveal=f.type==="password";
@@ -3616,57 +3722,27 @@ b.textContent=reveal?"Hide":"Show";
 b.setAttribute("aria-pressed",reveal?"true":"false");
 }
 function saveApSecurity(){
-if(!secWriteGate("ap-msg"))return;
+if(!needLogin("ap-msg"))return;
 var psk=$("ap-psk").value,on=$("ap-secure").checked;
-if(psk.length<8||psk.length>63){setMsg("ap-msg","Passphrase must be 8–63 characters.","");return;}
+if(psk.length<8||psk.length>63){setMsg("ap-msg","The Wi-Fi password has to be 8 to 63 characters.","");return;}
 var send=()=>{
 post("/api/ap-security",{secure:on?"1":"0",psk:psk}).then(d=>{
 renderApSecurity(d);
-setMsg("ap-msg","Saved. Takes effect the next time the access point starts.","ok");
+setMsg("ap-msg","Saved. It starts the next time the box turns its Wi-Fi on.","ok");
 }).catch(fm("ap-msg"));
 };
-if(on&&!secApSecure)ui.arm($("ap-save"),"Turn on WPA2",send);else send();
+if(on&&!secApSecure)ui.arm($("ap-save"),"Lock the Wi-Fi",send);else send();
 }
 function regenApPsk(){
-if(!secWriteGate("ap-msg"))return;
-ui.arm($("ap-regen"),"Generate new passphrase",()=>{
+if(!needLogin("ap-msg"))return;
+ui.arm($("ap-regen"),"Make a new password",()=>{
 post("/api/ap-security",{regenerate:"1"}).then(d=>{
 renderApSecurity(d);
-setMsg("ap-msg","New passphrase generated. Write it down before the access point restarts.","ok");
+setMsg("ap-msg","Done. Write it down now: press Show to see it.","ok");
 }).catch(fm("ap-msg"));
 });
 }
 $("ap-secure").addEventListener("change",secApLabel);
-function fillE911(d){
-if(!d)return;
-if(d.notifyExts!==undefined)$("e911-exts").value=d.notifyExts;
-if(d.callback!==undefined)$("e911-callback").value=d.callback;
-if(d.location!==undefined)$("e911-location").value=d.location;
-}
-function fetchE911(){
-fetch("/api/e911-config",{credentials:"same-origin"}).then(r=>{
-if(r.status===401)throw new Error("log in again");
-return rj(r);
-}).then(d=>{
-fillE911(d);
-$("e911-save").disabled=false;
-setMsg("e911-msg","","");
-})
-.catch(e=>{
-$("e911-save").disabled=true;
-setMsg("e911-msg","Could not load E911 settings ("+e.message+"). Save is off until they load.",msgCls(e));
-});
-}
-function saveE911(){
-if(!secWriteGate("e911-msg"))return;
-put("/api/e911-config",{notifyExts:$("e911-exts").value.trim(),callback:$("e911-callback").value.trim(),location:$("e911-location").value.trim()})
-.then(d=>{
-fillE911(d);
-setMsg("e911-msg","Saved. The fields show what was kept.","ok");
-fetchStatus();
-})
-.catch(fm("e911-msg",""));
-}
 /* #167: the board states whether it has a radio. The AP section is hidden when
 /api/status reports wifiCapable false. An ABSENT wifiCapable (older firmware) shows it,
 so the page never infers "no radio" from an empty scan. */
@@ -3677,16 +3753,15 @@ s.style.display=d.wifiCapable?"":"none";
 }
 store.effect(()=>{
 sig.admin.get();
-if(sig.nav.get()==="security")securityShown();
+$("ap-security-section").hidden=!canWrite();
+if(sig.nav.get()==="wireless"&&canWrite())fetchApSecurity();
 });
 store.effect(()=>{
 var d=sig.status.get();
 if(d)applyApCapable(d);
 });
-var MNT_BODY_CAP=16384;
-var mntEmailLoaded=false;
 function mntNeed(id,owner){
-setMsg(id,adminState.needsSetup?"Finish the first-time admin setup first.":owner?"Owner login required for this action.":"Log in as admin to change this.","");
+setMsg(id,adminState.needsSetup?"Choose a password first.":owner?"Only the owner can do this. Log in as the owner.":"Log in to change this.","");
 }
 function mntBlocked(id,owner){
 var no=owner?!(canWrite()&&isOwner()):!canWrite();
@@ -3706,29 +3781,9 @@ return e=>mntFail(id,what,e);
 function mntText(v){
 return v==null||v===""?"—":String(v);
 }
-function mntList(a){
-return Array.isArray(a)&&a.length?a.map(x=>typeof x==="string"?x:JSON.stringify(x)).join(", "):"none";
-}
-function mntStored(id,on){
-setSt($(id),on?"· STORED":"· NOT SET");
-}
 function mntPick(id){
 var el=$(id);
 return el&&el.files&&el.files[0];
-}
-function mntKV(id,rows){
-var dl=$(id);
-dl.textContent="";
-rows.forEach(r=>{
-var row=mk("div"),dt=mk("dt"),dd=mk("dd");
-row.className="kvrow";
-dt.textContent=r[0];
-if(r.length>2){var w=mk("span"),u=mk("span");w.className="well";w.textContent=r[1];u.className="unit";u.textContent=r[2];dd.append(w,u);}
-else if(/^[▲◆■·] /.test(r[1])){var sp=mk("span");sp.className="st";sp.textContent=r[1];dd.append(sp);}
-else dd.textContent=r[1];
-row.append(dt,dd);
-dl.append(row);
-});
 }
 function mntSaveBlob(blob,name){
 var url=URL.createObjectURL(blob),a=mk("a");
@@ -3738,9 +3793,6 @@ document.body.appendChild(a);
 a.click();
 a.remove();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
-function mntSaveJson(obj,name){
-mntSaveBlob(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"}),name);
 }
 function mntDownload(path,name,msgId){
 return fetch(path,{credentials:"same-origin"}).then(r=>{
@@ -3754,26 +3806,26 @@ setMsg(msgId,"Download started: "+name+" ("+fmtBytes(b.size)+").","ok");
 }
 function mntRenderOta(d){
 if(!d)return;
-if(d.fetchError)return setMsg("mnt-ota-state","Could not read firmware status: "+d.fetchError,"err");
+if(d.fetchError)return setMsg("mnt-ota-state","Could not read the update state: "+d.fetchError,"err");
 $("mnt-ota-running").textContent=mntText(d.runningPartition);
 $("mnt-ota-parts").textContent=mntText(d.boot)+" / "+mntText(d.next);
-setSt($("mnt-ota-inprogress"),d.inProgress?"▲ UPDATING":"· IDLE",d.inProgress?"p2":"");
-setSt($("mnt-ota-supported"),d.otaSupported?"· YES":"· NO");
-setSt($("mnt-ota-pending"),d.pendingVerify?"▲ PENDING VERIFICATION":"· NONE PENDING",d.pendingVerify?"p2":"");
+setSt($("mnt-ota-inprogress"),d.inProgress?"Updating now":d.pendingVerify?"On trial":"Nothing waiting",d.inProgress||d.pendingVerify?"p2":"");
+setSt($("mnt-ota-supported"),d.otaSupported?"Yes":"No");
+setSt($("mnt-ota-pending"),d.pendingVerify?"Yes, until it proves itself":"No",d.pendingVerify?"p2":"");
 setMsg("mnt-ota-state","");
 }
 function mntOtaUpload(){
 if(mntBlocked("mnt-ota-msg",true))return;
 if(otaUploading)return;
 var file=mntPick("mnt-ota-file");
-if(!file)return setMsg("mnt-ota-msg","Choose a firmware .bin file first.","");
-if(file.size===0)return setMsg("mnt-ota-msg","The file is empty. Choose the firmware image again.","");
+if(!file)return setMsg("mnt-ota-msg","Pick a .bin file first.","");
+if(file.size===0)return setMsg("mnt-ota-msg","That file is empty. Pick it again.","");
 var row=$("mnt-ota-prog-row"),bar=$("mnt-ota-prog"),pct=$("mnt-ota-pct");
 row.hidden=false;
 bar.value=0;
 pct.textContent="0";
 otaUploading=true;
-setMsg("mnt-ota-msg","Uploading "+file.name+" ("+file.size.toLocaleString()+" bytes)…","");
+setMsg("mnt-ota-msg","Sending "+file.name+"…","");
 uploadBody("/api/ota/upload",file,f=>{
 var p=Math.round(f*100);
 bar.value=p;
@@ -3781,7 +3833,7 @@ pct.textContent=String(p);
 }).then(d=>{
 bar.value=100;
 pct.textContent="100";
-setMsg("mnt-ota-msg","Upload complete ("+mntText(d.bytes||file.size)+" bytes). Reboot to apply.","ok");
+setMsg("mnt-ota-msg","The box has it. Restart the box to start using it.","ok");
 return fetchOtaStatus();
 }).catch(e=>{
 row.hidden=true;
@@ -3789,74 +3841,162 @@ setMsg("mnt-ota-msg",mntErr(e),"err");
 }).then(()=>{otaUploading=false;});
 }
 function otaReboot(){
-if(mntBlocked("mnt-ota-msg",false))return;
-ui.arm($("mnt-ota-reboot-btn"),"Reboot",()=>{
-setMsg("mnt-ota-msg","Rebooting device…","");
+if(!needLogin("mnt-ota-msg"))return;
+ui.arm($("mnt-ota-reboot-btn"),"Restart the box",()=>{
+setMsg("mnt-ota-msg","Restarting…","");
 post("/api/ota/reboot","confirm=1").then(d=>{
-setMsg("mnt-ota-msg",d.message||"Reboot signal sent. Restarting…","ok");
-}).catch(mntCatch("mnt-ota-msg","Reboot failed"));
+setMsg("mnt-ota-msg",d.message||"Restarting. This page comes back by itself.","ok");
+}).catch(mntCatch("mnt-ota-msg","Could not restart"));
 });
 }
+$("mnt-ota-upload-btn").addEventListener("click",mntOtaUpload);
+$("mnt-ota-reboot-btn").addEventListener("click",otaReboot);
+store.effect(()=>{mntRenderOta(sig.ota.get());});
+store.effect(()=>{
+var d=sig.status.get();
+if(d)$("upd-version").textContent=mntText(d.version);
+});
+var MNT_BODY_CAP=16384;
+function mntList(a){
+return Array.isArray(a)&&a.length?a.map(x=>typeof x==="string"?x:JSON.stringify(x)).join(", "):"none";
+}
+function mntSaveJson(obj,name){
+mntSaveBlob(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"}),name);
+}
 function mntExport(){
-if(mntBlocked("mnt-exp-msg",false))return;
+if(!needLogin("mnt-exp-msg"))return;
 var pw=$("mnt-exp-pw").value;
 if(!pw)return getJson("/api/config/export").then(d=>{
 mntSaveJson(d,"pocketdial-config.json");
-setMsg("mnt-exp-msg","Export downloaded. It has no encrypted secrets block.","ok");
-}).catch(mntCatch("mnt-exp-msg","Export failed"));
+setMsg("mnt-exp-msg","Saved to your downloads. Passwords are not in it.","ok");
+}).catch(mntCatch("mnt-exp-msg","Not saved"));
 if(mntBlocked("mnt-exp-msg",true))return;
-if(pw.length<12)return setMsg("mnt-exp-msg","The export password must be at least 12 characters.","");
+if(pw.length<12)return setMsg("mnt-exp-msg","Use 12 or more characters for the file’s password.","");
 post("/api/config/export",{password:pw}).then(d=>{
 $("mnt-exp-pw").value="";
 mntSaveJson(d,"pocketdial-config-encrypted.json");
-setMsg("mnt-exp-msg","Export downloaded with an encrypted secrets block. Keep the password; the block needs it to open.","ok");
-}).catch(mntCatch("mnt-exp-msg","Export failed"));
+setMsg("mnt-exp-msg","Saved to your downloads, with your passwords locked inside. You need the file’s password to use them.","ok");
+}).catch(mntCatch("mnt-exp-msg","Not saved"));
 }
 function mntImportWipe(){
 $("mnt-imp-pw").value="";
 $("mnt-imp-file").value="";
 }
 function mntImport(){
-if(mntBlocked("mnt-imp-msg",false))return;
+if(!needLogin("mnt-imp-msg"))return;
 var pw=$("mnt-imp-pw").value;
 if(pw&&!(canWrite()&&isOwner()))return mntNeed("mnt-imp-msg",true);
 var file=mntPick("mnt-imp-file");
-if(!file)return setMsg("mnt-imp-msg","Choose an export file (.json) first.","");
+if(!file)return setMsg("mnt-imp-msg","Pick a backup file first.","");
 file.text().then(text=>{
 var body={blob:text,confirm:"REPLACE"};
 if(pw)body.password=pw;
 var size=formBody(body).length;
-if(size>MNT_BODY_CAP)return setMsg("mnt-imp-msg","This file is too large for one import request: "+fmtBytes(size)+" once encoded, and the device caps a request body at 16 KB.","");
-ui.arm($("mnt-imp-btn"),"Import settings",()=>{
+if(size>MNT_BODY_CAP)return setMsg("mnt-imp-msg","That file is too big: "+fmtBytes(size)+", and the box takes 16 KB at most.","");
+ui.arm($("mnt-imp-btn"),"Bring it back",()=>{
 post("/api/config/import",body).then(d=>{
 mntImportWipe();
-setMsg("mnt-imp-msg","Applied: "+mntList(d.applied)+". Skipped: "+mntList(d.skipped)+".","ok");
+setMsg("mnt-imp-msg","Brought back: "+mntList(d.applied)+". Left out: "+mntList(d.skipped)+".","ok");
 }).catch(e=>{
 mntImportWipe();
-mntFail("mnt-imp-msg","Import failed",e);
+mntFail("mnt-imp-msg","Could not bring it back",e);
 });
 });
-}).catch(mntCatch("mnt-imp-msg","Import failed"));
+}).catch(mntCatch("mnt-imp-msg","Could not bring it back"));
 }
-var mntResetWhyShown=false;
-function factoryReset(){
-var why="Factory reset erases: the admin login and DTMF PIN, device settings (AP password, registrar mode), carrier trunk and Telephony API credentials, email and Google service secrets, every extension's SIP password, call forwards, the E911 notify list, DID mappings, call history (including the SD archive), voicemail, the stored crash dump and saved Wi-Fi. Settings from the install-time seed are re-applied. The board then reboots. This cannot be undone.";
-if(!mntResetWhyShown){mntResetWhyShown=true;$("mnt-reset-why").textContent=why;return;}
-if(mntBlocked("mnt-reset-msg",true))return;
-var field=$("mnt-reset-confirm");
-if(field.value!=="ERASE")return setMsg("mnt-reset-msg","Type ERASE in the box first.","");
-ui.arm($("mnt-reset-btn"),"Factory reset",()=>{
-setMsg("mnt-reset-msg","Factory resetting…","");
-post("/api/factory-reset","confirm=ERASE").then(d=>{
-field.value="";
-var m=d.message||"Rebooting…";
-setMsg("mnt-reset-msg",m,"");
-ui.toast(m,"");
+$("mnt-exp-btn").addEventListener("click",mntExport);
+$("mnt-imp-btn").addEventListener("click",mntImport);
+)html32";
+
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+static const char PD_HTML_33[] =
+R"html33(var mntWifiSelected="";
+function mntBars(rssi){
+if(!isFinite(rssi))return "";
+return rssi>-60?"Strong":rssi>-75?"OK":"Weak";
+}
+function mntScanWifi(){
+setMsg("mnt-scan-msg","Looking…","");
+getJson("/api/wifi/scan").then(d=>{
+var nets=Array.isArray(d.networks)?d.networks:[];
+renderWifi(nets);
+var n=nets.length;
+setMsg("mnt-scan-msg","Found "+n+(n===1?" network":" networks")+(d.note?". "+String(d.note):"."),"ok");
+}).catch(e=>{mntFail("mnt-scan-msg","Could not look",e);});
+}
+function renderWifi(nets){
+var list=$("mnt-wifi-list");list.textContent="";
+if(!nets.length){
+var p=mk("p");p.className="hint";p.textContent="No networks found.";list.appendChild(p);return;
+ }
+nets.forEach(n=>{
+var ssid=String(n.ssid==null?"":n.ssid);
+var rssi=n.rssi==null||n.rssi===""?NaN:Number(n.rssi);
+var enc=n.encryption?String(n.encryption):"open";
+var row=document.createElement("button");row.type="button";row.className="wifi-net";
+row.addEventListener("click",()=>{mntSelectWifi(ssid);});
+var s=mk("span");s.textContent=ssid||"(hidden network)";
+var m=mk("span");m.className="m";
+m.textContent=mntBars(rssi)+(enc==="open"?", no password":"");
+row.appendChild(s);row.appendChild(m);list.appendChild(row);
+});
+}
+function mntSelectWifi(ssid){
+mntWifiSelected=ssid;
+$("mnt-wifi-ssid").textContent=ssid||"(hidden network)";
+$("mnt-wifi-pw").value="";
+$("mnt-wifi-connect").hidden=false;
+$("mnt-wifi-pw").focus();
+}
+function mntWifiCancel(){
+mntWifiSelected="";
+$("mnt-wifi-pw").value="";
+$("mnt-wifi-connect").hidden=true;
+}
+function mntWifiConnect(){
+if(!needLogin("mnt-wifi-msg"))return;
+if(!mntWifiSelected){setMsg("mnt-wifi-msg","Choose a network first.","");return;}
+var ssid=mntWifiSelected;
+var pw=$("mnt-wifi-pw").value;
+setMsg("mnt-wifi-msg","Joining "+ssid+"…","");
+post("/api/wifi/connect",{ssid:ssid,password:pw}).then(d=>{
+$("mnt-wifi-pw").value="";
+setMsg("mnt-wifi-msg",d.message||"Connect request sent.","ok");
 }).catch(e=>{
-field.value="";
-mntFail("mnt-reset-msg","Factory reset failed",e);
+$("mnt-wifi-pw").value="";
+mntFail("mnt-wifi-msg","Could not join",e);
 });
+}
+function startApMode(){
+if(!needLogin("mnt-net-msg"))return;
+ui.arm($("mnt-ap-btn"),"Use its own Wi-Fi",()=>{
+setMsg("mnt-net-msg","Switching…","");
+post("/api/wifi/mode_ap","").then(d=>{
+setMsg("mnt-net-msg",d.message||"Done. The box is restarting.","ok");
+}).catch(e=>{mntFail("mnt-net-msg","Could not switch",e);});
 });
+}
+function holdConfigMode(){
+if(!needLogin("mnt-net-msg"))return;
+post("/api/configuring","").then(d=>{
+var m=d.message||"OK. The box waits for you.";
+setMsg("mnt-net-msg",m,"ok");
+ui.toast(m,"ok");
+}).catch(e=>{mntFail("mnt-net-msg","Could not do that",e);});
+}
+function mntWifiBind(){
+[["scan-btn",mntScanWifi],["wifi-connect-btn",mntWifiConnect],["wifi-cancel-btn",mntWifiCancel],
+["ap-btn",startApMode],["cfg-btn",holdConfigMode]
+].forEach(p=>{$("mnt-"+p[0]).addEventListener("click",p[1]);});
+}
+mntWifiBind();
+)html33";
+#endif
+
+static const char PD_HTML_34[] =
+R"html34(var mntEmailLoaded=false;
+function mntStored(id,on){
+setSt($(id),on?"One is saved.":"None saved.");
 }
 function mntLoadEmail(){
 return getJson("/api/email").then(d=>{
@@ -3881,12 +4021,12 @@ setMsg("mnt-mail-load-msg","");
 }).catch(e=>{
 mntEmailLoaded=false;
 $("mnt-mail-save").setAttribute("aria-disabled","true");
-setMsg("mnt-mail-load-msg","Could not load email settings: "+mntErr(e)+". Save stays off until they load.",msgCls(e));
+setMsg("mnt-mail-load-msg","Could not read the email settings: "+mntErr(e)+". Save stays off until they load.",msgCls(e));
 });
 }
 function mntEmailSave(){
-if(mntBlocked("mnt-mail-msg",false))return;
-if(!mntEmailLoaded)return setMsg("mnt-mail-msg","The email settings have not loaded. Reload them before saving.","");
+if(!needLogin("mnt-mail-msg"))return;
+if(!mntEmailLoaded)return setMsg("mnt-mail-msg","The email settings have not loaded yet.","");
 var body={
 host:$("mnt-mail-host").value.trim(),
 port:$("mnt-mail-port").value.trim(),
@@ -3903,606 +4043,158 @@ if(pass)body.pass=pass;
 if(gsaKey)body.gsaKey=gsaKey;
 if(caPem)body.caPem=caPem;
 post("/api/email",body).then(()=>{
-setMsg("mnt-mail-msg","Saved. The fields show what the device kept.","ok");
+setMsg("mnt-mail-msg","Saved.","ok");
 return mntLoadEmail();
-}).catch(mntCatch("mnt-mail-msg","Could not save"));
+}).catch(mntCatch("mnt-mail-msg","Not saved"));
 }
 function mntEmailTest(){
-if(mntBlocked("mnt-mail-test-msg",false))return;
+if(!needLogin("mnt-mail-test-msg"))return;
 var to=$("mnt-mail-testto").value.trim();
-setMsg("mnt-mail-test-msg","Sending the test message…","");
+setMsg("mnt-mail-test-msg","Sending…","");
 post("/api/email/test",to?{to:to}:{}).then(d=>{
-if(d.ok)setMsg("mnt-mail-test-msg","Test message sent.","ok");
-else setMsg("mnt-mail-test-msg","Test failed: "+mntText(d.error)+(d.smtpReplyCode?" (SMTP reply "+d.smtpReplyCode+")":""),"err");
-}).catch(mntCatch("mnt-mail-test-msg","Test failed"));
+if(d.ok)setMsg("mnt-mail-test-msg","Sent. Check the inbox.","ok");
+else setMsg("mnt-mail-test-msg","It didn’t work: "+mntText(d.error)+(d.smtpReplyCode?" (SMTP reply "+d.smtpReplyCode+")":""),"err");
+}).catch(mntCatch("mnt-mail-test-msg","It didn’t work"));
+}
+$("mnt-mail-gmail").addEventListener("click",()=>{
+if(!needLogin("mnt-mail-gmail-msg"))return;
+$("mnt-mail-host").value="smtp.gmail.com";
+$("mnt-mail-port").value="465";
+$("mnt-mail-mode").value="tls";
+$("mnt-mail-auth").value="plain";
+setMsg("mnt-mail-gmail-msg","Filled in the server for you. The username is your Gmail address. The password is a 16-letter app password: make one at myaccount.google.com/apppasswords (it needs 2-Step Verification). Your normal password won’t work.","");
+});
+$("mnt-mail-save").addEventListener("click",mntEmailSave);
+$("mnt-mail-test-btn").addEventListener("click",mntEmailTest);
+store.effect(()=>{
+sig.admin.get();
+if(sig.nav.get()==="email"&&canWrite())mntLoadEmail();
+});
+var CON_TRACE_MAX=200;
+var conKey="",conSeq=-1;
+function conRows(id,rows){
+var dl=$(id);
+dl.textContent="";
+rows.forEach(r=>{dl.append(dom("div",{class:"kvrow"},dom("dt",{text:r[0]}),dom("dd",{text:mntText(r[1])})));});
+}
+function conRender(){
+var d=sig.status.get(),bad=healthNow();
+sig.admin.get();
+if(!d||$("sec-console").hidden)return;
+var rows=[["Running for",d.uptime===undefined?"":fmtUptime(d.uptime)],["Address",d.ip],["Phone port (SIP)",d.port],["Version",d.version],["Phones connected",String(d.clientCount||0)],["Calls right now",String(d.sessionCount||0)],["On the hold shelf",String(d.parkedCount||0)],["Free memory",d.freeHeap===undefined?"":fmtBytes(d.freeHeap)],["Largest free piece",d.largestFreeBlockInternal===undefined?"":fmtBytes(d.largestFreeBlockInternal)],["Last restart",d.resetReason]];
+var key=JSON.stringify([rows,bad]);
+if(key===conKey)return;
+conKey=key;
+var h=$("con-health");
+h.textContent="";
+if(bad.length)bad.forEach(t=>{h.append(dom("div",{class:"line"},dom("strong",{text:t})));});
+else h.append(dom("p",{class:"big",text:"Everything looks good."}));
+conRows("con-kv",rows.filter(r=>r[1]!==""&&r[1]!=null));
+}
+function conTraceLine(r){
+return dom("p",{text:(r.dir==="out"?"To ":"From ")+mntText(r.peer)+" (#"+r.seq+(r.truncated?", cut short":"")+")\n"+String(r.text==null?"":r.text)});
+}
+function conRenderTrace(recs,on,err){
+var box=$("con-trace"),end=box.scrollHeight-box.scrollTop-box.clientHeight<40;
+$("con-trace-btn").textContent=on?"Stop watching":"Start watching";
+setMsg("con-trace-state",on&&err?"Lost touch, trying again: "+err:"",err?"err":"");
+box.hidden=!on;
+var list=(recs||[]).slice(-CON_TRACE_MAX);
+if(!on||!list.length||list[list.length-1].seq<conSeq){box.textContent="";conSeq=-1;}
+if(!on)return;
+if(!list.length){box.append(dom("p",{class:"hint",text:"Nothing yet. Make a call."}));return;}
+if(conSeq<0)box.textContent="";
+list.filter(r=>r.seq>conSeq).forEach(r=>{box.append(conTraceLine(r));conSeq=r.seq;});
+while(box.children.length>CON_TRACE_MAX)box.firstChild.remove();
+if(end)box.scrollTop=box.scrollHeight;
+}
+function conTraceToggle(){
+if(sig.traceOn.peek())stopTrace();
+else startTrace();
 }
 function mntLoadSyslog(){
 return getJson("/api/syslog").then(d=>{
-if(d.supported===false)setSt($("mnt-sys-state"),"· NOT SUPPORTED ON THIS BUILD");
-else setSt($("mnt-sys-state"),d.enabled?"· ON, SENDING TO "+mntText(d.host)+":"+mntText(d.port):"· OFF");
+if(d.supported===false)$("mnt-sys-state").textContent="Not on this box.";
+else $("mnt-sys-state").textContent=d.enabled?"On now.":"Off now.";
 $("mnt-sys-host").value=d.host||"";
 $("mnt-sys-port").value=d.port==null?"":String(d.port);
 setMsg("mnt-sys-msg","");
-}).catch(mntCatch("mnt-sys-msg","Could not read the syslog target"));
+}).catch(mntCatch("mnt-sys-msg","Could not read this"));
 }
 function mntSyslogSave(){
-if(mntBlocked("mnt-sys-msg",false))return;
+if(!needLogin("mnt-sys-msg"))return;
 post("/api/syslog",{host:$("mnt-sys-host").value.trim(),port:$("mnt-sys-port").value.trim()}).then(d=>{
 setMsg("mnt-sys-msg",d.message||"Saved.","ok");
 return mntLoadSyslog();
-)html30";
-
-static const char PD_HTML_31[] =
-R"html31(}).catch(mntCatch("mnt-sys-msg","Could not save"));
+}).catch(mntCatch("mnt-sys-msg","Not saved"));
 }
 function mntLoadCoredump(){
 return getJson("/api/coredump/info").then(d=>{
-mntKV("mnt-core-kv",[
-["Supported",d.supported?"· YES":"· NO"],
-["Stored dump",d.present?"▲ PRESENT":"· NONE"],
-["Size"].concat(d.present&&d.size!=null?fmtBytes(d.size).split(" "):["—","B"]),
-["Valid",d.valid?"· YES":"· NO"],
-["Task",mntText(d.task)],
-["Program counter",mntText(d.pc)],
-["Firmware ELF SHA",mntText(d.elfSha)],
-["Reason",mntText(d.reason)]
-]);
+conRows("mnt-core-kv",d.present?[["Crash report","There is one"],["Size",d.size==null?"":fmtBytes(d.size)],["Readable",d.valid?"Yes":"No"],["Task",d.task],["Program counter",d.pc],["Software build",d.elfSha],["Reason",d.reason]]:[["Crash report",d.supported?"None. Good.":"Not on this box"]]);
 setMsg("mnt-core-msg","");
-}).catch(mntCatch("mnt-core-msg","Could not read crash dump status"));
+}).catch(mntCatch("mnt-core-msg","Could not read this"));
 }
 function mntCoreDownload(){
 if(mntBlocked("mnt-core-msg",true))return;
 mntDownload("/api/coredump","pocketdial-coredump.bin","mnt-core-msg");
 }
 function mntCoreErase(){
-if(mntBlocked("mnt-core-msg",false))return;
-ui.arm($("mnt-core-erase"),"Erase dump",()=>{
+if(!needLogin("mnt-core-msg"))return;
+ui.arm($("mnt-core-erase"),"Erase the report",()=>{
 post("/api/coredump/erase","").then(()=>{
-setMsg("mnt-core-msg","Crash dump erased.","ok");
+setMsg("mnt-core-msg","Erased.","ok");
 return mntLoadCoredump();
-}).catch(mntCatch("mnt-core-msg","Erase failed"));
+}).catch(mntCatch("mnt-core-msg","Not erased"));
 });
 }
 function mntPcap(){
-if(mntBlocked("mnt-pcap-msg",false))return;
+if(!needLogin("mnt-pcap-msg"))return;
 mntDownload("/api/pcap","pocketdial-capture.pcap","mnt-pcap-msg");
 }
-function mntBind(){
-[["ota-upload-btn",mntOtaUpload],["ota-reboot-btn",otaReboot],["exp-btn",mntExport],["imp-btn",mntImport],
-["reset-btn",factoryReset],["mail-save",mntEmailSave],["mail-test-btn",mntEmailTest],
-["sys-save",mntSyslogSave],["core-refresh",mntLoadCoredump],["core-dl",mntCoreDownload],["core-erase",mntCoreErase],
-["pcap-btn",mntPcap]
-].forEach(p=>{$("mnt-"+p[0]).addEventListener("click",p[1]);});
-factoryReset();
-}
-mntBind();
-store.effect(()=>{mntRenderOta(sig.ota.get());});
+[["sys-save",mntSyslogSave],["core-refresh",mntLoadCoredump],["core-dl",mntCoreDownload],["core-erase",mntCoreErase],["pcap-btn",mntPcap]].forEach(p=>{$("mnt-"+p[0]).addEventListener("click",p[1]);});
+store.effect(()=>{sig.nav.get();conRender();});
+store.effect(()=>{conRenderTrace(sig.trace.get(),sig.traceOn.get(),sig.traceErr.get());});
 store.effect(()=>{
-var n=sig.nav.get(),a=sig.admin.get();
-if(n!=="maintenance"||!a.loggedIn||a.needsSetup)return;
+sig.admin.get();
+if(sig.nav.get()!=="console"||!canWrite())return;
 mntLoadSyslog();
-mntLoadEmail();
 mntLoadCoredump();
 });
-)html31";
-
-#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
-static const char PD_HTML_32[] =
-R"html32(var mntWifiSelected="";
-function mntBars(rssi){
-if(!isFinite(rssi))return "—";
-return rssi>-50?"▂▄▆█":rssi>-65?"▂▄▆ ":rssi>-75?"▂▄  ":"▂   ";
-}
-function mntScanWifi(){
-setMsg("mnt-scan-msg","Scanning…","");
-getJson("/api/wifi/scan").then(d=>{
-var nets=Array.isArray(d.networks)?d.networks:[];
-renderWifi(nets);
-var n=nets.length;
-setMsg("mnt-scan-msg","Found "+n+(n===1?" network":" networks")+(d.note?". "+String(d.note):"."),"ok");
-}).catch(e=>{mntFail("mnt-scan-msg","Scan failed",e);});
-}
-function renderWifi(nets){
-var list=$("mnt-wifi-list");list.textContent="";
-if(!nets.length){
-var p=mk("p");p.className="hint";p.textContent="No networks found.";list.appendChild(p);return;
- }
-nets.forEach(n=>{
-var ssid=String(n.ssid==null?"":n.ssid);
-var rssi=n.rssi==null||n.rssi===""?NaN:Number(n.rssi);
-var enc=n.encryption?String(n.encryption):"open";
-var row=document.createElement("button");row.type="button";row.className="wifi-net";
-row.addEventListener("click",()=>{mntSelectWifi(ssid);});
-var s=mk("span");s.className="mono";s.textContent=ssid||"(hidden network)";
-var m=mk("span");m.className="muted mono";
-m.textContent=mntBars(rssi)+" "+(isFinite(rssi)?rssi+" dBm":"no signal reading")+" "+enc;
-row.appendChild(s);row.appendChild(m);list.appendChild(row);
-});
-}
-function mntSelectWifi(ssid){
-mntWifiSelected=ssid;
-$("mnt-wifi-ssid").textContent=ssid||"(hidden network)";
-$("mnt-wifi-pw").value="";
-$("mnt-wifi-connect").hidden=false;
-$("mnt-wifi-pw").focus();
-}
-function mntWifiCancel(){
-mntWifiSelected="";
-$("mnt-wifi-pw").value="";
-$("mnt-wifi-connect").hidden=true;
-}
-function mntWifiConnect(){
-if(!canWrite()){mntNeed("mnt-wifi-msg",false);return;}
-if(!mntWifiSelected){setMsg("mnt-wifi-msg","Choose a network first.","");return;}
-var ssid=mntWifiSelected;
-var pw=$("mnt-wifi-pw").value;
-setMsg("mnt-wifi-msg","Connecting to "+ssid+"…","");
-post("/api/wifi/connect",{ssid:ssid,password:pw}).then(d=>{
-$("mnt-wifi-pw").value="";
-setMsg("mnt-wifi-msg",d.message||"Connect request sent.","ok");
+var mntResetWhyShown=false;
+function factoryReset(){
+var why="This erases: the admin login and DTMF PIN, device settings (AP password, registrar mode), carrier trunk and Telephony API credentials, email and Google service secrets, every extension's SIP password, call forwards, the E911 notify list, DID mappings, call history (including the SD archive), voicemail, the stored crash dump and saved Wi-Fi. Settings from the install-time seed are re-applied. The box then restarts. This cannot be undone.";
+if(!mntResetWhyShown){mntResetWhyShown=true;$("mnt-reset-why").textContent=why;return;}
+if(mntBlocked("mnt-reset-msg",true))return;
+var field=$("mnt-reset-confirm");
+if(field.value!=="ERASE")return setMsg("mnt-reset-msg","Type ERASE above first.","");
+ui.arm($("mnt-reset-btn"),"Erase everything",()=>{
+setMsg("mnt-reset-msg","Erasing…","");
+post("/api/factory-reset","confirm=ERASE").then(d=>{
+field.value="";
+var m=d.message||"Rebooting…";
+setMsg("mnt-reset-msg",m,"");
+ui.toast(m,"");
 }).catch(e=>{
-$("mnt-wifi-pw").value="";
-mntFail("mnt-wifi-msg","Connect failed",e);
+field.value="";
+mntFail("mnt-reset-msg","Could not erase",e);
+});
 });
 }
-function startApMode(){
-if(!canWrite()){mntNeed("mnt-net-msg",false);return;}
-ui.arm($("mnt-ap-btn"),"Switch to Standalone AP",()=>{
-setMsg("mnt-net-msg","Enabling AP mode…","");
-post("/api/wifi/mode_ap","").then(d=>{
-setMsg("mnt-net-msg",d.message||"AP mode set. Rebooting…","ok");
-}).catch(e=>{mntFail("mnt-net-msg","AP mode failed",e);});
-});
-}
-function holdConfigMode(){
-if(!canWrite()){mntNeed("mnt-net-msg",false);return;}
-post("/api/configuring","").then(d=>{
-var m=d.message||"Setup mode held.";
-setMsg("mnt-net-msg",m,"ok");
-ui.toast(m,"ok");
-}).catch(e=>{mntFail("mnt-net-msg","Could not hold setup mode",e);});
-}
-function mntWifiBind(){
-[["scan-btn",mntScanWifi],["wifi-connect-btn",mntWifiConnect],["wifi-cancel-btn",mntWifiCancel],
-["ap-btn",startApMode],["cfg-btn",holdConfigMode]
-].forEach(p=>{$("mnt-"+p[0]).addEventListener("click",p[1]);});
-}
-mntWifiBind();
-)html32";
-#endif
-
-static const char PD_HTML_33[] =
-R"html33(var CON_GLYPH={ok:"·",standby:"·",warning:"▲",critical:"■"};
-var CON_TRACE_MAX=200;
-var CON_CDR_MAX=20;
-function conNode(tag,cls,txt){
-var n=mk(tag);
-if(cls)n.className=cls;
-if(txt!==undefined&&txt!==null)n.textContent=String(txt);
-return n;
-}
-function conClear(el){
-while(el.firstChild)el.removeChild(el.firstChild);
-}
-function conTd(content,cls){
-var td=conNode("td",cls);
-if(content instanceof Node)td.appendChild(content);
-else td.textContent=String(content==null?"":content);
-return td;
-}
-function conState(k,word,glyph){
-var s=conNode("span","st"+(k?" "+k:""));
-var g=conNode("span","g",glyph||CON_GLYPH[k]||"·");
-g.setAttribute("aria-hidden","true");
-s.appendChild(g);
-s.appendChild(conNode("span","",word));
-return s;
-}
-function conSessionState(raw){
-if(raw==="Invited")return ["live","Ringing","◆"];
-if(raw==="Connected")return ["live","Connected","▲"];
-if(raw==="Busy")return ["standby","Busy"];
-if(raw==="Unavailable")return ["critical","Unavailable"];
-if(raw==="Cancel")return ["standby","Cancelled"];
-if(raw==="Bye")return ["standby","Ending"];
-if(raw==="Unknown")return ["standby","Unknown"];
-return ["",String(raw||"No state")];
-}
-function conResultState(raw){
-var r=String(raw||"").toLowerCase();
-if(r==="answered")return ["ok","Answered"];
-if(r==="busy")return ["standby","Busy"];
-if(r==="cancelled")return ["standby","Cancelled"];
-if(r==="unavailable")return ["","Unavailable","▲"];
-if(r==="failed")return ["","Failed","■"];
-return ["",String(raw||"Unknown")];
-}
-function conAge(s){
-s=Math.max(0,Math.floor(Number(s)||0));
-if(s<60)return s+"s ago";
-if(s<3600)return Math.floor(s/60)+"m ago";
-return Math.floor(s/3600)+"h ago";
-}
-function conRenderLink(d){
-var el=$("con-link");
-if(!el)return;
-conClear(el);
-if(!d){el.appendChild(conState("standby","Waiting for the first status read"));return;}
-var t=new Date();
-el.appendChild(conState("ok","Last status read "+pad2(t.getHours())+":"+pad2(t.getMinutes())+":"+pad2(t.getSeconds())));
-}
-function conRenderStatus(d){
-var dash="—";
-var set=(id,txt)=>{var e=$(id);if(e)e.textContent=txt;};
-conRenderLink(d);
-if(!d){
-["con-phones","con-calls-n","con-parked-n","con-oldest"].forEach(id=>{set(id,dash);});
-return;
- }
-set("con-phones",String(d.clientCount||0));
-set("con-calls-n",String(d.sessionCount||0));
-set("con-parked-n",String(d.parkedCount||0));
-set("con-oldest",d.oldestSessionSec>0?fmtClock(d.oldestSessionSec):dash);
-conRenderCalls(d);
-conRenderParked(d);
-conRenderRoster(d);
-}
-function conRenderCalls(d){
-var body=$("con-calls-body"),empty=$("con-calls-empty"),txt=$("con-calls-empty-txt");
-if(!body||!empty||!txt)return;
-var rows=d.sessions||[];
-conClear(body);
-rows.forEach(s=>{
-var st=conSessionState(s.state);
-var tr=conNode("tr");
-tr.appendChild(conTd(s.caller,"mono"));
-tr.appendChild(conTd(s.callee,"mono"));
-tr.appendChild(conTd(conState(st[0],st[1],st[2])));
-tr.appendChild(conTd(s.duration,"mono num"));
-body.appendChild(tr);
-});
-if(rows.length){empty.hidden=true;return;}
-empty.hidden=false;
-if(d.sessionCount>0)txt.textContent=d.sessionCount+(d.sessionCount===1?" call is":" calls are")+" up. Log in to see the parties.";
-else txt.textContent="No calls up right now.";
-}
-function conRenderParked(d){
-var list=$("con-parked"),note=$("con-parked-note");
-if(!list||!note)return;
-var rows=d.parkedCalls||[];
-conClear(list);
-rows.forEach(p=>{
-var li=conNode("li");
-li.appendChild(conNode("span","mono","Orbit "+p.orbit+": ext "+p.parkedExt+", parked by "+p.parker));
-li.appendChild(conState("","Parked"));
-li.appendChild(conNode("span","mono num",fmtClock(p.secondsParked)));
-list.appendChild(li);
-});
-note.textContent=rows.length?"":(d.parkedCount>0?d.parkedCount+" parked. Log in to see which extensions.":"Nothing is parked.");
-}
-function conRenderRoster(d){
-var list=$("con-roster");
-if(!list)return;
-conClear(list);
-if(d.rosterVisible===false){
-setMsg("con-roster-msg",(d.clientCount||0)+(d.clientCount===1?' phone':' phones')+' registered. Log in to see them.',"");
-return;
- }
-var rows=d.clients||[];
-if(!rows.length){setMsg("con-roster-msg","No phones registered.","");return;}
-setMsg("con-roster-msg","","");
-rows.forEach(c=>{
-var li=conNode("li");
-li.appendChild(conNode("span","mono",c.number));
-li.appendChild(conNode("span","mono",c.address));
-li.appendChild(conState("ok","Registered"));
-list.appendChild(li);
-});
-}
-store.effect(()=>{conRenderStatus(sig.status.get());});
-function conRenderCdr(c){
-var body=$("con-cdr-body"),empty=$("con-cdr-empty");
-if(!body||!empty||!c)return;
-conClear(body);
-if(!c.auth){
-setMsg("con-cdr-msg",c.msg||"Log in to view the call log","");
-empty.hidden=true;
-return;
- }
-setMsg("con-cdr-msg",c.msg||"",c.msg?"err":"");
-var rows=(c.recs||[]).slice(0,CON_CDR_MAX);
-rows.forEach(r=>{
-var res=conResultState(r.result);
-var tr=conNode("tr");
-tr.appendChild(conTd(r.caller,"mono"));
-tr.appendChild(conTd(r.callee,"mono"));
-tr.appendChild(conTd(conState(res[0],res[1],res[2])));
-tr.appendChild(conTd(fmtClock(r.duration),"mono num"));
-tr.appendChild(conTd(conAge(r.ageSec),"mono"));
-body.appendChild(tr);
-});
-empty.hidden=rows.length>0;
-}
-store.effect(()=>{conRenderCdr(sig.cdr.get());});
-function conTraceLine(r){
-var p=conNode("p","trace");
-var out=r.dir==="out";
-p.appendChild(conNode("span","prompt",(out?"→ OUT ":"← IN ")+String(r.peer==null?"":r.peer)+" · #"+r.seq+(r.truncated?" · truncated":"")));
-p.appendChild(document.createTextNode("\n"+String(r.text==null?"":r.text)));
-return p;
-}
-function conRenderTrace(recs,on,err){
-var btn=$("con-trace-btn"),state=$("con-trace-state"),box=$("con-trace");
-if(btn)btn.textContent=on?"Stop trace":"Start trace";
-if(state){
-conClear(state);
-if(on&&err)state.appendChild(conState("warning","Trace read failed, retrying: "+err));
-else state.appendChild(on?conState("ok","Trace on"):conState("standby","Trace off"));
- }
-if(!box)return;
-conClear(box);
-if(!on){box.appendChild(conNode("p","hint","Trace is off."));return;}
-var list=recs||[];
-if(!list.length){box.appendChild(conNode("p","hint","No SIP messages yet."));return;}
-for(var i=Math.max(0,list.length-CON_TRACE_MAX);i<list.length;i++)box.appendChild(conTraceLine(list[i]));
-box.scrollTop=box.scrollHeight;
-}
-function conTraceToggle(){
-if(sig.traceOn.peek())stopTrace();
-else startTrace();
-}
-store.effect(()=>{conRenderTrace(sig.trace.get(),sig.traceOn.get(),sig.traceErr.get());});
+$("mnt-reset-btn").addEventListener("click",factoryReset);
+factoryReset();
 </script>
 </body>
 </html>
-)html33";
+)html34";
 
-// Issue #159 (SMTP client): the standalone /setup/email admin page.
-// Deliberately its OWN top-level document (own <html>/<head>/<body>), served
-// by HttpServer::sendEmailSetupHtml() -- NOT concatenated into the "/" SPA
-// via CGA_INDEX_HTML_PARTS below (this constant is intentionally absent from
-// that array; see this file's own top comment for why growing an existing
-// part isn't an option and PD_HTML_7 is already close to its cap). Reuses
-// the same __PD_CSRF__ substitution convention sendHtml() uses for "/".
-static const char PD_HTML_8[] =
-R"html8(<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Pocket-Dial Email Setup</title>
-<style>
-:root{--bg:#14100C;--panel:#221B15;--panel2:#2B231C;--ink:#EAE1C8;--ink-dim:#A99A7B;
---brass:#B08D52;--brass-hi:#D4AF6A;--line:#87714A;--ok:#55A374;--bad:#D26F65;--warn:#E8C43D;}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
-.wrap{max-width:640px;margin:0 auto}
-h1{font-size:18px;color:var(--brass-hi);margin:0 0 4px}
-.sub{color:var(--ink-dim);margin:0 0 20px;font-size:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
-label{display:block;font-size:12px;color:var(--ink-dim);margin:10px 0 4px}
-label:first-child{margin-top:0}
-input[type=text],input[type=password],input[type=number],select,textarea{
-  width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);
-  border-radius:4px;padding:8px;font:inherit}
-textarea{min-height:80px;font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:vertical}
-.row{display:flex;gap:10px}
-.row>div{flex:1}
-.hint{font-size:11px;color:var(--ink-dim);margin-top:4px}
-.chk{display:flex;align-items:center;gap:8px;margin:10px 0}
-.chk input{width:auto}
-button{background:var(--brass);color:#14100C;border:none;border-radius:4px;padding:9px 16px;
-  font-weight:600;cursor:pointer;font-size:13px}
-button.sec{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
-button:disabled{opacity:.5;cursor:default}
-.actions{display:flex;gap:10px;margin-top:16px}
-.msg{margin-top:12px;padding:10px;border-radius:4px;font-size:12px;display:none;white-space:pre-wrap}
-.msg.ok{display:block;background:rgba(85,163,116,.15);color:var(--ok);border:1px solid var(--ok)}
-.msg.bad{display:block;background:rgba(210,111,101,.07);color:var(--bad);border:1px solid var(--bad)}
-.badge{font-size:10px;padding:2px 6px;border-radius:3px;background:var(--panel2);color:var(--ink-dim)}
-.badge.set{color:var(--ok)}
-details{margin-top:10px}
-summary{cursor:pointer;color:var(--ink-dim);font-size:12px}
-a{color:var(--brass-hi)}
-[hidden]{display:none!important}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <h1>&#9993; Email (SMTP)</h1>
-  <p class="sub">Outbound mail for test messages and (later) voicemail delivery. <a href="/">&larr; back to dashboard</a></p>
-
-  <div class="card">
-    <label>Provider preset</label>
-    <select id="preset" onchange="applyPreset()">
-      <option value="custom">Custom SMTP server</option>
-      <option value="gmail-app">Gmail — App Password (consumer, 2SV required)</option>
-      <option value="workspace-sa">Google Workspace — Service Account (domain-wide delegation)</option>
-    </select>
-    <div class="hint" id="preset-hint"></div>
-  </div>
-
-  <div class="card">
-    <div class="row">
-      <div><label>SMTP host</label><input type="text" id="f-host" placeholder="smtp.example.com"></div>
-      <div style="flex:.4"><label>Port</label><input type="number" id="f-port" placeholder="587"></div>
-    </div>
-    <div class="row">
-      <div>
-        <label>Connection</label>
-        <select id="f-mode">
-          <option value="starttls">STARTTLS (587)</option>
-          <option value="tls">Implicit TLS (465)</option>
-          <option value="plain">Plain (25) — LAN relay only</option>
-        </select>
-      </div>
-      <div>
-        <label>Authentication</label>
-        <select id="f-auth" onchange="renderAuthFields()">
-          <option value="none">None</option>
-          <option value="plain">AUTH PLAIN</option>
-          <option value="login">AUTH LOGIN</option>
-          <option value="xoauth2-sa">XOAUTH2 (Workspace service account)</option>
-        </select>
-      </div>
-    </div>
-
-    <div id="userpass-fields">
-      <label>Username</label>
-      <input type="text" id="f-user" placeholder="you@example.com">
-      <label>Password <span class="badge" id="pass-badge">not set</span></label>
-      <input type="password" id="f-pass" placeholder="leave blank to keep the stored password">
-    </div>
-
-    <div id="sa-fields" hidden>
-      <label>Service account email</label>
-      <input type="text" id="f-gsaEmail" placeholder="name@project.iam.gserviceaccount.com">
-      <label>Service account private key (PEM) <span class="badge" id="gsakey-badge">not set</span></label>
-      <textarea id="f-gsaKey" placeholder="leave blank to keep the stored key&#10;-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"></textarea>
-      <div class="hint">Domain-wide delegation must already be authorized in the Workspace admin console for scope <code>https://mail.google.com/</code>. The key is stored as an NVS blob; enabling flash encryption is recommended (see docs).</div>
-    </div>
-
-    <label>From address</label>
-    <input type="text" id="f-from" placeholder="pocketdial@example.com">
-    <label>Default recipient (To)</label>
-    <input type="text" id="f-to" placeholder="ops@example.com">
-
-    <div class="chk">
-      <input type="checkbox" id="f-insecure">
-      <label style="margin:0" for="f-insecure">Skip TLS certificate verification — LAN relay only, never for a real mail provider</label>
-    </div>
-
-    <details>
-      <summary>Advanced: custom server CA certificate <span class="badge" id="ca-badge">not set</span></summary>
-      <label>CA certificate (PEM, optional)</label>
-      <textarea id="f-caPem" placeholder="leave blank to use the built-in certificate bundle"></textarea>
-    </details>
-
-    <div class="actions">
-      <button onclick="saveConfig()">Save settings</button>
-      <button class="sec" onclick="loadConfig()">Reload</button>
-    </div>
-    <div class="msg" id="save-msg"></div>
-  </div>
-
-  <div class="card">
-    <label>Send test message to</label>
-    <input type="text" id="test-to" placeholder="defaults to the recipient above">
-    <div class="actions">
-      <button onclick="sendTest()" id="test-btn">Send test message</button>
-    </div>
-    <div class="msg" id="test-msg"></div>
-  </div>
-</div>
-
-<script>
-var PD_CSRF="__PD_CSRF__";
-function $(id){return document.getElementById(id);}
-function post(url,body){
-  return fetch(url,{method:"POST",credentials:"same-origin",
-    headers:{"Content-Type":"application/x-www-form-urlencoded","X-CSRF":PD_CSRF},body:body})
-    .then(function(r){
-      if(r.status===401){throw new Error("session expired — log in at the dashboard, then reload this page");}
-      if(r.status===403){throw new Error("rejected (stale security token — reload this page)");}
-      return r.json().catch(function(){return {};}).then(function(d){return {status:r.status,body:d};});
-    });
-}
-function showMsg(id,ok,text){
-  var el=$(id);el.className="msg "+(ok?"ok":"bad");el.textContent=text;
-}
-function qs(k,v){return encodeURIComponent(k)+"="+encodeURIComponent(v==null?"":v);}
-
-function loadConfig(){
-  fetch("/api/email",{credentials:"same-origin"}).then(function(r){
-    if(r.status===401){showMsg("save-msg",false,"log in at the dashboard first, then reload this page");return null;}
-    return r.json();
-  }).then(function(d){
-    if(!d)return;
-    $("f-host").value=d.host||"";
-    $("f-port").value=d.port||"";
-    $("f-mode").value=d.mode||"starttls";
-    $("f-auth").value=d.auth||"none";
-    $("f-user").value=d.user||"";
-    $("f-from").value=d.from||"";
-    $("f-to").value=d.to||"";
-    $("f-gsaEmail").value=d.gsaEmail||"";
-    $("pass-badge").textContent=d.hasPassword?"set":"not set";
-    $("pass-badge").className="badge"+(d.hasPassword?" set":"");
-    $("gsakey-badge").textContent=d.hasGsaKey?"set":"not set";
-    $("gsakey-badge").className="badge"+(d.hasGsaKey?" set":"");
-    $("ca-badge").textContent=d.hasCaPem?"set":"not set";
-    $("ca-badge").className="badge"+(d.hasCaPem?" set":"");
-    $("f-insecure").checked=!!d.insecure;
-    renderAuthFields();
-  }).catch(function(e){showMsg("save-msg",false,String(e.message||e));});
-}
-
-function renderAuthFields(){
-  var isSa=$("f-auth").value==="xoauth2-sa";
-  $("sa-fields").hidden=!isSa;
-  $("userpass-fields").hidden=isSa;
-}
-
-function applyPreset(){
-  var p=$("preset").value;
-  if(p==="gmail-app"){
-    $("f-host").value="smtp.gmail.com";$("f-port").value="465";$("f-mode").value="tls";$("f-auth").value="plain";
-    $("preset-hint").textContent="Create a 16-character App Password (requires 2-Step Verification) at myaccount.google.com/apppasswords, then paste it as the password below.";
-  }else if(p==="workspace-sa"){
-    $("f-host").value="smtp.gmail.com";$("f-port").value="465";$("f-mode").value="tls";$("f-auth").value="xoauth2-sa";
-    $("preset-hint").textContent="Requires domain-wide delegation already granted to the service account for scope https://mail.google.com/ in the Workspace admin console. See docs/API.md.";
-  }else{
-    $("preset-hint").textContent="";
-  }
-  renderAuthFields();
-}
-
-function saveConfig(){
-  var body=[
-    qs("host",$("f-host").value), qs("port",$("f-port").value), qs("mode",$("f-mode").value),
-    qs("auth",$("f-auth").value), qs("user",$("f-user").value), qs("pass",$("f-pass").value),
-    qs("from",$("f-from").value), qs("to",$("f-to").value), qs("gsaEmail",$("f-gsaEmail").value),
-    qs("gsaKey",$("f-gsaKey").value), qs("caPem",$("f-caPem").value),
-    qs("insecure",$("f-insecure").checked?"1":"0")
-  ].join("&");
-  post("/api/email",body).then(function(res){
-    if(res.status!==200){showMsg("save-msg",false,(res.body&&res.body.error)||("HTTP "+res.status));return;}
-    showMsg("save-msg",true,"Saved.");
-    $("f-pass").value="";$("f-gsaKey").value="";
-    loadConfig();
-  }).catch(function(e){showMsg("save-msg",false,String(e.message||e));});
-}
-
-function sendTest(){
-  var btn=$("test-btn");btn.disabled=true;btn.textContent="Sending…";
-  showMsg("test-msg",true,"Sending — this can take up to 20 seconds…");
-  post("/api/email/test", qs("to",$("test-to").value)).then(function(res){
-    btn.disabled=false;btn.textContent="Send test message";
-    var d=res.body||{};
-    if(d.ok){
-      showMsg("test-msg",true,"Sent OK"+(d.smtpReplyCode?(" (server said "+d.smtpReplyCode+")"):""));
-    }else{
-      showMsg("test-msg",false,"Failed: "+(d.error||("HTTP "+res.status))+(d.smtpReplyCode?(" (SMTP "+d.smtpReplyCode+")"):""));
-    }
-  }).catch(function(e){
-    btn.disabled=false;btn.textContent="Send test message";
-    showMsg("test-msg",false,String(e.message||e));
-  });
-}
-
-renderAuthFields();
-loadConfig();
-</script>
-</body>
-</html>
-)html8";
-// Issue #164 (ITSP SIP trunk): the standalone /setup/trunk admin page. Same
-// reasoning as PD_HTML_8 above -- its OWN top-level document, served by
+// Issue #164 (ITSP SIP trunk): the standalone /setup/trunk admin page.
+// Its OWN top-level document (own <html>/<head>/<body>), served by
 // HttpServer::sendTrunkSetupHtml(), deliberately NOT concatenated into the "/"
 // SPA via CGA_INDEX_HTML_PARTS (this constant is intentionally absent from
 // that array). Growing an SPA part was not an option: PD_HTML_4 is within
 // ~750 bytes of MSVC's literal cap. Reuses the __PD_CSRF__ substitution
-// convention sendHtml() uses for "/".
+// convention sendHtml() uses for "/". Left out of a build that has no trunk.
+#if !defined(POCKETDIAL_HAS_TRUNK) || (POCKETDIAL_HAS_TRUNK)
 static const char PD_HTML_9[] =
 R"html9(<!DOCTYPE html>
 <html lang="en">
@@ -4658,6 +4350,7 @@ loadConfig();
 </body>
 </html>
 )html9";
+#endif // POCKETDIAL_HAS_TRUNK
 
 
 // One HttpServer::sendHtml() assembles these into a single std::string per
@@ -4668,66 +4361,69 @@ loadConfig();
 static const HtmlPart CGA_INDEX_HTML_PARTS[] = {
 	{ PD_HTML_0, sizeof(PD_HTML_0) - 1 },
 	{ PD_HTML_1, sizeof(PD_HTML_1) - 1 },
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_2, sizeof(PD_HTML_2) - 1 },
-#if defined(POCKETDIAL_PROFILE_SBC)
+#endif
 	{ PD_HTML_3, sizeof(PD_HTML_3) - 1 },
-#endif
+#if defined(POCKETDIAL_PROFILE_SBC)
 	{ PD_HTML_4, sizeof(PD_HTML_4) - 1 },
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+#endif
 	{ PD_HTML_5, sizeof(PD_HTML_5) - 1 },
-#endif
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_6, sizeof(PD_HTML_6) - 1 },
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+#endif
 	{ PD_HTML_7, sizeof(PD_HTML_7) - 1 },
-#endif
-	{ PD_HTML_10, sizeof(PD_HTML_10) - 1 },
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-	{ PD_HTML_11, sizeof(PD_HTML_11) - 1 },
+	{ PD_HTML_10, sizeof(PD_HTML_10) - 1 },
 #endif
-#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
+	{ PD_HTML_11, sizeof(PD_HTML_11) - 1 },
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_12, sizeof(PD_HTML_12) - 1 },
 #endif
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
 	{ PD_HTML_13, sizeof(PD_HTML_13) - 1 },
 #endif
-	{ PD_HTML_14, sizeof(PD_HTML_14) - 1 },
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+	{ PD_HTML_14, sizeof(PD_HTML_14) - 1 },
+#endif
 	{ PD_HTML_15, sizeof(PD_HTML_15) - 1 },
-#endif
+#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
 	{ PD_HTML_16, sizeof(PD_HTML_16) - 1 },
-#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
-	{ PD_HTML_17, sizeof(PD_HTML_17) - 1 },
 #endif
+	{ PD_HTML_17, sizeof(PD_HTML_17) - 1 },
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
 	{ PD_HTML_18, sizeof(PD_HTML_18) - 1 },
+#endif
 	{ PD_HTML_19, sizeof(PD_HTML_19) - 1 },
 	{ PD_HTML_20, sizeof(PD_HTML_20) - 1 },
-#if defined(POCKETDIAL_PROFILE_SBC)
 	{ PD_HTML_21, sizeof(PD_HTML_21) - 1 },
-#endif
+#if defined(POCKETDIAL_PROFILE_SBC)
 	{ PD_HTML_22, sizeof(PD_HTML_22) - 1 },
+#endif
 	{ PD_HTML_23, sizeof(PD_HTML_23) - 1 },
 	{ PD_HTML_24, sizeof(PD_HTML_24) - 1 },
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_25, sizeof(PD_HTML_25) - 1 },
-#endif
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_26, sizeof(PD_HTML_26) - 1 },
-#endif
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_27, sizeof(PD_HTML_27) - 1 },
 #endif
-#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_28, sizeof(PD_HTML_28) - 1 },
 #endif
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_29, sizeof(PD_HTML_29) - 1 },
 #endif
+#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
 	{ PD_HTML_30, sizeof(PD_HTML_30) - 1 },
-	{ PD_HTML_31, sizeof(PD_HTML_31) - 1 },
-#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
-	{ PD_HTML_32, sizeof(PD_HTML_32) - 1 },
 #endif
+#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
+	{ PD_HTML_31, sizeof(PD_HTML_31) - 1 },
+#endif
+	{ PD_HTML_32, sizeof(PD_HTML_32) - 1 },
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
 	{ PD_HTML_33, sizeof(PD_HTML_33) - 1 },
+#endif
+	{ PD_HTML_34, sizeof(PD_HTML_34) - 1 },
 };
 static constexpr size_t CGA_INDEX_HTML_PART_COUNT =
 	sizeof(CGA_INDEX_HTML_PARTS) / sizeof(CGA_INDEX_HTML_PARTS[0]);

@@ -41,6 +41,8 @@
 #include "AdminAuth.hpp"
 #include "SipDigest.hpp"
 #include "SipSecretStore.hpp"
+#include "SetupLink.hpp"
+#include "PhoneBook.hpp"
 #include "ArpLookup.hpp"
 #include "PsramTask.hpp"   // PD_TASK_STACK_CAPS / xTaskCreateWithCaps / vTaskDeleteWithCaps (ESP-only)
 
@@ -429,6 +431,7 @@ RequestsHandler::RequestsHandler(std::string serverIp, int serverPort,
 	// Prewarm the per-extension HA1 cache off the REGISTER hot path so the first
 	// Secure REGISTER does not pay a blocking NVS read while holding _mutex.
 	SipSecretStore::warmCache();
+	PhoneBook::load();   // for the same reason: every REGISTER asks it
 	// Seed the dashboard snapshot with the loaded devices so the TUI sees adopted
 	// devices immediately on boot (online flags start false until each re-REGISTERs).
 	refreshDeviceSnapshot();
@@ -1607,7 +1610,9 @@ void RequestsHandler::onRegister(std::shared_ptr<SipMessage> data)
 	{
 		std::string rejectReason;
 		Registrar::AuthDecision decision = Registrar::AuthDecision::Reject;
-		if (_registrar.getMode() == RegistrarMode::Secure)
+		// A phone whose owner turned its password on proves it in Learn mode too, wherever it
+		// registers from. The password is the proof, so no device row is made or moved.
+		if (_registrar.getMode() == RegistrarMode::Secure || PhoneBook::needsPassword(fromNumber))
 		{
 			decision = _registrar.admitSecure(data, extStr, rejectReason);
 		}
@@ -1685,7 +1690,9 @@ void RequestsHandler::onRegister(std::shared_ptr<SipMessage> data)
 			// Issue #408: never in the same pass as this REGISTER's 200 OK -- it goes
 			// out from tick() about kAfterRegisterDelay later, once the phone has had
 			// time to finish its own startup.
-			if (isNewBinding)
+			// Not while the phone has a live setup link: the setup page rings it as soon as
+			// it is online, and its first call would arrive together with this one.
+			if (isNewBinding && !SetupLink::isLiveFor(fromNumber, std::chrono::steady_clock::now()))
 			{
 				_beeper.sendBeep(newClient, RegisterBeeper::kAfterRegisterDelay);
 			}
@@ -2625,8 +2632,7 @@ void RequestsHandler::onInvite(std::shared_ptr<SipMessage> data)
 	// extensions keep TOFU (they have no secret to check; #440).
 	// std::string_view: no allocation on every INVITE; the string is built only
 	// when a challenge actually runs (BigDog's #512 review, #284).
-	if (_registrar.getMode() == RegistrarMode::Secure ||
-		_registrar.isExtensionSecured(data->getFromNumber()))
+	if (_registrar.getMode() == RegistrarMode::Secure || provesPassword(data->getFromNumber()))
 	{
 		std::string rejectReason;
 		const Registrar::AuthDecision decision =
@@ -3925,6 +3931,7 @@ void RequestsHandler::answerVoicemailDeposit(const std::shared_ptr<SipMessage>& 
 	// tick()'s sweep starts recording); with no greeting, record immediately
 	// -- the pre-greeting behavior, still exercised by every host test that
 	// never loads one. Either call claims the leg out of Idle the same way.
+	_vmDiscard[slot] = false;
 	const bool claimed = (_vmGreetingClip != nullptr && _vmGreetingClipLen > 0)
 		? _vmLegs[slot].startPlaying(_vmGreetingClip, _vmGreetingClipLen, extension, callID)
 		: _vmLegs[slot].startRecording(_vmRecordBufs[slot], POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES,
@@ -4048,6 +4055,7 @@ void RequestsHandler::enqueueVoicemailFlush(int slot)
 	if (_vmStagingBufs[slot] == nullptr) return;   // boot-time allocation failed for this leg
 
 	_vmLegs[slot].stopRecording();   // no-op if not Recording (e.g. answer never completed)
+	if (_vmDiscard[slot]) return;   // its phone was removed while the caller was talking
 	const uint8_t* data = _vmLegs[slot].recordedData();
 	const size_t length = _vmLegs[slot].recordedLength();
 	if (data == nullptr || length == 0) return;   // nothing said -- nothing to flush
@@ -4080,6 +4088,50 @@ void RequestsHandler::enqueueVoicemailFlush(int slot)
 	{
 		queueLog("Voicemail: flush queue full, message from " + ext + " dropped", true);
 	}
+}
+
+RequestsHandler::VoicemailErase RequestsHandler::eraseVoicemail(const std::string& extension)
+{
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		for (size_t i = 0; i < POCKETDIAL_MAX_VOICEMAIL_LEGS; ++i)
+		{
+			if (_vmLegs[i].extension() == extension) _vmDiscard[i] = true;
+		}
+		_blf.mwiListened(extension, 0);
+	}
+	{
+		// Nothing pops while this is held. Each record goes round the queue once, and a leg's slot
+		// is busy until its record is out for good, so there is always room to put one back.
+		std::lock_guard<std::mutex> drainLock(_vmDrainWipeMutex);
+		vmarchive::QueuedRecording rec;
+		for (size_t left = _vmFlushQueue.size(); left > 0 && _vmFlushQueue.pop(rec); --left)
+		{
+			if (extension != rec.extension) (void)_vmFlushQueue.push(rec);
+			else _vmFlushBusy[rec.stagingSlot].store(false, std::memory_order_release);
+		}
+	}
+#if defined(PD_ETH_HAS_SD)
+	if (!pd_sd_mounted()) return VoicemailErase::NoCard;
+#endif
+	// The lock is let go between the rounds, so the writer task never waits for a whole mailbox.
+	constexpr size_t kRounds = 10;
+	constexpr size_t kFilesPerRound = 16;
+	for (size_t round = 0; round < kRounds; ++round)
+	{
+		std::lock_guard<std::mutex> drainLock(_vmDrainWipeMutex);
+#if defined(PD_ETH_HAS_SD)
+		const vmarchive::MailboxErase r = vmarchive::eraseMailbox(vmarchive::kArchiveDir, extension.c_str(), kFilesPerRound);
+#elif !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
+		const vmarchive::MailboxErase r = _mailboxEraserForTest == nullptr ? vmarchive::MailboxErase::Done
+			: _mailboxEraserForTest(extension.c_str(), kFilesPerRound);
+#else
+		const vmarchive::MailboxErase r = vmarchive::MailboxErase::Done;   // no card slot: nothing was ever kept
+#endif
+		if (r == vmarchive::MailboxErase::Done) return VoicemailErase::Erased;
+		if (r == vmarchive::MailboxErase::Failed) return VoicemailErase::Failed;
+	}
+	return VoicemailErase::Partial;
 }
 
 // Issue #284: RtpReceiver::DtmfSink trampoline for a voicemail retrieval leg
@@ -4658,68 +4710,59 @@ void RequestsHandler::releaseMohPreviewLocked()
 	{
 		_holdMusic.removeListener(_mohPreview.listener);
 	}
+	if (ringTestLive()) _ringTest.endedAt = std::chrono::steady_clock::now();
 	_mohPreview = MohPreview{};
 }
 
 std::string RequestsHandler::mohPreviewExtension()
 {
 	std::lock_guard<pd::TimedMutex> lock(_mutex);
-	return _mohPreview.active ? _mohPreview.extension : std::string{};
+	return _mohPreview.active && !_mohPreview.echo ? _mohPreview.extension : std::string{};
 }
 
-bool RequestsHandler::startMohPreview(const std::string& extension)
+std::string RequestsHandler::previewRequest(std::string_view method, std::string_view branchSuffix, int cseq,
+	std::string_view extra, std::string_view body) const
 {
-	// _mutex is NOT recursive, so this takes it once and every helper below is the
-	// *Locked variant. Calling the public stopMohPreview() from in here would
-	// self-deadlock the HTTP task.
-	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	const MohPreview& p = _mohPreview;
+	const std::string srcIpPort = _localIp + ":" + std::to_string(_serverPort);
+	const std::string_view service = p.echo ? pbx::kServicePbx : pbx::kServiceMoh;
+	std::ostringstream ss;
+	ss << method << " sip:" << p.extension << "@" << sipwire::addrToIpPort(p.addr) << " SIP/2.0\r\n"
+	   << "Via: SIP/2.0/UDP " << srcIpPort << ";branch=" << p.branch << branchSuffix << "\r\n"
+	   << "From: \"" << (p.echo ? "Test call" : "Hold Music") << "\" <sip:" << service << "@" << srcIpPort
+	   << ">;tag=" << p.fromTag << "\r\n"
+	   << "To: <sip:" << p.extension << "@" << _localIp << ">" << (p.toTag.empty() ? "" : ";tag=" + p.toTag) << "\r\n"
+	   << p.callId << "\r\n"
+	   << "CSeq: " << cseq << " " << method << "\r\n"
+	   << "Max-Forwards: 70\r\n";
+	if (method == "INVITE")
+	{
+		ss << "Contact: <sip:" << service << "@" << srcIpPort << ";transport=UDP>\r\n"
+		   << "User-Agent: pocket-dial\r\n";
+	}
+	ss << extra << "Content-Length: " << body.size() << "\r\n\r\n" << body;
+	return ss.str();
+}
 
-	if (!_holdMusic.isLoaded() || _holdMusic.localPort() <= 0) return false;
-
-	auto target = findClient(extension);
-	if (!target.has_value() || !target.value()) return false;
-
+bool RequestsHandler::beginPreview(const std::shared_ptr<SipClient>& target, bool echo, std::string_view sdp)
+{
 	// Replace any previous preview rather than refusing. The realistic case is an
 	// operator clicking twice; leaving the first dialog ringing forever is worse
 	// than cancelling it.
-	if (_mohPreview.active)
-	{
-		stopMohPreviewLocked();
-	}
+	stopMohPreviewLocked();
+	releaseMohPreviewLocked();
 
-	const std::string activeIp  = _localIp;
-	const std::string srcIpPort = activeIp + ":" + std::to_string(_serverPort);
-	const sockaddr_in& addr     = target.value()->getAddress();
-	const std::string destIpPort = sipwire::addrToIpPort(addr);
-
-	_mohPreview.callId    = "Call-ID: " + IDGen::GenerateID(16) + "@" + activeIp;
-	_mohPreview.extension = extension;
+	_mohPreview.callId    = "Call-ID: " + IDGen::GenerateID(16) + "@" + _localIp;
+	_mohPreview.extension = target->getNumber();
 	_mohPreview.fromTag   = IDGen::GenerateID(9);
 	_mohPreview.branch    = "z9hG4bK" + IDGen::GenerateID(12);
-	_mohPreview.addr      = addr;
-	_mohPreview.listener  = -1;
+	_mohPreview.addr      = target->getAddress();
 	_mohPreview.active    = true;
+	_mohPreview.echo      = echo;
+	_mohPreview.since     = std::chrono::steady_clock::now();
 
-	// Offer the board's OWN media: sendonly from the MoH port, exactly what a
-	// parked caller is answered with. The phone is the answerer here, so this is
-	// an OFFER rather than an answer, but the body is the same shape.
-	const std::string sdp = sipwire::makeSendonlySdp(activeIp, _holdMusic.localPort());
-
-	std::ostringstream ss;
-	ss << "INVITE sip:" << extension << "@" << destIpPort << " SIP/2.0\r\n"
-	   << "Via: SIP/2.0/UDP " << srcIpPort << ";branch=" << _mohPreview.branch << "\r\n"
-	   << "From: \"Hold Music\" <sip:" << pbx::kServiceMoh << "@" << srcIpPort << ">;tag=" << _mohPreview.fromTag << "\r\n"
-	   << "To: <sip:" << extension << "@" << activeIp << ">\r\n"
-	   << _mohPreview.callId << "\r\n"
-	   << "CSeq: 1 INVITE\r\n"
-	   << "Max-Forwards: 70\r\n"
-	   << "Contact: <sip:" << pbx::kServiceMoh << "@" << srcIpPort << ";transport=UDP>\r\n"
-	   << "User-Agent: pocket-dial\r\n"
-	   << "Content-Type: application/sdp\r\n"
-	   << "Content-Length: " << sdp.size() << "\r\n\r\n"
-	   << sdp;
-
-	auto inv = getMessageFromPool(ss.str(), addr);
+	auto inv = getMessageFromPool(previewRequest("INVITE", "", 1,
+		sdp.empty() ? "" : "Content-Type: application/sdp\r\n", sdp), _mohPreview.addr);
 	if (!inv)
 	{
 		_mohPreview = MohPreview{};   // pool exhausted: do not leave a phantom dialog
@@ -4734,18 +4777,118 @@ bool RequestsHandler::startMohPreview(const std::string& extension)
 	// at all, only REGISTER/OPTIONS traffic. drainOutbox() merges _asyncOutbox
 	// first, so the next tick() flushes this. Same rule as the CallEvent
 	// callback's fork at :2932.
-	_asyncOutbox.emplace_back(addr, std::move(inv));
+	_asyncOutbox.emplace_back(_mohPreview.addr, std::move(inv));
+	return true;
+}
+
+bool RequestsHandler::startMohPreview(const std::string& extension)
+{
+	// _mutex is NOT recursive, so this takes it once and every helper below is the
+	// *Locked variant. Calling the public stopMohPreview() from in here would
+	// self-deadlock the HTTP task.
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+
+	if (!_holdMusic.isLoaded() || _holdMusic.localPort() <= 0) return false;
+
+	auto target = findClient(extension);
+	if (!target.has_value() || !target.value()) return false;
+
+	// Offer the board's OWN media: sendonly from the MoH port, exactly what a
+	// parked caller is answered with. The phone is the answerer here, so this is
+	// an OFFER rather than an answer, but the body is the same shape.
+	if (!beginPreview(target.value(), /*echo=*/false, sipwire::makeSendonlySdp(_localIp, _holdMusic.localPort())))
+	{
+		return false;
+	}
 	queueLog("MoH preview: ringing " + extension);
 	return true;
 }
 
+RequestsHandler::RingStart RequestsHandler::startRingTest(const std::string& extension)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	if (isEmergencyCallback(extension)) return RingStart::CallbackOpen;
+	if (ringTestLive() && _mohPreview.extension == extension) return RingStart::Ringing;   // clicked twice
+	if (emergencyCallLive()) return RingStart::EmergencyLive;
+	auto target = findClient(extension);
+	if (!target.has_value() || !target.value()) return RingStart::NotRegistered;
+	for (const auto& [cid, s] : _sessions)
+	{
+		if (sessionOnExtension(*s, extension)) return RingStart::InCall;
+	}
+	if (!beginPreview(target.value(), /*echo=*/true, {})) return RingStart::NoRoom;
+	_ringTest.extension = extension;
+	_ringTest.state = RingState::Ringing;
+	queueLog("Ring test: ringing " + extension);
+	return RingStart::Ringing;
+}
+
+void RequestsHandler::stopRingTest()
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	if (!ringTestLive()) return;
+	if (_ringTest.state == RingState::Ringing) _ringTest.state = RingState::Idle;
+	stopMohPreviewLocked();
+}
+
+RequestsHandler::RingState RequestsHandler::ringTest(std::string& extension)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	if (!ringTestLive() && (_ringTest.state == RingState::Ringing ||
+		std::chrono::steady_clock::now() - _ringTest.endedAt >= std::chrono::seconds(30)))
+	{
+		// Over for 30 s, or a hold-music preview took the dialog while it rang.
+		_ringTest.state = RingState::Idle;
+	}
+	extension = _ringTest.state == RingState::Idle ? std::string{} : _ringTest.extension;
+	return _ringTest.state;
+}
+
+void RequestsHandler::sweepRingTest(std::chrono::steady_clock::time_point now)
+{
+	if (!_mohPreview.active || !_mohPreview.echo) return;
+	const auto age = now - _mohPreview.since;
+	if (_mohPreview.cancelled)
+	{
+		if (age >= std::chrono::seconds(32)) releaseMohPreviewLocked();   // no final answer ever came (Timer H)
+	}
+	else if (_ringTest.state == RingState::Ringing && age >= std::chrono::seconds(45))
+	{
+		queueLog("Ring test: nobody picked up " + _mohPreview.extension);
+		_ringTest.state = RingState::Refused;
+		stopMohPreviewLocked();
+	}
+	else if (age >= std::chrono::seconds(120))
+	{
+		stopMohPreviewLocked();   // picked up and left off the hook
+	}
+}
+
+#if !defined(ESP_PLATFORM)
+void RequestsHandler::ageRingTestForTest(std::chrono::seconds by)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	_mohPreview.since -= by;
+	_ringTest.endedAt -= by;
+}
+#endif
+
 bool RequestsHandler::handleMohPreviewOk(const std::shared_ptr<SipMessage>& data)
 {
-	if (!_mohPreview.active) return false;
-	if (std::string(data->getCallID()) != _mohPreview.callId) return false;
+	if (!mohPreviewOwnsCallID(data->getCallID())) return false;
+	if (_mohPreview.echo && data->getCSeqMethod() != "INVITE") return true;   // the 200 to our CANCEL
 
 	// They answered. Their 200 OK's SDP says where to send the music.
-	if (_mohPreview.listener < 0)
+	const bool first = _mohPreview.toTag.empty();
+	if (_mohPreview.echo)
+	{
+		if (first)
+		{
+			_mohPreview.toTag = siphdr::tagOf(data->getTo());
+			_mohPreview.since = std::chrono::steady_clock::now();
+		}
+	}
+	else if (_mohPreview.listener < 0)
 	{
 		std::string rtpIp;
 		uint16_t    rtpPort = 0;
@@ -4764,24 +4907,38 @@ bool RequestsHandler::handleMohPreviewOk(const std::shared_ptr<SipMessage>& data
 			  " answered but offered no usable RTP endpoint");
 	}
 
+	// The ring test's INVITE had no offer, so the 200 carries the phone's, and the answer rides in
+	// the ACK: the phone's own SDP, held to G.711 mu-law as 777 holds it.
+	const bool canEcho = _mohPreview.echo && data->hasSdp() &&
+		data->offersSupportedAudio(/*allowWideband=*/false, /*allowPcma=*/false);
+
 	// ACK it, or the phone retransmits the 200 and eventually tears the call down.
-	const std::string activeIp  = _localIp;
-	const std::string srcIpPort = activeIp + ":" + std::to_string(_serverPort);
-	const std::string destIpPort = sipwire::addrToIpPort(_mohPreview.addr);
-
-	std::ostringstream ss;
-	ss << "ACK sip:" << _mohPreview.extension << "@" << destIpPort << " SIP/2.0\r\n"
-	   << "Via: SIP/2.0/UDP " << srcIpPort << ";branch=" << _mohPreview.branch << "a\r\n"
-	   << "From: \"Hold Music\" <sip:" << pbx::kServiceMoh << "@" << srcIpPort << ">;tag=" << _mohPreview.fromTag << "\r\n"
-	   << "To: <sip:" << _mohPreview.extension << "@" << activeIp << ">"
-	   << (_mohPreview.toTag.empty() ? "" : ";tag=" + _mohPreview.toTag) << "\r\n"
-	   << _mohPreview.callId << "\r\n"
-	   << "CSeq: 1 ACK\r\n"
-	   << "Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n";
-
-	if (auto ack = getMessageFromPool(ss.str(), _mohPreview.addr))
+	auto ack = canEcho
+		? getMessageFromPool(previewRequest("ACK", "a", 1, "Content-Type: application/sdp\r\n", data->getBody()), _mohPreview.addr)
+		: getMessageFromPool(previewRequest("ACK", "a", 1), _mohPreview.addr);
+	if (ack)
 	{
+		if (canEcho) ack->filterAudioCodecs(/*allowWideband=*/false, /*allowPcma=*/false);
 		_outbox.emplace_back(_mohPreview.addr, std::move(ack));
+	}
+	if (!_mohPreview.echo) return true;
+
+	if (_mohPreview.cancelled)
+	{
+		// They picked up as we hung up: the CANCEL came too late, so end the call it left.
+		_mohPreview.cancelled = false;
+		stopMohPreviewLocked();
+	}
+	else if (!canEcho)
+	{
+		queueLog("Ring test: " + _mohPreview.extension + " has no audio format this box can use", true);
+		_ringTest.state = RingState::Refused;
+		stopMohPreviewLocked();
+	}
+	else if (first)
+	{
+		_ringTest.state = RingState::Answered;
+		queueLog("Ring test: " + _mohPreview.extension + " answered");
 	}
 	return true;
 }
@@ -4798,8 +4955,9 @@ bool RequestsHandler::handleMohPreviewFailure(const std::shared_ptr<SipMessage>&
 	// registered client, so the else branch answered the declining phone with a
 	// stray 404 -- and _mohPreview stayed active forever, a phantom dialog that
 	// blocked every later preview and leaked its listener slot.
-	if (!_mohPreview.active) return false;
-	if (std::string(data->getCallID()) != _mohPreview.callId) return false;
+	if (!mohPreviewOwnsCallID(data->getCallID())) return false;
+
+	if (_mohPreview.echo && data->getCSeqMethod() != "INVITE") return true;   // a refusal of our CANCEL
 
 	if (_mohPreview.toTag.empty())
 	{
@@ -4809,25 +4967,10 @@ bool RequestsHandler::handleMohPreviewFailure(const std::shared_ptr<SipMessage>&
 		_mohPreview.toTag = siphdr::tagOf(data->getTo());
 	}
 
-	const std::string activeIp   = _localIp;
-	const std::string srcIpPort  = activeIp + ":" + std::to_string(_serverPort);
-	const std::string destIpPort = sipwire::addrToIpPort(_mohPreview.addr);
-
 	// RFC 3261 §17.1.1.3: the ACK for a non-2xx goes in the ORIGINAL INVITE
 	// transaction, so it reuses the INVITE's branch exactly (no "a" suffix, unlike
 	// the 2xx ACK in handleMohPreviewOk, which is a new transaction).
-	std::ostringstream ss;
-	ss << "ACK sip:" << _mohPreview.extension << "@" << destIpPort << " SIP/2.0\r\n"
-	   << "Via: SIP/2.0/UDP " << srcIpPort << ";branch=" << _mohPreview.branch << "\r\n"
-	   << "From: \"Hold Music\" <sip:" << pbx::kServiceMoh << "@" << srcIpPort
-	   << ">;tag=" << _mohPreview.fromTag << "\r\n"
-	   << "To: <sip:" << _mohPreview.extension << "@" << activeIp << ">"
-	   << (_mohPreview.toTag.empty() ? "" : ";tag=" + _mohPreview.toTag) << "\r\n"
-	   << _mohPreview.callId << "\r\n"
-	   << "CSeq: 1 ACK\r\n"
-	   << "Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n";
-
-	if (auto ack = getMessageFromPool(ss.str(), _mohPreview.addr))
+	if (auto ack = getMessageFromPool(previewRequest("ACK", "", 1), _mohPreview.addr))
 	{
 		// This runs on the SIP receive thread (onBusy/onUnavailable/etc), so
 		// _outbox is the right queue here -- unlike startMohPreview, which is
@@ -4835,20 +4978,23 @@ bool RequestsHandler::handleMohPreviewFailure(const std::shared_ptr<SipMessage>&
 		_outbox.emplace_back(_mohPreview.addr, std::move(ack));
 	}
 
-	queueLog("MoH preview: " + _mohPreview.extension + " declined the preview (" +
-	         std::string(data->getHeader()) + ")");
+	if (!_mohPreview.cancelled)
+	{
+		queueLog((_mohPreview.echo ? "Ring test: " : "MoH preview: ") + _mohPreview.extension + " declined the " +
+		         (_mohPreview.echo ? "test call (" : "preview (") + std::string(data->getHeader()) + ")");
+		if (_mohPreview.echo) _ringTest.state = RingState::Refused;
+	}
 	releaseMohPreviewLocked();
 	return true;
 }
 
 bool RequestsHandler::handleMohPreviewEnd(const std::shared_ptr<SipMessage>& data)
 {
-	if (!_mohPreview.active) return false;
-	if (std::string(data->getCallID()) != _mohPreview.callId) return false;
+	if (!mohPreviewOwnsCallID(data->getCallID())) return false;
 
 	// They hung up (BYE), or declined/cancelled (4xx/6xx). Either way the preview
 	// is over: stop the music to this leg and free the slot.
-	queueLog("MoH preview: ended (" + _mohPreview.extension + ")");
+	queueLog((_mohPreview.echo ? "Ring test: ended (" : "MoH preview: ended (") + _mohPreview.extension + ")");
 	releaseMohPreviewLocked();
 	return true;
 }
@@ -4856,6 +5002,7 @@ bool RequestsHandler::handleMohPreviewEnd(const std::shared_ptr<SipMessage>& dat
 void RequestsHandler::stopMohPreview()
 {
 	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	if (_mohPreview.echo) return;   // the ring test has its own stop
 	stopMohPreviewLocked();
 }
 
@@ -4864,49 +5011,24 @@ void RequestsHandler::stopMohPreviewLocked()
 	// Every send below goes to _asyncOutbox for the same reason startMohPreview's
 	// INVITE does: both callers (stopMohPreview, and startMohPreview replacing an
 	// existing preview) run on the HTTP task, not the SIP receive thread.
-	if (!_mohPreview.active) return;
+	if (!_mohPreview.active || _mohPreview.cancelled) return;
 
 	// Only BYE a dialog they actually answered — a To-tag is the proof. BYEing a
 	// still-ringing INVITE is wrong (RFC 3261 wants a CANCEL) and phones reject it.
-	if (!_mohPreview.toTag.empty())
+	const bool answered = !_mohPreview.toTag.empty();
+	if (auto m = getMessageFromPool(answered ? previewRequest("BYE", "b", 2) : previewRequest("CANCEL", "", 1), _mohPreview.addr))
 	{
-		const std::string activeIp  = _localIp;
-		const std::string srcIpPort = activeIp + ":" + std::to_string(_serverPort);
-		const std::string destIpPort = sipwire::addrToIpPort(_mohPreview.addr);
-
-		std::ostringstream ss;
-		ss << "BYE sip:" << _mohPreview.extension << "@" << destIpPort << " SIP/2.0\r\n"
-		   << "Via: SIP/2.0/UDP " << srcIpPort << ";branch=" << _mohPreview.branch << "b\r\n"
-		   << "From: \"Hold Music\" <sip:" << pbx::kServiceMoh << "@" << srcIpPort << ">;tag=" << _mohPreview.fromTag << "\r\n"
-		   << "To: <sip:" << _mohPreview.extension << "@" << activeIp << ">;tag="
-		   << _mohPreview.toTag << "\r\n"
-		   << _mohPreview.callId << "\r\n"
-		   << "CSeq: 2 BYE\r\n"
-		   << "Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n";
-		if (auto bye = getMessageFromPool(ss.str(), _mohPreview.addr))
-		{
-			_asyncOutbox.emplace_back(_mohPreview.addr, std::move(bye));
-		}
+		_asyncOutbox.emplace_back(_mohPreview.addr, std::move(m));
 	}
-	else
+	if (_mohPreview.echo && !answered)
 	{
-		std::ostringstream ss;
-		ss << "CANCEL sip:" << _mohPreview.extension << "@"
-		   << sipwire::addrToIpPort(_mohPreview.addr) << " SIP/2.0\r\n"
-		   << "Via: SIP/2.0/UDP " << _localIp << ":" << _serverPort
-		   << ";branch=" << _mohPreview.branch << "\r\n"
-		   << "From: \"Hold Music\" <sip:" << pbx::kServiceMoh << "@" << _localIp << ":" << _serverPort
-		   << ">;tag=" << _mohPreview.fromTag << "\r\n"
-		   << "To: <sip:" << _mohPreview.extension << "@" << _localIp << ">\r\n"
-		   << _mohPreview.callId << "\r\n"
-		   << "CSeq: 1 CANCEL\r\n"
-		   << "Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n";
-		if (auto c = getMessageFromPool(ss.str(), _mohPreview.addr))
-		{
-			_asyncOutbox.emplace_back(_mohPreview.addr, std::move(c));
-		}
+		// The phone still owes the INVITE a final answer, and this owes that answer an ACK.
+		const auto now = std::chrono::steady_clock::now();
+		_ringTest.endedAt = now;
+		_mohPreview.cancelled = true;
+		_mohPreview.since = now;
+		return;
 	}
-
 	releaseMohPreviewLocked();
 }
 
@@ -6486,6 +6608,7 @@ void RequestsHandler::routeInboundAnchorCall(const std::string& participantId, c
 			         mappedExt + " but it is not registered — falling back to ring-all", true);
 		}
 	}
+	bool callbackDue = false;
 	if (targets.empty())
 	{
 		// RING-ALL fallback: gather the live registrar set. We hold _mutex, so
@@ -6497,13 +6620,28 @@ void RequestsHandler::routeInboundAnchorCall(const std::string& participantId, c
 				targets.push_back(client);
 			}
 		}
+		// The owner may keep a phone quiet for outside calls. Not while any phone, connected or not,
+		// may be waiting for a 911 callback: then everybody rings. And never so far that nobody does.
+		callbackDue = _emergencyCallbacks.anyOpen(std::chrono::steady_clock::now());
+		if (!callbackDue)
+		{
+			size_t kept = 0;
+			for (size_t i = 0; i < targets.size(); ++i)
+			{
+				if (!PhoneBook::ringsOutside(targets[i]->getNumber())) continue;
+				std::swap(targets[kept], targets[i]);
+				++kept;
+			}
+			if (kept > 0) targets.erase(targets.begin() + static_cast<std::ptrdiff_t>(kept), targets.end());
+		}
 	}
 
 	// #967: whether this is a PSAP callback (#659) is known only now, so the two
 	// reasons to refuse the call are decided here and not before the targets.
-	// ring-all reaches every target, so any one inside its window flags it.
-	const bool psapCallback = std::any_of(targets.begin(), targets.end(),
-		[this](const auto& t) { return isEmergencyCallback(t->getNumber()); });
+	// ring-all: any open window flags it, also when the phone that called 911 has
+	// since lost its registration.
+	const bool psapCallback = callbackDue ||
+		std::any_of(targets.begin(), targets.end(), [this](const auto& t) { return isEmergencyCallback(t->getNumber()); });
 
 	// Refuse the call when every bridge is busy, or when another inbound is
 	// already ringing/up (keyed by the inbound flag): a still-ringing (not yet
@@ -10355,6 +10493,7 @@ static const char* sessionStateToString(Session::State s)
 		case Session::State::Unavailable: return "Unavailable";
 		case Session::State::Cancel:      return "Cancel";
 		case Session::State::Bye:         return "Bye";
+		case Session::State::Held:        return "Held";
 		default:                          return "Unknown";
 	}
 }
@@ -10373,10 +10512,27 @@ std::vector<std::tuple<std::string, std::string, std::string, int>> RequestsHand
 
 bool RequestsHandler::forceDisconnect(const std::string& extension)
 {
+	return endCallsOf(extension, EndCalls::Release) == PhoneEdit::Done;
+}
+
+bool RequestsHandler::hangUp(const std::string& extension)
+{
+	return endCallsOf(extension, EndCalls::HangUp) == PhoneEdit::Done;
+}
+
+RequestsHandler::PhoneEdit RequestsHandler::removePhone(const std::string& extension)
+{
+	return endCallsOf(extension, EndCalls::RemovePhone);
+}
+
+RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extension, EndCalls how)
+{
+	const bool release = how != EndCalls::HangUp;
 	std::vector<std::pair<bool, std::string>> localLogs;
 	{
 		std::unique_lock<pd::TimedMutex> lock(_mutex);
-		queueLog("Admin: force-disconnecting extension " + extension);
+		if (how == EndCalls::RemovePhone && isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
+		queueLog((release ? "Admin: force-disconnecting extension " : "Admin: hanging up extension ") + extension);
 		// Issue #228: tear down every dialog this extension is on the way every
 		// other server-initiated teardown does — BYE the phones, THEN endCall().
 		//
@@ -10420,16 +10576,17 @@ bool RequestsHandler::forceDisconnect(const std::string& extension)
 			auto it = _sessions.find(callID);
 			if (it != _sessions.end() && pairHasEmergency(it->second))
 			{
-				queueLog("Admin: refused to force-disconnect extension " + extension +
+				queueLog("Admin: refused to end the calls of extension " + extension +
 				         ": it is on an emergency call", true);
 				localLogs = std::move(_logQueue);
 				_logQueue.clear();
 				lock.unlock();
 				printLogs(localLogs);
-				return false;
+				return PhoneEdit::OnEmergencyCall;
 			}
 		}
-		const std::string killReason = "extension " + extension + " was force-disconnected by admin";
+		if (how == EndCalls::RemovePhone && PhoneBook::remove(extension) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
+		const std::string killReason = "extension " + extension + " was " + (release ? "force-disconnected" : "hung up") + " by admin";
 		for (const auto& callID : involved)
 		{
 			auto it = _sessions.find(callID);
@@ -10494,6 +10651,10 @@ bool RequestsHandler::forceDisconnect(const std::string& extension)
 		// merges on the SIP thread's next pass.
 		for (auto& e : _outbox) _asyncOutbox.push_back(std::move(e));
 		_outbox.clear();
+		// A ring test or hold-music preview is no Session, so nothing above ended it. Left
+		// alone, the next phone on this number would be told it had already answered.
+		if (release && _mohPreview.extension == extension) stopMohPreviewLocked();
+		if (release && _ringTest.extension == extension) _ringTest.state = RingState::Idle;
 		// Release the registration LAST. SipClient::release() clears the number,
 		// and the Session's src/dest point at this same pool object — releasing
 		// first (as this function used to) blanked the number before the
@@ -10502,7 +10663,7 @@ bool RequestsHandler::forceDisconnect(const std::string& extension)
 		// the number too.
 		for (auto& client : _clientPool)
 		{
-			if (client->getNumber() == extension)
+			if (release && client->getNumber() == extension)
 			{
 				client->release();
 				break;
@@ -10513,7 +10674,7 @@ bool RequestsHandler::forceDisconnect(const std::string& extension)
 	}
 
 	printLogs(localLogs);
-	return true;
+	return PhoneEdit::Done;
 }
 
 uint64_t RequestsHandler::getPacketsProcessed() const
@@ -10738,6 +10899,7 @@ std::optional<RequestsHandler::ProvisioningInfo> RequestsHandler::findProvisioni
 				return std::nullopt;
 			}
 			const bool authRequired = (d.state == Registrar::DeviceState::Secured) ||
+				PhoneBook::needsPassword(d.extension) ||
 				(_registrar.getMode() == Registrar::Mode::Secure);
 			return ProvisioningInfo{d.extension, authRequired};
 		}
@@ -10883,17 +11045,19 @@ RequestsHandler::AutoAssignState RequestsHandler::autoAssignState()
 	return s;
 }
 
-void RequestsHandler::setDnd(const std::string& extension, bool on)
+bool RequestsHandler::setDnd(const std::string& extension, bool on)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
+	bool stored = false;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
-		_cfg.setDndLocked(extension, on);
+		stored = _cfg.setDndLocked(extension, on);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
 
 	printLogs(localLogs);
+	return stored;
 }
 
 std::vector<std::string> RequestsHandler::getDndExtensions()
@@ -10902,17 +11066,19 @@ std::vector<std::string> RequestsHandler::getDndExtensions()
 	return _snapshot.dnd;
 }
 
-void RequestsHandler::setVoicemail(const std::string& extension, bool on)
+bool RequestsHandler::setVoicemail(const std::string& extension, bool on)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
+	bool stored = false;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
-		_cfg.setVoicemailEnabledLocked(extension, on);
+		stored = _cfg.setVoicemailEnabledLocked(extension, on);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
 
 	printLogs(localLogs);
+	return stored;
 }
 
 std::vector<std::string> RequestsHandler::getVoicemailExtensions()
@@ -10923,17 +11089,19 @@ std::vector<std::string> RequestsHandler::getVoicemailExtensions()
 
 // ── Call forwarding (CFU/CFB/CFNA) ───────────────────────────────────────────
 
-void RequestsHandler::setForward(const std::string& extension, const std::string& trigger, const std::string& target)
+bool RequestsHandler::setForward(const std::string& extension, const std::string& trigger, const std::string& target)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
+	bool stored = false;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
-		_cfg.setForwardLocked(extension, trigger, target);
+		stored = _cfg.setForwardLocked(extension, trigger, target);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
 
 	printLogs(localLogs);
+	return stored;
 }
 
 bool RequestsHandler::setNoAnswerSeconds(const std::string& extension, int seconds)
@@ -11366,6 +11534,81 @@ bool RequestsHandler::forgetDevice(const std::string& macOrExt)
 	return removed;
 }
 
+RequestsHandler::PhoneEdit RequestsHandler::changePhonePassword(const std::string& extension, const std::string& password)
+{
+	std::vector<std::pair<bool, std::string>> localLogs;
+	bool erased = false;
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		if (isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
+		if (!password.empty())
+		{
+			// The secret first: asked for a password that is not stored, the phone could never answer.
+			const bool hadSecret = SipSecretStore::hasSecret(extension);
+			if (!SipSecretStore::setSecret(extension, password)) return PhoneEdit::NotSaved;
+			const PhoneBook::Status asked = PhoneBook::setNeedsPassword(extension, true);
+			if (asked == PhoneBook::Status::Ok) return PhoneEdit::Done;
+			if (hadSecret || !SipSecretStore::clearSecret(extension)) return PhoneEdit::PasswordNotAsked;   // the old one is gone
+			return asked == PhoneBook::Status::Full ? PhoneEdit::Full : PhoneEdit::NotSaved;
+		}
+		if (_registrar.getMode() == RegistrarMode::Secure) return PhoneEdit::EveryPhoneNeedsOne;
+		// Stop asking first, then forget: a failure in between leaves a phone that still works.
+		if (PhoneBook::setNeedsPassword(extension, false) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
+		_registrar.unsecure(extension);
+		applyDeviceChange(_registrar.consumeDevicesChange());
+		erased = !SipSecretStore::hasSecret(extension) || SipSecretStore::clearSecret(extension);
+		localLogs = std::move(_logQueue);
+		_logQueue.clear();
+	}
+	printLogs(localLogs);
+	return erased ? PhoneEdit::Done : PhoneEdit::PasswordNotErased;
+}
+
+void RequestsHandler::forgetExtensionDevices(const std::string& extension)
+{
+	std::vector<std::pair<bool, std::string>> localLogs;
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		_registrar.forgetExtension(extension);
+		applyDeviceChange(_registrar.consumeDevicesChange());
+		localLogs = std::move(_logQueue);
+		_logQueue.clear();
+	}
+	printLogs(localLogs);
+}
+
+bool RequestsHandler::forgetExtensionMemberships(const std::string& extension)
+{
+	std::vector<std::pair<bool, std::string>> localLogs;
+	bool ok = false;
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		ok = _cfg.forgetExtensionLocked(extension);
+		refreshE911ConfiguredLocked();
+		localLogs = std::move(_logQueue);
+		_logQueue.clear();
+	}
+	printLogs(localLogs);
+	return ok;
+}
+
+bool RequestsHandler::isRingGroup(const std::string& extension)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	return _cfg.findRingGroup(extension) != nullptr;
+}
+
+bool RequestsHandler::provesPassword(std::string_view extension) const
+{
+	return PhoneBook::needsPassword(extension) || _registrar.isExtensionSecured(extension);
+}
+
+bool RequestsHandler::isPasswordAsked(std::string_view extension)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	return _registrar.getMode() == RegistrarMode::Secure || provesPassword(extension);
+}
+
 size_t RequestsHandler::forgetLearnedDevices()
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
@@ -11658,6 +11901,7 @@ void RequestsHandler::tick()
 		sweepSessionTimers(now);
 		// BLF subscription expiry.
 		_blf.sweepExpired();
+		sweepRingTest(now);
 		// Call-park timeout: ring back the parker or BYE the parked party.
 		_park.sweep(now);
 

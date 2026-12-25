@@ -1,18 +1,13 @@
-/* 30-devices: registrar (Learn mode, adopted rows, forget), SIP PnP, zero-touch claim window.
-   Core (00-core.js) owns httpMethod, post, setMsg, ui, adminState and nav. This file only calls them.
-   Secure is not offered: it needs a SIP password, which this UI cannot set. */
+/* 30-devices: who may join (Learn or Secure), the phones the box remembers, and desk-phone setup (SIP PnP and the
+   zero-touch window). Passwords are set on each phone's own page (20-phone.js).
+   Routes: GET and POST /api/registrar, POST /api/registrar/device, POST /api/registrar/forget-learned, GET and
+   POST /api/pnp, GET and POST /api/zero-touch. */
 
 function devParse(t){
   if(typeof t==="string"){try{return JSON.parse(t);}catch(e){return {};}}
   return t||{};
 }
 
-
-function devGate(msgId){
-  if(canWrite())return true;
-  setMsg(msgId,adminState.needsSetup?"Finish the admin setup first.":"Log in before changing devices.","");
-  return false;
-}
 
 function devSet(id,v){
   var e=$(id);
@@ -36,10 +31,10 @@ function devEmptyRow(body,cols,text){
 
 /* Runs when Devices is shown and when the session changes. Nothing is fetched before a session exists. */
 function devicesShown(){
-  if(!canWrite()){
-    setMsg("reg-msg","Log in to view devices.","");
-    return;
-  }
+  var ok=canWrite();
+  $("reg-out").hidden=ok;
+  $("reg-in").hidden=!ok;
+  if(!ok)return;
   setMsg("reg-msg","","");
   devFetchRegistrar();
   devFetchPnp();
@@ -52,14 +47,14 @@ function devFetchRegistrar(){
   if(!canWrite())return Promise.resolve();
   return httpMethod("GET","/api/registrar",null)
     .then(t=>{renderRegistrar(devParse(t));})
-    .catch(e=>{setMsg("reg-msg","Could not read devices ("+e.message+").",msgCls(e));});
+    .catch(e=>{setMsg("reg-msg","Could not read this ("+e.message+").",msgCls(e));});
 }
 
 function renderRegistrar(d){
   d=d||{};
   var mode=d.mode||"unknown";
-  $("reg-mode-cur").textContent=(d.attached===false)?"(SIP engine not attached yet)":mode;
-  if(d.attached!==false&&mode!=="unknown"){$("reg-mode").value=mode;}
+  $("reg-mode-cur").textContent=(d.attached===false)?"the phone part isn’t running":mode==="learn"?"new phones welcome":mode==="secure"?"only with a password":mode;
+  if(d.attached!==false&&mode!=="unknown"){document.querySelectorAll("[name=reg-mode]").forEach(r=>{r.checked=r.value===mode;});}
   var body=$("reg-roster-body");
   body.textContent="";
   var devs=d.devices||[];
@@ -68,72 +63,83 @@ function renderRegistrar(d){
   $("reg-forget-all").setAttribute("aria-disabled",learned?"false":"true");
   if(!devs.length){
     devEmptyRow(body,4,(mode==="learn")
-      ? "No phones adopted yet. Register one now and it will appear here."
-      : "No phones adopted. Switch to Learn mode to onboard them.");
+      ? "None yet. Connect a phone and it shows up here."
+      : "None.");
     return;
   }
   devs.forEach(x=>{
     var tr=mk("tr");
-    devCell(tr,x.extension);
+    devCell(tr,nameOf(x.extension)+" ("+x.extension+")");
     devCell(tr,x.mac);
     var tdS=mk("td");
-    var sec=x.state==="secured";
-    tdS.textContent=(sec?"secured":"learned")+(sec?"":x.shared?" \u00b7 shared":x.locked?" \u00b7 locked":" \u00b7 unlocked")+(x.online?" \u00b7 online":"");
+    var known=phoneIndex()[x.extension],sec=x.state==="secured"||!!(known&&known.password);
+    tdS.textContent=(sec?"password":"no password")+(sec?"":x.shared?" \u00b7 shared":x.locked?" \u00b7 locked":" \u00b7 unlocked")+(x.online?" \u00b7 online":"");
     tr.appendChild(tdS);
-    var tdA=mk("td");
+    var tdA=mk("div"),tdW=mk("td");
+    tdA.className="row-btns";
+    tdW.appendChild(tdA);
     if(!sec){
       var b=mk("button");
       b.type="button";
       b.className="btn";
-      b.textContent="Secure";
-      b.title="Needs a SIP password, which this UI cannot set";
-      b.disabled=true;
-      b.setAttribute("aria-describedby","reg-secure-why");
+      b.textContent="Set a password";
+      b.setAttribute("aria-label","Set a password for "+nameOf(x.extension));
+      b.setAttribute("data-go","phone/"+encodeURIComponent(x.extension));
       tdA.appendChild(b);
     }
     var f=mk("button");
     f.type="button";
     f.className="btn";
-    f.textContent="[ ARM ] Forget";
-    f.setAttribute("aria-label","[ ARM ] Forget "+x.mac);
+    f.textContent="Forget";
+    f.setAttribute("aria-label","Forget "+x.extension);
     f.onclick=()=>{devRegistrarAction("forget",x.mac,f);};
     tdA.appendChild(f);
-    tr.appendChild(tdA);
+    tr.appendChild(tdW);
     body.appendChild(tr);
   });
 }
 
+/* Secure turns away every phone without a password, so the names of those phones come first, then two presses. */
 function devSaveMode(){
-  if(!devGate("reg-msg"))return;
-  var mode=$("reg-mode").value;
-  post("/api/registrar","mode="+encodeURIComponent(mode))
-    .then(t=>{
-      renderRegistrar(devParse(t));
-      setMsg("reg-msg","Registration mode is now "+mode+".","ok");
-    })
-    .catch(fm("reg-msg"));
+  if(!needLogin("reg-msg"))return;
+  var pick=document.querySelector("[name=reg-mode]:checked"),mode=pick&&pick.value;
+  if(!mode){setMsg("reg-msg","Pick one first.","");return;}
+  const send=()=>{
+    post("/api/registrar","mode="+encodeURIComponent(mode))
+      .then(t=>{
+        renderRegistrar(devParse(t));
+        setMsg("reg-msg","Saved.","ok");
+      })
+      .catch(fm("reg-msg"));
+  };
+  if(mode!=="secure")return send();
+  var bare=phoneList().filter(p=>!p.password&&!p.secured).map(phoneName);
+  if(bare.length)setMsg("reg-msg",(bare.length===1?"This phone has no password and will stop working: ":"These phones have no password and will stop working: ")+bare.join(", ")+".","err");
+  ui.arm($("reg-mode-save"),"Save",send);
 }
 
-/* Forget drops the record and the phone is re-adopted on its next registration: its row button is ARM then EXEC. */
+/* Forget drops the record and the phone is re-adopted on its next registration: two presses. */
 function devRegistrarAction(action,target,btn){
-  if(!devGate("reg-msg"))return;
+  if(!needLogin("reg-msg"))return;
   var send=()=>{
     post("/api/registrar/device","action="+encodeURIComponent(action)+"&target="+encodeURIComponent(target))
       .then(t=>{
         renderRegistrar(devParse(t));
-        setMsg("reg-msg",(action==="secure"?"Extension secured.":"Device forgotten."),"ok");
+        $("reg-known").focus();
+        ui.toast("Forgotten.","ok");
       }).catch(fm("reg-msg"));
   };
   if(action==="forget")ui.arm(btn,"Forget",send);else send();
 }
 
 function devForgetLearned(){
-  if(!devGate("reg-msg"))return;
+  if(!needLogin("reg-msg"))return;
   if($("reg-forget-all").getAttribute("aria-disabled")==="true")return;
   ui.arm($("reg-forget-all"),"Forget all",()=>{
     post("/api/registrar/forget-learned","").then(t=>{
       renderRegistrar(devParse(t));
-      setMsg("reg-msg","Learned devices forgotten.","ok");
+      $("reg-known").focus();
+      ui.toast("All forgotten.","ok");
     }).catch(fm("reg-msg"));
   });
 }
@@ -144,14 +150,14 @@ function devFetchPnp(){
   if(!canWrite())return Promise.resolve();
   return httpMethod("GET","/api/pnp",null)
     .then(t=>{devRenderPnp(devParse(t));})
-    .catch(e=>{setMsg("pnp-msg","Could not read PnP state ("+e.message+").",msgCls(e));});
+    .catch(e=>{setMsg("pnp-msg","Could not read this ("+e.message+").",msgCls(e));});
 }
 
 function devRenderPnp(d){
   d=d||{};
   var on=d.attached!==false;
   var mode=d.mode||"unknown";
-  devSet("pnp-mode-cur",on?mode:"(SIP engine not attached yet)");
+  devSet("pnp-mode-cur",on?mode:"The phone part isn’t running");
   if(on&&mode!=="unknown"){$("pnp-mode").value=mode;}
   devPnpLabel();
   devSet("pnp-listening",on?(d.listening?"yes":"no"):null);
@@ -166,7 +172,7 @@ function devRenderPnp(d){
   body.textContent="";
   var devs=(on&&d.devices)||[];
   if(!devs.length){
-    devEmptyRow(body,8,"No phones seen yet.");
+    devEmptyRow(body,8,"None seen yet.");
     return;
   }
   /* Vendor, model and version are text sent by the phone: textContent only. */
@@ -185,24 +191,24 @@ function devRenderPnp(d){
 }
 
 /* Turning Provision on makes this board answer phones' provisioning requests (another PBX on the LAN may
-   answer too), so that one change is ARM then EXEC on the Apply button; the other modes apply at once. */
+   answer too), so that one change is two presses on Save; the other modes apply at once. */
 function devSavePnp(){
-  if(!devGate("pnp-msg"))return;
+  if(!needLogin("pnp-msg"))return;
   var mode=$("pnp-mode").value;
   var was=$("pnp-mode-cur").textContent;
   var send=()=>{
     post("/api/pnp","mode="+encodeURIComponent(mode))
       .then(t=>{
         devRenderPnp(devParse(t));
-        setMsg("pnp-msg","PnP mode is now "+mode+".","ok");
+        setMsg("pnp-msg","Saved.","ok");
       }).catch(fm("pnp-msg"));
   };
-  if(mode==="provision"&&was!=="provision")ui.arm($("pnp-apply"),"Turn on provisioning",send);else send();
+  if(mode==="provision"&&was!=="provision")ui.arm($("pnp-apply"),"Start answering",send);else send();
 }
 function devPnpLabel(){
   var b=$("pnp-apply"),on=$("pnp-mode").value==="provision"&&$("pnp-mode-cur").textContent!=="provision";
   ui.disarm(b);
-  b.textContent=on?"[ ARM ] Turn on provisioning":"Apply PnP mode";
+  b.textContent=on?"Start answering":"Save";
   b.className=on?"btn":"btn btn-primary";
 }
 $("pnp-mode").addEventListener("change",devPnpLabel);
@@ -213,14 +219,14 @@ function devFetchZeroTouch(){
   if(!canWrite())return Promise.resolve();
   return httpMethod("GET","/api/zero-touch",null)
     .then(t=>{devRenderZeroTouch(devParse(t));})
-    .catch(e=>{setMsg("zt-msg","Could not read zero-touch state ("+e.message+").",msgCls(e));});
+    .catch(e=>{setMsg("zt-msg","Could not read this ("+e.message+").",msgCls(e));});
 }
 
 function devRenderZeroTouch(d){
   d=d||{};
   var on=d.attached!==false;
   var open=on&&!!d.open;
-  setSt($("zt-state"),!on?"(SIP engine not attached yet)":(open?"\u00B7 OPEN":"\u00B7 CLOSED"));
+  setSt($("zt-state"),!on?"The phone part isn’t running":(open?"Open":"Closed"));
   devSet("zt-range",(open&&d.lo!==undefined)?(d.lo+" to "+d.hi):null);
   devSet("zt-secs",open?d.secondsLeft:null);
   devSet("zt-unclaimed",on?d.unclaimed:null);
@@ -231,26 +237,26 @@ function devRenderZeroTouch(d){
 }
 
 function devOpenZeroTouch(){
-  if(!devGate("zt-msg"))return;
+  if(!needLogin("zt-msg"))return;
   var lo=$("zt-lo").value.trim(),hi=$("zt-hi").value.trim(),min=$("zt-minutes").value.trim();
   if(!lo||!hi||!min){
-    setMsg("zt-msg","Enter the first and last extension and the minutes.","");
+    setMsg("zt-msg","Fill in all three.","");
     return;
   }
   post("/api/zero-touch","open=1&lo="+encodeURIComponent(lo)+"&hi="+encodeURIComponent(hi)+"&minutes="+encodeURIComponent(min))
     .then(t=>{
       devRenderZeroTouch(devParse(t));
-      setMsg("zt-msg","Window open.","ok");
+      setMsg("zt-msg","Open.","ok");
     })
     .catch(fm("zt-msg"));
 }
 
 function devCloseZeroTouch(){
-  if(!devGate("zt-msg"))return;
+  if(!needLogin("zt-msg"))return;
   post("/api/zero-touch","open=0")
     .then(t=>{
       devRenderZeroTouch(devParse(t));
-      setMsg("zt-msg","Window closed.","ok");
+      setMsg("zt-msg","Closed.","ok");
     })
     .catch(fm("zt-msg"));
 }

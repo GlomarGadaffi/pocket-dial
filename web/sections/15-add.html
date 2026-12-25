@@ -1,0 +1,82 @@
+<div class="two">
+  <div>
+    <p class="m step" id="add-step"></p>
+    <div id="add-1">
+      <h1 id="add-title">Now, your first phone</h1>
+      <label for="add-name"><b>What should we call it?</b></label>
+      <input id="add-name" type="text" maxlength="20" placeholder="Kitchen" autocomplete="off">
+      <div class="chips" id="add-ideas" role="group" aria-label="Name ideas"></div>
+      <b id="add-cols-t">Pick its color</b>
+      <div class="cols" id="add-cols" role="group" aria-labelledby="add-cols-t"></div>
+      <details>
+        <summary>Its number is <span id="add-num"></span></summary>
+        <div class="field"><label for="add-ext">Other phones dial this to reach it</label><input id="add-ext" type="text" inputmode="numeric" autocomplete="off" maxlength="6"></div>
+      </details>
+      <p class="msg" id="add-msg"></p>
+      <div class="btns"><button class="btn btn-primary" id="add-next">Next</button><button class="btn w" data-go="phones">Not now</button></div>
+    </div>
+    <div id="add-2" hidden>
+      <button class="back" id="add-back">Back</button>
+      <h1 id="add-code-title"></h1>
+      <p class="m" id="add-code-why"></p>
+      <div class="ways" id="add-which">
+        <button data-way="here"><strong>This phone, the one I’m holding</strong><small>Set it up right here</small></button>
+        <button data-way="scan"><strong>A cell phone or tablet</strong><small>It scans a code</small></button>
+        <button data-way="desk"><strong>A desk phone</strong><small>You type three things into it</small></button>
+      </div>
+      <div class="box" id="add-way-here" hidden>
+        <h2>1. Get the free Linphone app</h2>
+        <p class="m">Already have it? Go to step 2.</p>
+        <div class="btns"><a class="btn" href="https://apps.apple.com/app/linphone/id360065638" target="_blank" rel="noopener">iPhone</a><a class="btn" href="https://play.google.com/store/apps/details?id=org.linphone" target="_blank" rel="noopener">Android</a></div>
+        <p class="hint">If the store won’t open, you’re on the box’s own Wi-Fi, which has no internet. Use your normal Wi-Fi or cell data to get the app, then join the box’s Wi-Fi again and come back here.</p>
+        <h2>2. Set it up</h2>
+        <p class="m">This opens Linphone and fills everything in.</p>
+        <a class="btn btn-primary" id="add-link" href="#add">Set up this phone</a>
+      </div>
+      <div id="add-way-scan" hidden>
+        <ol class="steps">
+          <li><b>Get the free Linphone app</b> on that phone, from the App Store or Play Store.</li>
+          <li><b>Join it to the same Wi-Fi</b> as this box.</li>
+          <li><b>Open its camera</b> and point it here.</li>
+        </ol>
+        <div class="qr" id="add-qr"></div>
+      </div>
+      <div class="box" id="add-way-desk" hidden>
+        <p class="m">Type these into the phone’s own settings. Some phones call the username an account or an extension.</p>
+        <div class="line"><span>Server</span><b class="mono" id="add-server"></b></div>
+        <div class="line"><span>Username</span><b class="mono" id="add-user"></b></div>
+        <div class="line"><span>Password</span><b class="mono" id="add-pass"></b></div>
+      </div>
+      <p class="msg" id="add-code-msg"></p>
+      <div class="box" id="add-slow" hidden>
+        <h2>Taking a while? Check these</h2>
+        <div class="line"><span id="add-slow-app"><strong>Is the Linphone app on that phone?</strong><small>It won’t work without it</small></span></div>
+        <div class="line"><span><strong>Is it on the same network as this box?</strong><small>Not cell data, and not a guest Wi-Fi</small></span></div>
+        <div class="line" id="add-slow-new"><span><strong>Did the page on the phone say the code is too old?</strong><small>A code works for 15 minutes</small></span><button class="btn" id="add-new-code">New code</button></div>
+      </div>
+      <p class="m" id="add-wait" role="status"></p>
+      <div class="btns"><button class="btn w" id="add-ring" hidden>Ring it</button><button class="btn w" id="add-later">Finish later</button></div>
+    </div>
+    <div id="add-3" hidden>
+      <h1 id="add-ring-title"></h1>
+      <p class="m" id="add-ring-text"></p>
+      <div class="btns"><button class="btn btn-primary" id="add-yes">I heard myself</button><button class="btn w" id="add-no">I didn’t</button></div>
+    </div>
+    <div id="add-4" hidden>
+      <h1 id="add-help-title"></h1>
+      <p class="msg" id="add-help-msg"></p>
+      <div class="box" id="add-help-ring">
+        <div class="line"><span><strong>Did the phone ring?</strong><small>If not, open the app on it and keep it on the screen. Some phones put it to sleep when the screen goes dark.</small></span></div>
+        <div class="line"><span><strong>Did it ask to allow calls or notifications?</strong><small>Say yes. After that it’s in the phone’s settings, under the app.</small></span></div>
+        <div class="line"><span><strong>It rang, but you missed it?</strong><small>Just try again</small></span></div>
+      </div>
+      <div class="box" id="add-help-sound">
+        <div class="line"><span><strong>Turn the volume up</strong><small>On the phone itself, during the call</small></span></div>
+        <div class="line"><span><strong>Let the app use the microphone</strong><small>The phone asks the first time. After that it’s in the phone’s settings, under the app.</small></span></div>
+        <div class="line"><span><strong>Check it’s on the same Wi-Fi</strong><small>Not on cell data, and not on a guest network</small></span></div>
+      </div>
+      <div class="btns"><button class="btn btn-primary" id="add-again">Ring it again</button><button class="btn w" id="add-skip">Finish anyway</button></div>
+    </div>
+  </div>
+  <div class="art" id="add-art"></div>
+</div>

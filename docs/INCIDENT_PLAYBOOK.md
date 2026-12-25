@@ -546,7 +546,7 @@ seed ([THREAT_MODEL.md](THREAT_MODEL.md) trust boundary TB-1; `src/Helpers/Devic
 ### Detection & Symptoms
 1. The SSID is visible but the client prompts for a password, or rejects the one on file.
 2. Boot log: `INFRA: SoftAP SSID:esp32-sipserver channel:1 auth:WPA2-PSK  DHCP server active`.
-3. On the `display` build, the `My-Ap` **onboarding** AP is always WPA2. It does not use the hardcoded `12345678` that older firmware used. The standalone AP follows the `ap_secure` flag, like every other build. Both use the same per-device passphrase (`main/esp_main_display.cpp`).
+3. On the `display` build, the `Pocket-Dial-Setup` **onboarding** AP is always WPA2. It does not use the hardcoded `12345678` that older firmware used. The standalone AP follows the `ap_secure` flag, like every other build. Both use the same per-device passphrase (`main/esp_main_display.cpp`).
 
 ### Recovery, read the passphrase
 There is no factory default and nothing baked into the image: each unit generates its

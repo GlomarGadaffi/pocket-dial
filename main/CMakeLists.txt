@@ -90,6 +90,7 @@ elseif(SIP_TRANSPORT STREQUAL "display")
     message(STATUS "SipServer transport: Guition AXS15231B Touch Display (LVGL)")
 else()
     set(MAIN_SRC "esp_main.cpp")
+    list(APPEND ADDITIONAL_SRCS "wifi/DnsServer.cpp")   # only until setup is done: opens the setup page
     set(EXTRA_REQUIRES ${IDF_V6_DRIVERS})
     message(STATUS "SipServer transport: WiFi SoftAP")
 endif()
@@ -112,6 +113,8 @@ idf_component_register(SRCS ${MAIN_SRC}
                             "../src/Helpers/CoreDumpStore.cpp"
                             # Issue #363: the secrets a factory reset must erase.
                             "../src/Helpers/FactoryReset.cpp"
+                            "../src/Helpers/PhoneBook.cpp"
+                            "../src/Helpers/SetupLink.cpp"
                             "../src/Helpers/DeviceConfig.cpp"
                             # Issue #473: "factory reset incomplete" journal (prompts' last sector).
                             "../src/Helpers/ResetJournal.cpp"
@@ -319,7 +322,9 @@ if(SIP_CONSTRAINED)
         # the SBC is refused 403 as before.
         POCKETDIAL_TRUNK_INBOUND=0
         # MWI (RFC 3842) compiled out: the slot is tight; message-summary 489s.
-        POCKETDIAL_MWI=0)
+        POCKETDIAL_MWI=0
+        # The dashboard's hold music page: nothing to upload to without a card slot.
+        POCKETDIAL_NO_SOUND_PAGE=1)
     # #416: the pcap ring is fixed storage (ring x ~2.1 KB), and a constrained build
     # has no PSRAM (sdkconfig.defaults.esp32_constrained: CONFIG_SPIRAM=n), so all of
     # it is internal DRAM. 4 slots ~= 8.4 KB instead of 16 ~= 33.7 KB. Set as a CMake

@@ -442,6 +442,7 @@ namespace
 		"storage",   // this file, AdminAuth, the transports
 		"pbxcfg",    // dial plan, ring groups, page zones, reg_mode, syslog
 		"sipauth",   // SipSecretStore
+		"phones",    // PhoneBook
 		"didmap",    // DidMapping
 		"tapicfg",   // TelephonyApiConfig (trunk slots + secrets)
 	};

@@ -33,13 +33,12 @@ TEST(DashboardRosterText, LoggedOutTheBoardCountsPhonesAndTheCallLogAsksForLogin
 	const std::string board = functionBody(p, "function renderBoard(d){");
 	ASSERT_FALSE(board.empty());
 	EXPECT_NE(board.find("d.rosterVisible===false"), std::string::npos) << board;
-	EXPECT_NE(board.find("' registered. Log in to see them.'"), std::string::npos);
+	EXPECT_NE(board.find("' connected right now. Log in to see and change them.'"), std::string::npos);
 	EXPECT_NE(board.find("d.clientCount===1?' phone'"), std::string::npos) << "1 phone, not 1 phones";
 
-	const std::string rail = functionBody(p, "function updateRail(d){");
-	ASSERT_FALSE(rail.empty());
-	EXPECT_NE(rail.find("d.clientCount"), std::string::npos)
-		<< "the jacks stat must use the public count when the roster is hidden";
+	// A hidden roster must not be drawn as an empty shelf ("add your first phone").
+	EXPECT_NE(board.find("hidden?[]:phoneList()"), std::string::npos) << board;
+	EXPECT_NE(board.find("$(\"shelf\").hidden=hidden;"), std::string::npos) << board;
 
 	const std::string cdr = functionBody(p, "function fetchCdr(){");
 	ASSERT_FALSE(cdr.empty());

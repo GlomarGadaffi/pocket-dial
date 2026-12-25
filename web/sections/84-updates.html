@@ -1,0 +1,29 @@
+<button class="back" data-go="settings">Settings</button>
+<h1>Updates</h1>
+<div class="box">
+  <div class="line"><span><strong>Version</strong></span><span class="val" id="upd-version">—</span></div>
+  <div class="line"><span><strong>Update</strong></span><span class="val" id="mnt-ota-inprogress">—</span></div>
+  <div class="msg" id="mnt-ota-state"></div>
+</div>
+<h2>Put new software on the box</h2>
+<div class="box">
+  <p>Download the file for your board, then pick it here. Phones keep working until you restart.</p>
+  <div class="field"><label for="mnt-ota-file">Software file (.bin)</label><input type="file" id="mnt-ota-file" accept=".bin,application/octet-stream" data-needs="owner"></div>
+  <div class="btns"><button class="btn btn-primary" id="mnt-ota-upload-btn" data-needs="owner">Send it to the box</button></div>
+  <div class="btns" id="mnt-ota-prog-row" hidden><progress id="mnt-ota-prog" max="100" value="0" aria-label="Upload progress"></progress><span><span id="mnt-ota-pct">0</span>%</span></div>
+  <div class="msg" id="mnt-ota-msg"></div>
+</div>
+<h2>Restart</h2>
+<div class="box">
+  <p>Takes about half a minute. Calls in progress end, and no phone can call 911 until it’s back.</p>
+  <button class="btn" id="mnt-ota-reboot-btn" data-needs="login">Restart the box</button>
+</div>
+<details>
+<summary>Technical details</summary>
+<div class="box"><dl class="kv">
+  <div class="kvrow"><dt>Running from</dt><dd id="mnt-ota-running">—</dd></div>
+  <div class="kvrow"><dt>Starts from, then writes to</dt><dd id="mnt-ota-parts">—</dd></div>
+  <div class="kvrow"><dt>Can update itself</dt><dd id="mnt-ota-supported">—</dd></div>
+  <div class="kvrow"><dt>On trial</dt><dd id="mnt-ota-pending">—</dd></div>
+</dl></div>
+</details>

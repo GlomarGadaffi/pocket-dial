@@ -18,6 +18,8 @@
 //     EmailConfigStore: smtp_pass, gsa_key (a Google service-account PRIVATE KEY),
 //                       smtp_ca_pem, plus smtp_user/host/from/to ("pbxcfg")
 //     SipSecretStore:   every extension's digest HA1 ("sipauth")
+//     PhoneBook:        every phone's name, color and password switch ("phones")
+//     SetupLink:        the live setup links (memory only)
 //     CoreDumpStore:    the last panic's dump -- a copy of task stacks, which can
 //                       hold any of the above in the clear
 //

@@ -203,9 +203,8 @@ session's CSRF token, which is how the dashboard's own `fetch()` calls satisfy l
 * Response: `200 OK`
 * Content-Type: `text/html; charset=utf-8`
 
-The top bar exposes Dial Plan (F2), Groups (F3), Call Log (F4) and SIP Trace (F8) as
-modals alongside Refresh / WiFi / Admin / Interconnect / Help. Anything those modals write
-goes through the ordinary gated routes below, there is no privileged path from the page.
+The menu is Phones, Calls, Dial codes and Settings. Anything the page writes goes through the
+ordinary gated routes below; there is no privileged path from the page.
 
 ### 3.2 GET `/api/status`
 Fetches a read-only snapshot of the registrar, call sessions, and system metrics. Ungated: it needs no session, but some fields are withheld from an unauthenticated caller (below).
@@ -236,7 +235,7 @@ Without a session, the response keeps the counts but not the identities. An unau
 Read-only Call Detail Records ring. **Read-gated** (#207): it takes the session cookie and no CSRF token. Without a session a test must expect `401`.
 
 ### 3.4 POST `/api/kill`
-Administratively disconnects a registered extension and terminates its calls.
+Hangs up every call of an extension. The phone stays registered.
 * Content-Type: `application/x-www-form-urlencoded`
 * Parameters: `extension=XXXX`
 * Headers: `Cookie: pd_session=…` **and** `X-CSRF: <token>`
@@ -405,7 +404,7 @@ Zero-touch provisioning. Ungated by design: a booting phone has no session cooki
   `200` as "the route served bytes", not as "a phone would accept them".
 
 ### 3.17 GET `/setup/email`
-Standalone SMTP-configuration page (#159), its own document, not part of the `/` dashboard SPA (see `index_html.h`'s `PD_HTML_8`). It is an ungated shell, the same class as `/`: it renders no configuration on its own and fetches everything from the gated `GET /api/email` client-side. It always answers `200`.
+Always answers `302` with `Location: /#email`: the email settings are a page of the dashboard.
 
 ### 3.18 GET/POST `/api/email`, POST `/api/email/test`
 The SMTP client's config surface. `GET` redacts both secrets (`hasPassword`/`hasGsaKey`
@@ -460,9 +459,9 @@ login preamble (including setup completion) to have run first.
 ### Happy Path Tests
 * TC-HP-01 (Get Dashboard): GET `/` → `200 OK`, with a body that contains `<html` (or `<HTML`), the marker that `test_api.sh` checks for. The page is assembled from `CGA_INDEX_HTML_PARTS` in `src/Helpers/index_html.h`.
 * TC-HP-02 (Get System Status): GET `/api/status` with no headers → `200 OK` and a valid JSON object. Without a session, `clients`, `sessions` and `parkedCalls` are empty and `rosterVisible` is `false`. Log in first to assert on the roster and the active sessions.
-* TC-HP-03 (Kill Active Extension) (A): POST `/api/kill` with `extension=101`, cookie
+* TC-HP-03 (Hang Up An Extension) (A): POST `/api/kill` with `extension=101`, cookie
   and `X-CSRF` → `200 OK`, `{"status":"ok","disconnected":"101"}`. Sessions involving
-  `101` are immediately swept.
+  `101` are immediately swept, and `101` is still in `clients`.
 * TC-HP-04 (Scan WiFi): GET `/api/wifi/scan` → on a Wi-Fi build, switches to `APSTA`
   then `200 OK` with SSIDs; on `eth`/`lan8720`/host, `200 OK` with an empty list.
 * TC-HP-05 (Call log): GET `/api/cdr` with **no** headers → `401`; with the session

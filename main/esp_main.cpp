@@ -22,6 +22,8 @@
 #include "FirmwareInfo.hpp"
 #include "OtaUpdater.hpp"
 #include "AdminAuth.hpp"
+#include "SetupWait.hpp"
+#include "DnsServer.hpp"
 #include "DeviceConfig.hpp"
 #include "LogQueue.hpp"
 #include "Syslog.hpp"
@@ -528,23 +530,15 @@ extern "C" void app_main(void)
     if (!is_provisioned) {
         ESP_LOGW(TAG, "[boot] device unprovisioned — SIP stack held dark until credential committed");
 
-        // Bounded wait: poll AdminAuth every 2 s until a credential is set via the
-        // HTTP dashboard. The drain task (priority 1) flushes logs during the delays.
-        // If nothing arrives within the cap — e.g. the HTTP stack failed to come up —
-        // reboot to retry from a clean state rather than hang here forever (no
-        // watchdog covers this provisioning gate, so an unbounded spin is unrecoverable).
-        constexpr int kMaxCredentialWaitSec = 1800;   // 30 minutes
-        int credentialWaitSec = 0;
-        while (!AdminAuth::credentialIsSet()) {
-            vTaskDelay(pdMS_TO_TICKS(2000));
-            credentialWaitSec += 2;
-            if (credentialWaitSec >= kMaxCredentialWaitSec) {
-                ESP_LOGE(TAG, "[boot] no admin credential after %d s — rebooting to retry",
-                         kMaxCredentialWaitSec);
-                esp_restart();
-            }
-            ESP_LOGI(TAG, "[boot] waiting for admin credential...");
-        }
+        // On the box's own Wi-Fi, answer every name with the box while it waits: a phone that
+        // joins then opens the setup page by itself. Stopped as soon as setup is done, or
+        // phones that stay on this Wi-Fi would keep being told to sign in.
+        static DnsServer setupDns;
+        const bool ownWifi = topology_mode == TOPOLOGY_INFRA;
+        if (ownWifi && !setupDns.start(s_sip_ip))
+            ESP_LOGW(TAG, "[boot] the setup page will not open by itself; open http://%s/", s_sip_ip.c_str());
+        setupwait::waitForPassword(TAG);
+        if (ownWifi) setupDns.stop();
 
         // Persist the provisioned flag so we skip this gate on the next boot.
         nvs_handle_t nvs_h;

@@ -28,12 +28,11 @@ MARKER = b"__PD_CSRF__"
 CAP = 16384                                   # MSVC raw-literal cap, measured
 
 STANDALONE = (
-    b"// Issue #159 (SMTP client): the standalone /setup/email admin page.\n"
-    b"static const char PD_HTML_8[] =\n"
-    b'R"html8(<!DOCTYPE html>\n<html><body>email \xc3\xa9 __PD_CSRF__</body></html>\n)html8";\n'
     b"// Issue #164 (ITSP SIP trunk): the standalone /setup/trunk admin page.\n"
+    b"#if !defined(POCKETDIAL_HAS_TRUNK) || (POCKETDIAL_HAS_TRUNK)\n"
     b"static const char PD_HTML_9[] =\n"
-    b'R"html9(<!DOCTYPE html>\n<html><body>trunk __PD_CSRF__</body></html>\n)html9";\n'
+    b'R"html9(<!DOCTYPE html>\n<html><body>trunk \xc3\xa9 __PD_CSRF__</body></html>\n)html9";\n'
+    b"#endif // POCKETDIAL_HAS_TRUNK\n"
 )
 HEAD = (
     b"#ifndef INDEX_HTML_H\n#define INDEX_HTML_H\n\n#include <cstddef>\n\n"
@@ -236,7 +235,7 @@ class DelimiterTest(Fixture):
         self.assertNotIn(8, ids)
         self.assertNotIn(9, ids)
         self.assertEqual(ids[:9], [0, 1, 2, 3, 4, 5, 6, 7, 10])
-        for i in ids + [8, 9]:
+        for i in ids + [9]:
             self.assertEqual(out.count(b'R"html%d(' % i), 1, "opening delimiter html%d" % i)
             self.assertEqual(out.count(b')html%d";' % i), 1, "closing delimiter html%d" % i)
             self.assertEqual(out.count(b"static const char PD_HTML_%d[] =" % i), 1)
@@ -267,7 +266,7 @@ class PreservedRegionsTest(Fixture):
         out = self.gen()
         self.assertTrue(out.startswith(HEAD))
         self.assertIn(STANDALONE, out)
-        self.assertEqual(out.count(b"Issue #159 (SMTP client)"), 1)
+        self.assertEqual(out.count(b"Issue #164 (ITSP SIP trunk)"), 1)
         # the standalone pages sit AFTER every SPA part and before the array
         self.assertLess(out.rindex(b'static const char PD_HTML_0[] ='), out.index(STANDALONE))
         self.assertLess(out.index(STANDALONE), out.index(b"CGA_INDEX_HTML_PARTS[] = {"))
@@ -284,9 +283,9 @@ class PreservedRegionsTest(Fixture):
         self.assertTrue(head.rstrip(b"\n").endswith(b"};"))
         self.assertIn(b"struct HtmlPart { const char* data; size_t size; };", head)
         self.assertNotIn(b"PD_HTML_0", head)
-        self.assertTrue(standalone.startswith(b"// Issue #159 (SMTP client)"))
-        self.assertTrue(standalone.endswith(b')html9";\n'))
-        self.assertIn(b"static const char PD_HTML_8[] =", standalone)
+        self.assertTrue(standalone.startswith(b"// Issue #164 (ITSP SIP trunk)"))
+        self.assertTrue(standalone.endswith(b')html9";\n#endif // POCKETDIAL_HAS_TRUNK\n'))
+        self.assertNotIn(b"PD_HTML_8[]", real)          # the email page is a section of the SPA now
         self.assertIn(b"static const char PD_HTML_9[] =", standalone)
         self.assertNotIn(b"static const char PD_HTML_7[]", standalone)
         make_web(self.web, css=self.big(300))
@@ -299,10 +298,10 @@ class PreservedRegionsTest(Fixture):
         make_web(self.web)
         with self.assertRaisesRegex(gen.GenError, "struct HtmlPart"):
             self.gen(b"nothing here\n")
-        with self.assertRaisesRegex(gen.GenError, "Issue #159"):
+        with self.assertRaisesRegex(gen.GenError, "Issue #164"):
             self.gen(HEAD)
         with self.assertRaisesRegex(gen.GenError, "PD_HTML_9"):
-            self.gen(HEAD + STANDALONE.split(b"// Issue #164")[0])
+            self.gen(HEAD + STANDALONE.split(b")html9")[0])
 
 
 class ShellContractTest(Fixture):
@@ -458,7 +457,7 @@ class MinifyTest(unittest.TestCase):
             self.skipTest("web/ not present")
         spa = gen.assemble_spa(web)
         pinned = (b"fetchStatus fetchAdminStatus fetchCdr fetchE911 applyE911 applyEmergencyRoute renderBoard "
-                  b"updateRail renderRegistrar renderWifi setMsg factoryReset startApMode holdConfigMode otaReboot")
+                  b"onePaint addRingPoll makePassword qrSvg healthNow renderEmergency renderRegistrar renderWifi setMsg factoryReset startApMode holdConfigMode otaReboot")
         for name in pinned.split():                  # the page functions the C++ tests slice by name
             m = re.search(rb"^function " + name + rb"\([^)]*\)\{", spa, re.M)
             self.assertIsNotNone(m, name.decode())
@@ -475,19 +474,15 @@ class RealManifestTest(unittest.TestCase):
         if not os.path.isfile(path):
             self.skipTest("web/manifest.txt not present")
         entries = gen.read_manifest(os.path.join(REPO, "web"))
-        names = ["overview", "extensions", "devices", "trunks-numbers", "routing", "call-handling",
-                 "audio", "security", "maintenance", "console"]
-        nums = ["10", "20", "30", "40", "50", "60", "70", "80", "85", "90"]
-        expect = (["index.html", "app.css", "app/00-core.js"]
-                  + ["app/%s-%s.js" % (n, s) for n, s in zip(nums, names)]
-                  + ["sections/%s-%s.html" % (n, s) for n, s in zip(nums, names)])
-        # the feature files split out of 40-trunks-numbers, 60-call-handling and 85-maintenance, spliced in
-        # right after them; the SBC profile copy (05-sbc) sits right after core / first among the fragments
-        for kind, ext in (("app", "js"), ("sections", "html")):
-            expect.insert(expect.index("%s/10-overview.%s" % (kind, ext)), "%s/05-sbc.%s" % (kind, ext))
-            expect.insert(expect.index("%s/40-trunks-numbers.%s" % (kind, ext)) + 1, "%s/41-did.%s" % (kind, ext))
-            expect.insert(expect.index("%s/60-call-handling.%s" % (kind, ext)) + 1, "%s/61-paging.%s" % (kind, ext))
-            expect.insert(expect.index("%s/85-maintenance.%s" % (kind, ext)) + 1, "%s/86-wifi.%s" % (kind, ext))
+        both = ["10-phones", "15-add", "20-phone", "25-calls", "27-settings", "28-emergency", "30-devices",
+                "40-trunks-numbers", "41-did", "50-routing", "60-call-handling", "61-paging", "70-audio",
+                "80-security", "82-wireless", "84-updates", "85-backup", "86-wifi", "87-email", "90-console",
+                "95-reset"]
+        js = ["00-core", "05-sbc", "08-qr"] + both                          # 08-qr draws; it has no markup
+        html = ["05-sbc"] + both
+        html.insert(html.index("27-settings"), "26-codes")                  # 26-codes is text; it has no script
+        expect = (["index.html", "app.css"] + ["app/%s.js" % n for n in js]
+                  + ["sections/%s.html" % n for n in html])
         self.assertEqual(entries, expect)
 
     def test_the_guards_are_the_wifi_paging_and_sbc_profile_files_and_nothing_else(self):
@@ -502,9 +497,12 @@ class RealManifestTest(unittest.TestCase):
         expect = {"app/05-sbc.js": (sbc,), "sections/05-sbc.html": (sbc,),
                   "app/61-paging.js": (paging, not_sbc), "sections/61-paging.html": (paging, not_sbc),
                   "app/86-wifi.js": (wifi,), "sections/86-wifi.html": (wifi,)}
-        for name in ("41-did", "50-routing", "60-call-handling", "70-audio"):       # 3CX owns these under SBC
+        for name in ("41-did", "50-routing", "60-call-handling"):                   # 3CX owns these under SBC
             expect["app/%s.js" % name] = (not_sbc,)
             expect["sections/%s.html" % name] = (not_sbc,)
+        no_sound = ("POCKETDIAL_NO_SOUND_PAGE", False, True)                # the 4 MB build has no card slot
+        expect["app/70-audio.js"] = expect["sections/70-audio.html"] = (not_sbc, no_sound)
+        expect["sections/26-codes.html"] = (not_sbc,)                       # 3CX has its own dial codes
         self.assertEqual(guards, expect)
 
 
@@ -598,7 +596,7 @@ class GuardedPartsTest(Fixture):
     def test_the_marker_stays_in_an_unguarded_part(self):
         make_gweb(self.web)
         out = self.gen()
-        self.assertEqual(out.count(MARKER), 3)                         # SPA once + the two standalone pages
+        self.assertEqual(out.count(MARKER), 2)                         # SPA once + the standalone trunk page
         i, _ = part_of(out, MARKER)
         self.assertIn(b"\t{ PD_HTML_%d, sizeof(PD_HTML_%d) - 1 },\n" % (i, i), out)
         for cond in (IF_WIFI, IF_PAGING):                              # no guarded wrapper opens on the marker's part
@@ -655,8 +653,8 @@ class GuardedPartsTest(Fixture):
         make_web(self.web)
         out = self.gen()
         self.assertNotIn(b"#error", out)
-        self.assertEqual(out.count(b"\n#if"), 0)
-        self.assertEqual(out.count(b"\n#endif"), 1)                    # the header's own include guard
+        self.assertEqual(out.count(b"\n#if"), 1)                       # the standalone trunk page's own guard
+        self.assertEqual(out.count(b"\n#endif"), 2)                    # that one and the header's include guard
 
     def test_the_shell_may_omit_guarded_scripts_or_list_them_in_manifest_order_only(self):
         make_gweb(self.web)                                            # GSHELL omits both guarded scripts
@@ -1092,9 +1090,9 @@ class RealGuardedSourcesTest(unittest.TestCase):
         unless = out.count(UNLESS_SBC.replace(b"SBC", b"POCKETDIAL_PROFILE_SBC"))
         n_unless_parts = sum(1 for g, _ in gen.split_segments(gen.assemble_segments(self.WEB))
                              if g == (("POCKETDIAL_PROFILE_SBC", False, True),))
-        self.assertGreaterEqual(n_unless_parts, 8)                           # 4 fragments + 4 JS files, at least
+        self.assertGreaterEqual(n_unless_parts, 7)                           # 4 fragments + 3 JS files, at least
         self.assertEqual(unless, 2 * n_unless_parts)
-        self.assertEqual(out.count(b"\n#if "), 13 + unless)                 # 12 wrappers + the #error belt
+        self.assertEqual(out.count(b"\n#if "), 18 + unless)                 # 12 + 4 (audio) wrappers, the #error belt, the trunk page
         self.assertEqual(out.count(b"#error"), 1)
         self.assertIn(b"POCKETDIAL_MULTICAST_PAGING must be defined", out)
         self.assertEqual(gen.generate(self.WEB, out), out)
@@ -1111,19 +1109,20 @@ class RealGuardedSourcesTest(unittest.TestCase):
         """What an ESP build with POCKETDIAL_PROFILE_SBC serves: the parts whose #if holds."""
         sbc = b"".join(b for g, b in gen.assemble_segments(self.WEB)
                        if g is None or g == (("POCKETDIAL_PROFILE_SBC", False, gen.ONLY),))
-        self.assertIn(b"POCKET-DIAL SBC", sbc)
-        self.assertIn(b"E911 VIA 3CX", sbc)
+        self.assertIn(b"Pocket-Dial SBC", sbc)
+        self.assertIn(b"911 goes out through 3CX", sbc)
         self.assertIn(b"SBC mode: host-tested only", sbc)
         self.assertEqual(sbc.count(MARKER), 1)
-        for gone in (b"sec-routing", b"sec-call-handling", b"sec-audio", b"tn-did-add", b"paging-slot\">\n<",
+        for gone in (b"sec-routing", b"sec-call-handling", b"sec-audio", b"sec-codes", b"tn-did-add", b"paging-slot\">\n<",
                      b"function tnAddDid(", b"function chLoadMulticast(", b"function rtAria("):
             self.assertNotIn(gone, sbc, gone.decode())
-        for kept in (b"sec-overview", b"sec-extensions", b"sec-trunks-numbers", b"sec-security",
-                     b"sec-maintenance", b"sec-console", b'<div id="did-slot">\n\n</div>'):
+        for kept in (b"sec-phones", b"sec-phone", b"sec-add", b"sec-emergency", b"sec-trunks-numbers",
+                     b"sec-security", b"sec-updates", b"sec-console", b'<div id="did-slot">\n\n</div>'):
             self.assertIn(kept, sbc, kept.decode())
 
     # the `@only` copy's strings: present on an SBC build, absent from every other build AND the host page
-    SBC_STRINGS = (b"POCKET-DIAL SBC", b"E911 VIA 3CX", b"SBC mode: host-tested only", b'window.PD_PRODUCT="')
+    SBC_STRINGS = (b"Pocket-Dial SBC", b"911 goes out through 3CX", b"SBC mode: host-tested only",
+                   b'document.body.classList.add("sbc")')
     # what the ESP build without the profile and the host build keep in each case
     ESP = ("ESP_PLATFORM", "POCKETDIAL_MULTICAST_PAGING=1")        # the value form's belt demands PAGING on ESP
     SBC = ("POCKETDIAL_PROFILE_SBC",)
@@ -1142,9 +1141,17 @@ class RealGuardedSourcesTest(unittest.TestCase):
             env = {d.split("=")[0]: int(d.split("=")[1]) if "=" in d else 1 for d in defines}
             self.check_profile_page(preprocessed_spa(out, env), defines, want_sbc, 1)
 
+    def test_the_4_mb_build_leaves_out_the_hold_music_page_and_nothing_else(self):
+        out = gen.generate(self.WEB, OLD_HEADER)
+        esp = {"ESP_PLATFORM": 1, "POCKETDIAL_MULTICAST_PAGING": 0}
+        full, small = preprocessed_spa(out, esp), preprocessed_spa(out, dict(esp, POCKETDIAL_NO_SOUND_PAGE=1))
+        sections = lambda page: set(re.findall(rb'<section id="([^"]+)"', page))   # noqa: E731
+        self.assertEqual(sections(full) - sections(small), {b"sec-audio"})
+        self.assertEqual(small.count(MARKER), 1)
+
     def test_the_real_header_through_gxx_dash_e_carries_the_sbc_copy_on_sbc_builds_alone(self):
-        """The same four builds through the real preprocessor (g++ -E, natively or via WSL); the three
-        __PD_CSRF__ are the SPA's one plus the two standalone pages, which no guard touches."""
+        """The same four builds through the real preprocessor (g++ -E, natively or via WSL); the two
+        __PD_CSRF__ are the SPA's one plus the standalone trunk page's."""
         out = gen.generate(self.WEB, OLD_HEADER)
         with tempfile.TemporaryDirectory() as tmp:
             header = os.path.join(tmp, "index_html.h")
@@ -1154,7 +1161,7 @@ class RealGuardedSourcesTest(unittest.TestCase):
                 page = gxx_preprocess(header, defines)
                 if page is None:
                     self.skipTest("no g++ reachable (natively or through WSL)")
-                self.check_profile_page(page, defines, want_sbc, 3)
+                self.check_profile_page(page, defines, want_sbc, 2)
 
 
 if __name__ == "__main__":
