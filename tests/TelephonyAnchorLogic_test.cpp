@@ -407,6 +407,105 @@ TEST(TelephonyLogic, TokenExpiringSoonTrueWhenLifetimeUnknown)
 	EXPECT_TRUE(tokenIsExpiringSoon(/*now=*/1000, /*obtained=*/500, /*lifetime=*/0, kMargin));
 }
 
+// ── ControlWsClose (issue #1035) ─────────────────────────────────────────────
+// What a control WebSocket event means once the server has ended the socket with a close frame. The
+// wiring into handleWsEvent() is pinned by tests/tools/test_anchor_ws_server_close.py.
+
+TEST(ControlWsClose, ADropOfAConnectedSocketIsALoss)
+{
+	telephony::ControlWsClose ws;
+	EXPECT_TRUE(ws.isLoss()) << "the first connect of a new client that fails";
+	EXPECT_FALSE(ws.noteUp()) << "a first connect does not end a retry";
+	EXPECT_TRUE(ws.isLoss());
+}
+
+TEST(ControlWsClose, EveryFailedRetryAfterAServerCloseIsNotALoss)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	ws.noteClosed();
+	int losses = 0;
+	for (int retry = 0; retry < 100; ++retry) losses += ws.isLoss() ? 1 : 0;
+	EXPECT_EQ(losses, 0) << "a failed retry must not refuse a 911/933 or stop a live one's media";
+}
+
+TEST(ControlWsClose, AReconnectEndsTheRetryOnceAndTheNextDropIsALoss)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	ws.noteClosed();
+	EXPECT_TRUE(ws.noteUp());
+	EXPECT_TRUE(ws.isLoss());
+	EXPECT_FALSE(ws.noteUp()) << "the retry ended with the first connect after the close";
+}
+
+TEST(ControlWsClose, OnlyAReconnectAfterACloseCountsAsAnEndedRetry)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	EXPECT_EQ(ws.retriesEnded(), 0u) << "a first connect missed no answer";
+	ws.noteClosed();
+	EXPECT_EQ(ws.retriesEnded(), 0u) << "still down";
+	ws.noteUp();
+	ws.noteUp();
+	EXPECT_EQ(ws.retriesEnded(), 1u);
+}
+
+// What the anchor re-checks once the socket is back. The members are CallSlot's.
+struct RecheckSlot
+{
+	std::string       participantId;
+	std::atomic<bool> outboundActive{false};
+	std::atomic<bool> outboundAnswered{false};
+	std::atomic<bool> upsetInFlight{false};
+	std::atomic<bool> upsetPending{false};
+};
+
+TEST(ClaimUnansweredOutbound, OnlyAnUnansweredOutboundCallIsClaimed)
+{
+	RecheckSlot slots[4];                 // slots[0] is free
+	slots[1].participantId = "1290";      // inbound: a PSAP callback
+	slots[2].participantId = "1275";      // answered
+	slots[2].outboundActive = true;
+	slots[2].outboundAnswered = true;
+	slots[3].participantId = "1301";      // a 911 still ringing when the socket closed
+	slots[3].outboundActive = true;
+	std::string legs[4];
+	ASSERT_EQ(telephony::claimUnansweredOutbound(slots, legs), 1u);
+	EXPECT_EQ(legs[0], "1301");
+	EXPECT_TRUE(slots[3].upsetInFlight);
+	EXPECT_FALSE(slots[3].upsetPending);
+	for (int i = 0; i < 3; ++i) EXPECT_FALSE(slots[i].upsetInFlight) << "slot " << i;
+}
+
+TEST(ClaimUnansweredOutbound, ACallAWorkerIsCheckingIsFlaggedNotQueuedTwice)
+{
+	RecheckSlot slots[2];
+	for (auto& s : slots) s.outboundActive = true;
+	slots[0].participantId = "1301";
+	slots[0].upsetInFlight = true;
+	slots[1].participantId = "1302";
+	std::string legs[2];
+	ASSERT_EQ(telephony::claimUnansweredOutbound(slots, legs), 1u);
+	EXPECT_EQ(legs[0], "1302");
+	EXPECT_TRUE(slots[0].upsetPending) << "the worker must check once more: the answer may be newer than its read";
+	EXPECT_FALSE(slots[1].upsetPending);
+}
+
+TEST(ClaimUnansweredOutbound, EveryUnansweredCallIsClaimedWhenAllSlotsAreInUse)
+{
+	RecheckSlot slots[3];
+	const char* ids[3] = {"1", "2", "3"};
+	for (int i = 0; i < 3; ++i)
+	{
+		slots[i].participantId = ids[i];
+		slots[i].outboundActive = true;
+	}
+	std::string legs[3];
+	ASSERT_EQ(telephony::claimUnansweredOutbound(slots, legs), 3u);
+	for (int i = 0; i < 3; ++i) EXPECT_EQ(legs[i], ids[i]);
+}
+
 // ── httpResponseParsed (issues #349 / #350) ─────────────────────────────────
 // The arithmetic (status > 0) needs no test. What these pin is WHY the boundary
 // sits at zero, so that a later "tidy-up" to >= 0 -- because zero looks like it
