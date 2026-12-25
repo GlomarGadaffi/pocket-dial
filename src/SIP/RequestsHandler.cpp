@@ -10556,6 +10556,17 @@ RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extens
 		// would race that clear and be silently dropped. drainOutbox() merges
 		// _asyncOutbox on the SIP thread's next pass.
 		//
+		// A phone that rings for a PSAP callback is on that call too, though it is neither its
+		// src nor its dest. Released, its answer would be ignored: silence for whoever picks up.
+		if (release && extensionHoldsEmergency(extension))
+		{
+			queueLog("Admin: refused to release extension " + extension + ": an emergency call needs it", true);
+			localLogs = std::move(_logQueue);
+			_logQueue.clear();
+			lock.unlock();
+			printLogs(localLogs);
+			return PhoneEdit::OnEmergencyCall;
+		}
 		// Collect first, then act: endCall() erases from _sessions, so it cannot
 		// run inside an iteration over that map.
 		std::vector<std::string> involved;
@@ -10642,6 +10653,9 @@ RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extens
 			        dest ? dest->getNumber() : "",
 			        killReason);
 		}
+		// Calls that only ring this phone (a group, a hunt, an inbound call, a caller waiting):
+		// stop its ringing while its address is known. The others ring on.
+		if (release) endClientCalls(extension, killReason);
 		// Issue #714: endCall()'s trunk branch calls _sipTrunk.hangup(), which
 		// hands the carrier BYE to PbxEnv::enqueue() -> _outbox. This is the HTTP
 		// task, so the next handle()/tick() would clear _outbox before draining

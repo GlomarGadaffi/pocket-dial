@@ -414,7 +414,7 @@ function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured=
  }
  setText(t,d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def);
 }
-/* #167: wifiCapable is read from sig.status (applyApCapable in 82-wireless.js). Absent means capable. */
+/* #167: wifiCapable is read from sig.status (82-wireless.js, 27-settings.js). Absent means capable. */
 function fetchCdr(){
  if(document.hidden)return Promise.resolve();
  if(!canWrite()){sig.cdr.set(CDR_OUT);return Promise.resolve();}

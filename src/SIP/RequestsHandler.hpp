@@ -29,6 +29,7 @@
 #include <string_view>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 #include <tuple>
 #include <cstdint>
@@ -2080,11 +2081,11 @@ public:
 	}
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
 	// Test-only (#1112): take a leg's recording buffer away, so startRecording() fails.
-	void dropVoicemailRecordBufForTest(int slot)
+	// The caller owns what it gets back (malloc()ed).
+	uint8_t* takeVoicemailRecordBufForTest(int slot)
 	{
-		if (slot < 0 || slot >= static_cast<int>(POCKETDIAL_MAX_VOICEMAIL_LEGS)) return;
-		std::free(_vmRecordBufs[slot]);
-		_vmRecordBufs[slot] = nullptr;
+		if (slot < 0 || slot >= static_cast<int>(POCKETDIAL_MAX_VOICEMAIL_LEGS)) return nullptr;
+		return std::exchange(_vmRecordBufs[slot], nullptr);
 	}
 #endif
 	// Test-only: deliver one DTMF digit to a retrieval leg exactly the way

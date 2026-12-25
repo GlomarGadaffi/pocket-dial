@@ -475,7 +475,7 @@ class RealManifestTest(unittest.TestCase):
             self.skipTest("web/manifest.txt not present")
         entries = gen.read_manifest(os.path.join(REPO, "web"))
         both = ["10-phones", "15-add", "20-phone", "25-calls", "27-settings", "28-emergency", "30-devices",
-                "40-trunks-numbers", "41-did", "50-routing", "60-call-handling", "61-paging", "70-audio",
+                "40-trunks-numbers", "41-did", "42-sip-trunk", "50-routing", "60-call-handling", "61-paging", "70-audio",
                 "80-security", "82-wireless", "84-updates", "85-backup", "86-wifi", "87-email", "90-console",
                 "95-reset"]
         js = ["00-core", "05-sbc", "08-qr"] + both                          # 08-qr draws; it has no markup
@@ -496,7 +496,10 @@ class RealManifestTest(unittest.TestCase):
         not_sbc = ("POCKETDIAL_PROFILE_SBC", False, True)
         expect = {"app/05-sbc.js": (sbc,), "sections/05-sbc.html": (sbc,),
                   "app/61-paging.js": (paging, not_sbc), "sections/61-paging.html": (paging, not_sbc),
+                  "app/82-wireless.js": (wifi,), "sections/82-wireless.html": (wifi,),
                   "app/86-wifi.js": (wifi,), "sections/86-wifi.html": (wifi,)}
+        trunk = ("POCKETDIAL_HAS_TRUNK", True, False)                       # no trunk code, no /setup/trunk page
+        expect["app/42-sip-trunk.js"] = expect["sections/42-sip-trunk.html"] = (trunk,)
         for name in ("41-did", "50-routing", "60-call-handling"):                   # 3CX owns these under SBC
             expect["app/%s.js" % name] = (not_sbc,)
             expect["sections/%s.html" % name] = (not_sbc,)
@@ -1038,7 +1041,8 @@ class RealGuardedSourcesTest(unittest.TestCase):
     WEB = os.path.join(REPO, "web")
     # the only references unguarded code is allowed to make, behind a typeof check
     ALLOWED = (b'if(typeof chPagingTick==="function")chPagingTick(authed);',
-               b'if(typeof tnDidLoad==="function")tnDidLoad();')
+               b'if(typeof tnDidLoad==="function")tnDidLoad();',
+               b'if(typeof tnTrunkLoad==="function")tnTrunkLoad();')
 
     def setUp(self):
         if not os.path.isfile(os.path.join(self.WEB, "manifest.txt")):
@@ -1084,7 +1088,7 @@ class RealGuardedSourcesTest(unittest.TestCase):
         out = gen.generate(self.WEB, OLD_HEADER)
         self.assertEqual(out.count(IF_PAGING_NOT_SBC.replace(b"PAGING", b"POCKETDIAL_MULTICAST_PAGING")
                                    .replace(b"SBC", b"POCKETDIAL_PROFILE_SBC")), 4)             # 2 defs + 2 entries
-        self.assertEqual(out.count(IF_WIFI.replace(b"HAS_WIFI", b"POCKETDIAL_HAS_WIFI")), 4)
+        self.assertEqual(out.count(IF_WIFI.replace(b"HAS_WIFI", b"POCKETDIAL_HAS_WIFI")), 10)   # 82 (its markup in two halves around 86's) and 86
         self.assertEqual(out.count(b"#if defined(POCKETDIAL_PROFILE_SBC)\n"), 4)   # @only: bare, 2 defs + 2 entries
         self.assertNotIn(b"#if defined(POCKETDIAL_PROFILE_SBC) ||", out)
         unless = out.count(UNLESS_SBC.replace(b"SBC", b"POCKETDIAL_PROFILE_SBC"))
@@ -1092,8 +1096,9 @@ class RealGuardedSourcesTest(unittest.TestCase):
                              if g == (("POCKETDIAL_PROFILE_SBC", False, True),))
         self.assertGreaterEqual(n_unless_parts, 7)                           # 4 fragments + 3 JS files, at least
         self.assertEqual(unless, 2 * n_unless_parts)
-        self.assertEqual(out.count(b"\n#if "), 18 + unless)                 # 12 + 4 (audio) wrappers, the #error belt, the trunk page
-        self.assertEqual(out.count(b"#error"), 1)
+        self.assertEqual(out.count(b"\n#if "), 29 + unless)                 # 18 + 4 (audio) + 4 (SIP trunk) wrappers, 2 #error belts, the trunk page
+        self.assertEqual(out.count(b"#error"), 2)
+        self.assertIn(b"POCKETDIAL_HAS_TRUNK must be defined", out)
         self.assertIn(b"POCKETDIAL_MULTICAST_PAGING must be defined", out)
         self.assertEqual(gen.generate(self.WEB, out), out)
         flat = gen.assemble_spa(self.WEB)
@@ -1124,7 +1129,7 @@ class RealGuardedSourcesTest(unittest.TestCase):
     SBC_STRINGS = (b"Pocket-Dial SBC", b"911 goes out through 3CX", b"SBC mode: host-tested only",
                    b'document.body.classList.add("sbc")')
     # what the ESP build without the profile and the host build keep in each case
-    ESP = ("ESP_PLATFORM", "POCKETDIAL_MULTICAST_PAGING=1")        # the value form's belt demands PAGING on ESP
+    ESP = ("ESP_PLATFORM", "POCKETDIAL_MULTICAST_PAGING=1", "POCKETDIAL_HAS_TRUNK=1")   # the value forms' belts
     SBC = ("POCKETDIAL_PROFILE_SBC",)
 
     def check_profile_page(self, page, defines, want_sbc, marker_count):
@@ -1143,10 +1148,21 @@ class RealGuardedSourcesTest(unittest.TestCase):
 
     def test_the_4_mb_build_leaves_out_the_hold_music_page_and_nothing_else(self):
         out = gen.generate(self.WEB, OLD_HEADER)
-        esp = {"ESP_PLATFORM": 1, "POCKETDIAL_MULTICAST_PAGING": 0}
+        esp = {"ESP_PLATFORM": 1, "POCKETDIAL_MULTICAST_PAGING": 0, "POCKETDIAL_HAS_TRUNK": 1}
         full, small = preprocessed_spa(out, esp), preprocessed_spa(out, dict(esp, POCKETDIAL_NO_SOUND_PAGE=1))
         sections = lambda page: set(re.findall(rb'<section id="([^"]+)"', page))   # noqa: E731
         self.assertEqual(sections(full) - sections(small), {b"sec-audio"})
+        self.assertEqual(small.count(MARKER), 1)
+
+    def test_a_board_without_a_radio_or_trunk_code_links_to_neither_page(self):
+        out = gen.generate(self.WEB, OLD_HEADER)
+        env = {"ESP_PLATFORM": 1, "POCKETDIAL_MULTICAST_PAGING": 0, "POCKETDIAL_HAS_TRUNK": 0}
+        small = preprocessed_spa(out, env)
+        full = preprocessed_spa(out, dict(env, POCKETDIAL_HAS_TRUNK=1, POCKETDIAL_HAS_WIFI=1))
+        for part in (b'href="/setup/trunk"', b"/api/trunk", b'<section id="sec-wireless"', b"function saveApSecurity("):
+            self.assertIn(part, full)
+            self.assertNotIn(part, small)
+        self.assertIn(b'<section id="sec-trunks-numbers"', small)               # 3CX stays: it is the 911 route
         self.assertEqual(small.count(MARKER), 1)
 
     def test_the_real_header_through_gxx_dash_e_carries_the_sbc_copy_on_sbc_builds_alone(self):

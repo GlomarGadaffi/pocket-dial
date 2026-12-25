@@ -47,7 +47,7 @@ if(!ok)tnApplyGate();
 return ok;
 }
 function tnClearViews(){
-["tn-tapi-body","tn-trunk-kv","tn-tapi-secret-state"].forEach(id=>$(id).textContent="");
+["tn-tapi-body","tn-tapi-secret-state"].forEach(id=>$(id).textContent="");
 $("tn-tapi-active").textContent="—";
 $("tn-accept-banner").style.display="none";
 $("tn-tapi-edit-title").textContent="Provider details";
@@ -62,9 +62,9 @@ setMsg("tn-test-result","","");
 function tnLoad(){
 tnApplyGate();
 if(typeof tnDidLoad==="function")tnDidLoad();
+if(typeof tnTrunkLoad==="function")tnTrunkLoad();
 if(!canWrite())return tnClearViews();
 tnFetchSlots(false);
-tnFetchTrunk();
 }
 function tnFetchSlots(keepForm){
 return tnGet("/api/telephony-config",tnSlotMsg,d=>{
@@ -207,21 +207,6 @@ function tnClearSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
 ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Place "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
-}
-function tnFetchTrunk(){
-return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
-}
-function tnKvRow(dl,label,valueEl){
-var row=tnEl("div",0,"kvrow");
-row.append(tnEl("dt",label),tnEl("dd",valueEl));
-dl.append(row);
-}
-function tnRenderTrunk(t){
-var dl=$("tn-trunk-kv");
-dl.textContent="";
-tnKvRow(dl,"Enabled",t.enabled?tnStatusEl("ok","·","On"):tnStatusEl("standby","·","Off"));
-[["Host",t.host],["Port",t.port?""+t.port:""],["Proxy",t.proxyHost?t.proxyHost+(t.proxyPort?":"+t.proxyPort:""):""],["From user",t.fromUser],["Caller ID",t.callerId],["Username",t.authUser]].forEach(p=>tnKvRow(dl,p[0],tnText(p[1]||"Not set")));
-tnKvRow(dl,"Password",t.hasPassword?tnStatusEl("ok","·","Stored"):tnStatusEl("standby","·","Not set"));
 }
 store.effect(()=>{
 sig.admin.get();

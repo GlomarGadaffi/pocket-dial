@@ -1088,7 +1088,7 @@ TEST(VoicemailDivert, ARecordingThatCannotStartEndsTheCallInsteadOfRetrying)
 	}
 	ASSERT_EQ(handler.voicemailLegStateForTest(slot), VoicemailLeg::State::PlaybackDone);
 
-	handler.dropVoicemailRecordBufForTest(slot);
+	std::free(handler.takeVoicemailRecordBufForTest(slot));
 	sent.clear();
 	testing::internal::CaptureStderr();
 	handler.sweepVoicemailLegsForTest();

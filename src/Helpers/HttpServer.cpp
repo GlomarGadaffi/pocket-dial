@@ -8602,19 +8602,9 @@ static const char* phoneBookError(PhoneBook::Status status, int& code)
 
 void HttpServer::sendApiPhones(int sock)
 {
-	std::atomic<bool>* busy = nullptr;
-	char* buf = leaseStatusBuf(busy);
-	if (buf == nullptr)
-	{
-		sendResponse(sock, 503, "Service Unavailable", "application/json", "{\"error\":\"no status buffer\"}");
-		return;
-	}
-	struct Release
-	{
-		std::atomic<bool>* f;
-		~Release() { f->store(false, std::memory_order_release); }
-	} release{busy};   // held until the send below has finished reading buf
-	JsonOut json{buf, (std::min)(_statusCap, kStatusBufBytes)};
+	StatusLease lease;
+	if (!leaseOrRefuse(sock, lease)) return;
+	JsonOut json{lease.buf, statusCap()};
 	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
 	PhoneBook::Phone p{};
 	json.s("{\"phones\":[");
@@ -8627,12 +8617,7 @@ void HttpServer::sendApiPhones(int sock)
 			.s(",\"outside\":").b(p.outside != 0).s("}");
 	}
 	json.s("]}");
-	if (json.full)
-	{
-		sendResponse(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"too large\"}");
-		return;
-	}
-	sendResponse(sock, 200, "OK", "application/json", std::string_view(buf, json.len));
+	sendLeasedJson(sock, json.full, std::string_view(lease.buf, json.len));
 }
 
 void HttpServer::sendApiPhonePut(int sock, const std::string& body)
@@ -8767,6 +8752,7 @@ void HttpServer::sendApiPhonePassword(int sock, const std::string& body)
 	}
 	RequestsHandler* handler = phoneSystem(sock);
 	if (handler == nullptr) return;
+	SetupLink::drop(ext);   // before the new password exists, so no old link can hand it out
 	const auto done = handler->changePhonePassword(ext, password);
 	if (done == RequestsHandler::PhoneEdit::Done || done == RequestsHandler::PhoneEdit::PasswordNotAsked ||
 		done == RequestsHandler::PhoneEdit::PasswordNotErased)
@@ -8887,29 +8873,32 @@ void HttpServer::sendSetupLink(int sock, const HttpRequest& req)
 		(handler != nullptr && handler->isPasswordAsked(ext.data()))))
 	{
 		ha1 = SipSecretStore::getHa1(ext.data()).value_or(std::string{});
+		// The password may have changed since the link was checked; the link died before it did.
+		if (!SetupLink::find(token, std::chrono::steady_clock::now(), ext))
+		{
+			sendResponse(sock, 404, "Not Found", "text/html; charset=utf-8", SetupLink::gonePage());
+			return;
+		}
 	}
 
-	std::atomic<bool>* busy = nullptr;
-	char* buf = leaseStatusBuf(busy);
-	if (buf == nullptr)
+	StatusLease lease;
+	lease.buf = leaseStatusBuf(lease.busy);
+	if (lease.buf == nullptr)
 	{
+		_statusRefusals.fetch_add(1, std::memory_order_relaxed);
 		sendResponse(sock, 503, "Service Unavailable", "text/plain", "Busy. Try again.");
 		return;
 	}
-	struct Release
-	{
-		std::atomic<bool>* f;
-		~Release() { f->store(false, std::memory_order_release); }
-	} release{busy};
 	const SetupLink::Page page{ext.data(), phone.name, address, host, token, ha1, SipSecretStore::kRealm};
-	const std::size_t cap = (std::min)(_statusCap, kStatusBufBytes);
-	const std::size_t n = settings ? SetupLink::writeSettings(buf, cap, page) : SetupLink::writePage(buf, cap, page);
+	const std::size_t n = settings ? SetupLink::writeSettings(lease.buf, statusCap(), page)
+	                               : SetupLink::writePage(lease.buf, statusCap(), page);
 	if (n == 0)
 	{
+		_statusRefusals.fetch_add(1, std::memory_order_relaxed);
 		sendResponse(sock, 500, "Internal Server Error", "text/plain", "This page did not fit. Try again.");
 		return;
 	}
-	sendResponse(sock, 200, "OK", settings ? "application/xml" : "text/html; charset=utf-8", std::string_view(buf, n));
+	sendResponse(sock, 200, "OK", settings ? "application/xml" : "text/html; charset=utf-8", std::string_view(lease.buf, n));
 }
 
 void HttpServer::sendApiMohPreview(int sock, const std::string& body)

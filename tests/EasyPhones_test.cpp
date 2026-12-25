@@ -931,6 +931,31 @@ TEST_F(EasyPhones, ADeadSetupLinkSaysSoInPlainWords)
 	}
 }
 
+// The link dies before the new password is stored, not after: a refused change shows the order.
+TEST_F(EasyPhones, ASetupLinkEndsBeforeThePasswordChanges)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	handler->setRegistrarMode(RequestsHandler::RegistrarMode::Secure);
+	const std::string path = between(bodyOf(http("POST", "/api/phones/code", "extension=101")), "{\"path\":\"", "\"");
+	ASSERT_EQ(status(http("GET", path)), 200);
+	ASSERT_EQ(post("/api/phones/password", "extension=101&password="), 409) << "every phone needs a password";
+	EXPECT_EQ(status(http("GET", path + ".xml")), 404);
+}
+
+TEST_F(EasyPhones, ARefusalForLackOfABufferIsCounted)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	const std::string path = between(bodyOf(http("POST", "/api/phones/code", "extension=101")), "{\"path\":\"", "\"");
+	const auto before = server->statusRefusals();
+	server->setStatusBufsBusyForTest(true);
+	EXPECT_EQ(status(http("GET", "/api/phones")), 503);
+	EXPECT_EQ(status(http("GET", path + ".xml")), 503);
+	server->setStatusBufsBusyForTest(false);
+	EXPECT_EQ(server->statusRefusals(), before + 2);
+	EXPECT_EQ(status(http("GET", "/api/phones")), 200);
+	EXPECT_EQ(status(http("GET", path + ".xml")), 200);
+}
+
 TEST_F(EasyPhones, TheRequestLogNeverNamesASetupLink)
 {
 	char label[48];

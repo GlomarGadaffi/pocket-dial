@@ -30,6 +30,8 @@ app/30-devices.js
 app/40-trunks-numbers.js
 @unless POCKETDIAL_PROFILE_SBC
 app/41-did.js
+@if POCKETDIAL_HAS_TRUNK!=0
+app/42-sip-trunk.js
 @unless POCKETDIAL_PROFILE_SBC
 app/50-routing.js
 @unless POCKETDIAL_PROFILE_SBC
@@ -41,6 +43,7 @@ app/61-paging.js
 @unless POCKETDIAL_NO_SOUND_PAGE
 app/70-audio.js
 app/80-security.js
+@if POCKETDIAL_HAS_WIFI
 app/82-wireless.js
 app/84-updates.js
 app/85-backup.js
@@ -64,6 +67,8 @@ sections/30-devices.html
 sections/40-trunks-numbers.html
 @unless POCKETDIAL_PROFILE_SBC
 sections/41-did.html
+@if POCKETDIAL_HAS_TRUNK!=0
+sections/42-sip-trunk.html
 @unless POCKETDIAL_PROFILE_SBC
 sections/50-routing.html
 @unless POCKETDIAL_PROFILE_SBC
@@ -75,6 +80,7 @@ sections/61-paging.html
 @unless POCKETDIAL_NO_SOUND_PAGE
 sections/70-audio.html
 sections/80-security.html
+@if POCKETDIAL_HAS_WIFI
 sections/82-wireless.html
 sections/84-updates.html
 sections/85-backup.html

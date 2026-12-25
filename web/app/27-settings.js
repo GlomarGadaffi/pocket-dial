@@ -42,7 +42,7 @@ function setRender(){
   setVal("set-groups",canWrite()&&groups?groups+(groups===1?" group":" groups"):"");
   setVal("set-version",String(d.version||"").split("-")[0]);
   setVal("set-health",bad.length?"Needs a look":"All good",bad.length?"bad":"");
-  $("set-wifi-line").hidden=d.wifiCapable===false;
+  if($("set-wifi-line"))$("set-wifi-line").hidden=d.wifiCapable===false;
   setVal("set-wifi",setExtra.ap===undefined?"":setExtra.ap?"Locked":"Open",setExtra.ap===false?"bad":"");
   setVal("set-join",setExtra.mode==="learn"?"New phones welcome":setExtra.mode==="secure"?"Only with a password":"");
 }

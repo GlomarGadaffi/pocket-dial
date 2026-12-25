@@ -242,6 +242,49 @@ TEST(AnchorInboundDeregister, TheDeferredReleaseHappensOnceTheCallbackIsAnswered
 	}
 }
 
+// The same handset removed on the phones page (or force-disconnected): refused, changing
+// nothing, and its answer still takes the callback.
+TEST(AnchorInboundDeregister, APhoneRingingForAPsapCallbackCannotBeRemoved)
+{
+	for (const bool two : { true, false })
+	{
+		SCOPED_TRACE(two);
+		RingAll r;
+		ASSERT_NO_FATAL_FAILURE(r.ring(/*psap=*/true, two));
+
+		EXPECT_EQ(r.handler.removePhone("106"), RequestsHandler::PhoneEdit::OnEmergencyCall);
+		EXPECT_FALSE(r.handler.forceDisconnect("106"));
+		r.handler.forceNextTickForTest();
+		r.handler.tick();
+		EXPECT_EQ(r.cancelsTo(kHs1Ip), 0u);
+		EXPECT_EQ(r.loop->dropCallCount(), r.dropsBefore);
+		EXPECT_TRUE(r.bound("106"));
+
+		r.answer("106", kHs1Ip, r.fork106);
+		EXPECT_EQ(r.session->getState(), Session::State::Connected) << "whoever picked up hears nothing";
+		ASSERT_TRUE(r.session->getDest());
+		EXPECT_EQ(r.session->getDest()->getNumber(), "106");
+	}
+}
+
+// Ringing for an ordinary call, it is removed: it stops ringing, the others ring on.
+TEST(AnchorInboundDeregister, ARemovedPhoneStopsRingingForAnOrdinaryCall)
+{
+	RingAll r;
+	ASSERT_NO_FATAL_FAILURE(r.ring(/*psap=*/false, /*two=*/true));
+
+	EXPECT_EQ(r.handler.removePhone("106"), RequestsHandler::PhoneEdit::Done);
+	r.handler.forceNextTickForTest();
+	r.handler.tick();
+
+	EXPECT_EQ(r.cancelsTo(kHs1Ip), 1u) << "the removed phone rings on";
+	EXPECT_EQ(r.cancelsTo(kHs2Ip), 0u);
+	ASSERT_EQ(r.session->getPendingTargets().size(), 1u) << "a removed phone is still a pending target";
+	r.answer("107", kHs2Ip, r.fork107);
+	ASSERT_EQ(r.session->getState(), Session::State::Connected);
+	EXPECT_EQ(r.session->getDest()->getNumber(), "107");
+}
+
 // The deferred handset that answers after it re-registers binds to the call.
 TEST(AnchorInboundDeregister, ADeferredHandsetThatAnswersBindsToTheCallback)
 {
