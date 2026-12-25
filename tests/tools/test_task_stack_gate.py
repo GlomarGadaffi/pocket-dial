@@ -1233,8 +1233,8 @@ class Gate(unittest.TestCase):
                 ("sip_server_task", "main/esp_main.cpp"): 9616,
                 ("sip_server_task", "main/esp_main_display.cpp"): 9632,
                 ("tel_ctl", "main/esp_main_display.cpp"): 12832,
-                ("tel_ctl", "main/esp_main_eth_lan8720.cpp@constrained"): 12096,
-                ("sip_server", "main/esp_main_eth_lan8720.cpp@constrained"): 9264}
+                ("tel_ctl", "main/esp_main_eth_lan8720.cpp@constrained"): 11888,
+                ("sip_server", "main/esp_main_eth_lan8720.cpp@constrained"): 9056}
         for (name, image), cap in want.items():
             with self.subTest(name=name, image=image):
                 rows = kf[name] if isinstance(kf[name], list) else [kf[name]]

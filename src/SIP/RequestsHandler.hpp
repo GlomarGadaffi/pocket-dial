@@ -1582,6 +1582,9 @@ private:
 	bool provesPassword(std::string_view extension) const;
 	enum class EndCalls : uint8_t { HangUp, Release, RemovePhone };
 	PhoneEdit endCallsOf(const std::string& extension, EndCalls how);
+	// endCallsOf()'s first and last steps; _mutex held.
+	PhoneEdit endEstablishedCallsOf(const std::string& extension, EndCalls how);
+	void finishEndCallsOf(const std::string& extension, bool release);
 	bool ringTestLive() const { return _mohPreview.active && _mohPreview.echo && !_mohPreview.cancelled; }
 	// True when callID is the MoH preview's own dialog. Mirrors
 	// RegisterBeeper::ownsCallID: both are server-originated UACs with no

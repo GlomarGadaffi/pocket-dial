@@ -10529,166 +10529,175 @@ RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extens
 {
 	const bool release = how != EndCalls::HangUp;
 	std::vector<std::pair<bool, std::string>> localLogs;
+	PhoneEdit done;
 	{
-		std::unique_lock<pd::TimedMutex> lock(_mutex);
-		if (how == EndCalls::RemovePhone && isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
-		queueLog((release ? "Admin: force-disconnecting extension " : "Admin: hanging up extension ") + extension);
-		// Issue #228: tear down every dialog this extension is on the way every
-		// other server-initiated teardown does — BYE the phones, THEN endCall().
-		//
-		// Until this landed the loop below erased the Session and released its
-		// pool slot inline and sent nothing, so the far-end phone (and the killed
-		// extension's own handset) kept a call the PBX had already forgotten: P2P
-		// media carried on, and the phones only found out when one of them hung
-		// up locally into a 481. The inline erase also skipped everything
-		// endCall() owns besides the session map — the DTMF accumulator, the
-		// transaction-layer slots for the Call-ID, the park orbit, the conference
-		// leg and the CDR record — so a killed call never produced a CDR entry.
-		//
-		// Shape mirrors sweepSessionTimers(): one server BYE per leg, addressed
-		// with the dialog From/To captured at connect, then endCall() for the
-		// rest. Both legs get one — the admin killed the CALL, and the killed
-		// extension's handset has just as little way to learn that as its peer.
-		//
-		// Thread rule: /api/kill reaches here from the HTTP task, not the SIP
-		// receive thread, so the BYEs go to _asyncOutbox. handle()/tick() clear
-		// _outbox at the start of every pass; a push there from this thread
-		// would race that clear and be silently dropped. drainOutbox() merges
-		// _asyncOutbox on the SIP thread's next pass.
-		//
-		// A phone that rings for a PSAP callback is on that call too, though it is neither its
-		// src nor its dest. Released, its answer would be ignored: silence for whoever picks up.
-		if (release && extensionHoldsEmergency(extension))
-		{
-			queueLog("Admin: refused to release extension " + extension + ": an emergency call needs it", true);
-			localLogs = std::move(_logQueue);
-			_logQueue.clear();
-			lock.unlock();
-			printLogs(localLogs);
-			return PhoneEdit::OnEmergencyCall;
-		}
-		// Collect first, then act: endCall() erases from _sessions, so it cannot
-		// run inside an iteration over that map.
-		std::vector<std::string> involved;
-		for (const auto& [callID, session] : _sessions)
-		{
-			if ((session->getSrc()  && session->getSrc()->getNumber()  == extension) ||
-				(session->getDest() && session->getDest()->getNumber() == extension))
-			{
-				involved.push_back(callID);
-			}
-		}
-		// Issue #714 (desmo): an admin kill never ends a 911/933 call, and it does not
-		// half-kill one either: releasing the registration below would blank the
-		// number the emergency call's BYE and CDR still read. The whole request is
-		// refused, changing nothing, and /api/kill answers 409.
-		for (const auto& callID : involved)
-		{
-			auto it = _sessions.find(callID);
-			if (it != _sessions.end() && pairHasEmergency(it->second))
-			{
-				queueLog("Admin: refused to end the calls of extension " + extension +
-				         ": it is on an emergency call", true);
-				localLogs = std::move(_logQueue);
-				_logQueue.clear();
-				lock.unlock();
-				printLogs(localLogs);
-				return PhoneEdit::OnEmergencyCall;
-			}
-		}
-		if (how == EndCalls::RemovePhone && PhoneBook::remove(extension) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
-		const std::string killReason = "extension " + extension + " was " + (release ? "force-disconnected" : "hung up") + " by admin";
-		for (const auto& callID : involved)
-		{
-			auto it = _sessions.find(callID);
-			if (it == _sessions.end()) continue;
-			auto session = it->second;
-#if POCKETDIAL_TRUNK_INBOUND
-			if (isTrunkInbound(*session))   // #398: the handset is dest, src has no address
-			{
-				endTrunkInboundCall(callID, session, _asyncOutbox, killReason);
-				continue;
-			}
-#endif
-			auto src  = session->getSrc();
-			auto dest = session->getDest();
-			const std::string& dFrom = session->getDialogFrom();
-			const std::string& dTo   = session->getDialogTo();
-
-			// Same #72 guard as the session-timer reaper: a BYE with an empty
-			// From or To is malformed and phones drop it. A dialog that never
-			// reached Connected (still ringing) has no To-tag yet and gets no
-			// BYE — endCall() below still clears it server-side, as before.
-			// Issue #422: same relayed-dialog CSeq rule as the session-timer reaper.
-			const uint32_t byeCSeq = session->nextServerCSeq();
-			if (src && !dFrom.empty() && !dTo.empty())
-			{
-				auto b = buildServerBye(src->getNumber(), src->getAddress(), callID, dTo, dFrom, byeCSeq);
-				if (b) _asyncOutbox.emplace_back(src->getAddress(), std::move(b));
-			}
-			// A virtual-extension leg (777 echo, 440 tone, 888 conference, 555 anchor, or a
-			// trunk call's stand-in "trunk" peer, #795) has no second phone: its
-			// "dest" is a stand-in SipClient carrying the CALLER's own address (see
-			// onReinvite()'s note), so a BYE to it would reach the caller a second
-			// time with the tags reversed. The PBX is the UAS on that leg, and the
-			// src BYE above already ends it; the carrier leg is endCall()'s.
-			const std::string destNum = dest ? dest->getNumber() : "";
-			// #800: a 997 page is one too, recognised by its own dialog.
-			// #1123: a spliced session's dest is a stand-in for the OTHER session's
-			// phone, which holds a different Call-ID: that phone is BYEd below.
-			const bool paired = isSplicedPair(session);
-			const bool destIsVirtual = destNum == "777" || destNum == "440" ||
-			                           destNum == ConferenceRoom::EXT ||
-			                           destNum == kAnchorCallExt || session->isTrunk() ||
-			                           isMulticastPageCall(callID) || paired;
-			if (dest && !destIsVirtual && !dFrom.empty() && !dTo.empty())
-			{
-				auto b = buildServerBye(dest->getNumber(), dest->getAddress(), callID, dFrom, dTo, byeCSeq);
-				if (b) _asyncOutbox.emplace_back(dest->getAddress(), std::move(b));
-			}
-			session->noteServerCSeq(byeCSeq);
-			if (paired) endSplicePeer(session, _asyncOutbox, killReason);
-			endCall(callID,
-			        src  ? src->getNumber()  : "",
-			        dest ? dest->getNumber() : "",
-			        killReason);
-		}
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		done = endEstablishedCallsOf(extension, how);
 		// Calls that only ring this phone (a group, a hunt, an inbound call, a caller waiting):
-		// stop its ringing while its address is known. The others ring on.
-		if (release) endClientCalls(extension, killReason);
-		// Issue #714: endCall()'s trunk branch calls _sipTrunk.hangup(), which
-		// hands the carrier BYE to PbxEnv::enqueue() -> _outbox. This is the HTTP
-		// task, so the next handle()/tick() would clear _outbox before draining
-		// it and the carrier would never be told (it kept the leg and billing;
-		// a 911 killed here left the PSAP on dead air). Same thread rule as the
-		// handset BYEs above: hand it to _asyncOutbox, which drainOutbox()
-		// merges on the SIP thread's next pass.
-		for (auto& e : _outbox) _asyncOutbox.push_back(std::move(e));
-		_outbox.clear();
-		// A ring test or hold-music preview is no Session, so nothing above ended it. Left
-		// alone, the next phone on this number would be told it had already answered.
-		if (release && _mohPreview.extension == extension) stopMohPreviewLocked();
-		if (release && _ringTest.extension == extension) _ringTest.state = RingState::Idle;
-		// Release the registration LAST. SipClient::release() clears the number,
-		// and the Session's src/dest point at this same pool object — releasing
-		// first (as this function used to) blanked the number before the
-		// involvement check above ever ran, so no session matched and nothing
-		// was torn down at all. The BYE Request-URIs and the CDR src/dest read
-		// the number too.
-		for (auto& client : _clientPool)
-		{
-			if (release && client->getNumber() == extension)
-			{
-				client->release();
-				break;
-			}
-		}
+		// stop its ringing while its address is known. The others ring on. Called from here, not
+		// from the function above, so that its frame is off this 4 KB stack by now.
+		if (done == PhoneEdit::Done && release) endClientCalls(extension, "force-disconnected by admin");
+		if (done == PhoneEdit::Done) finishEndCallsOf(extension, release);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
-
 	printLogs(localLogs);
+	return done;
+}
+
+// Not inlined: endCallsOf() runs on the web request's 4 KB stack, and this frame must be gone before it goes on.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+RequestsHandler::PhoneEdit RequestsHandler::endEstablishedCallsOf(const std::string& extension, EndCalls how)
+{
+	const bool release = how != EndCalls::HangUp;
+	if (how == EndCalls::RemovePhone && isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
+	queueLog((release ? "Admin: force-disconnecting extension " : "Admin: hanging up extension ") + extension);
+	// Issue #228: tear down every dialog this extension is on the way every
+	// other server-initiated teardown does — BYE the phones, THEN endCall().
+	//
+	// Until this landed the loop below erased the Session and released its
+	// pool slot inline and sent nothing, so the far-end phone (and the killed
+	// extension's own handset) kept a call the PBX had already forgotten: P2P
+	// media carried on, and the phones only found out when one of them hung
+	// up locally into a 481. The inline erase also skipped everything
+	// endCall() owns besides the session map — the DTMF accumulator, the
+	// transaction-layer slots for the Call-ID, the park orbit, the conference
+	// leg and the CDR record — so a killed call never produced a CDR entry.
+	//
+	// Shape mirrors sweepSessionTimers(): one server BYE per leg, addressed
+	// with the dialog From/To captured at connect, then endCall() for the
+	// rest. Both legs get one — the admin killed the CALL, and the killed
+	// extension's handset has just as little way to learn that as its peer.
+	//
+	// Thread rule: /api/kill reaches here from the HTTP task, not the SIP
+	// receive thread, so the BYEs go to _asyncOutbox. handle()/tick() clear
+	// _outbox at the start of every pass; a push there from this thread
+	// would race that clear and be silently dropped. drainOutbox() merges
+	// _asyncOutbox on the SIP thread's next pass.
+	//
+	// A phone that rings for a PSAP callback is on that call too, though it is neither its
+	// src nor its dest. Released, its answer would be ignored: silence for whoever picks up.
+	if (release && extensionHoldsEmergency(extension))
+	{
+		queueLog("Admin: refused to release extension " + extension + ": an emergency call needs it", true);
+		return PhoneEdit::OnEmergencyCall;
+	}
+	// Collect first, then act: endCall() erases from _sessions, so it cannot
+	// run inside an iteration over that map.
+	std::vector<std::string> involved;
+	for (const auto& [callID, session] : _sessions)
+	{
+		if ((session->getSrc()  && session->getSrc()->getNumber()  == extension) ||
+			(session->getDest() && session->getDest()->getNumber() == extension))
+		{
+			involved.push_back(callID);
+		}
+	}
+	// Issue #714 (desmo): an admin kill never ends a 911/933 call, and it does not
+	// half-kill one either: releasing the registration below would blank the
+	// number the emergency call's BYE and CDR still read. The whole request is
+	// refused, changing nothing, and /api/kill answers 409.
+	for (const auto& callID : involved)
+	{
+		auto it = _sessions.find(callID);
+		if (it != _sessions.end() && pairHasEmergency(it->second))
+		{
+			queueLog("Admin: refused to end the calls of extension " + extension +
+			         ": it is on an emergency call", true);
+			return PhoneEdit::OnEmergencyCall;
+		}
+	}
+	if (how == EndCalls::RemovePhone && PhoneBook::remove(extension) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
+	const std::string killReason = "extension " + extension + " was " + (release ? "force-disconnected" : "hung up") + " by admin";
+	for (const auto& callID : involved)
+	{
+		auto it = _sessions.find(callID);
+		if (it == _sessions.end()) continue;
+		auto session = it->second;
+#if POCKETDIAL_TRUNK_INBOUND
+		if (isTrunkInbound(*session))   // #398: the handset is dest, src has no address
+		{
+			endTrunkInboundCall(callID, session, _asyncOutbox, killReason);
+			continue;
+		}
+#endif
+		auto src  = session->getSrc();
+		auto dest = session->getDest();
+		const std::string& dFrom = session->getDialogFrom();
+		const std::string& dTo   = session->getDialogTo();
+
+		// Same #72 guard as the session-timer reaper: a BYE with an empty
+		// From or To is malformed and phones drop it. A dialog that never
+		// reached Connected (still ringing) has no To-tag yet and gets no
+		// BYE — endCall() below still clears it server-side, as before.
+		// Issue #422: same relayed-dialog CSeq rule as the session-timer reaper.
+		const uint32_t byeCSeq = session->nextServerCSeq();
+		if (src && !dFrom.empty() && !dTo.empty())
+		{
+			auto b = buildServerBye(src->getNumber(), src->getAddress(), callID, dTo, dFrom, byeCSeq);
+			if (b) _asyncOutbox.emplace_back(src->getAddress(), std::move(b));
+		}
+		// A virtual-extension leg (777 echo, 440 tone, 888 conference, 555 anchor, or a
+		// trunk call's stand-in "trunk" peer, #795) has no second phone: its
+		// "dest" is a stand-in SipClient carrying the CALLER's own address (see
+		// onReinvite()'s note), so a BYE to it would reach the caller a second
+		// time with the tags reversed. The PBX is the UAS on that leg, and the
+		// src BYE above already ends it; the carrier leg is endCall()'s.
+		const std::string destNum = dest ? dest->getNumber() : "";
+		// #800: a 997 page is one too, recognised by its own dialog.
+		// #1123: a spliced session's dest is a stand-in for the OTHER session's
+		// phone, which holds a different Call-ID: that phone is BYEd below.
+		const bool paired = isSplicedPair(session);
+		const bool destIsVirtual = destNum == "777" || destNum == "440" ||
+		                           destNum == ConferenceRoom::EXT ||
+		                           destNum == kAnchorCallExt || session->isTrunk() ||
+		                           isMulticastPageCall(callID) || paired;
+		if (dest && !destIsVirtual && !dFrom.empty() && !dTo.empty())
+		{
+			auto b = buildServerBye(dest->getNumber(), dest->getAddress(), callID, dFrom, dTo, byeCSeq);
+			if (b) _asyncOutbox.emplace_back(dest->getAddress(), std::move(b));
+		}
+		session->noteServerCSeq(byeCSeq);
+		if (paired) endSplicePeer(session, _asyncOutbox, killReason);
+		endCall(callID,
+		        src  ? src->getNumber()  : "",
+		        dest ? dest->getNumber() : "",
+		        killReason);
+	}
 	return PhoneEdit::Done;
+}
+
+void RequestsHandler::finishEndCallsOf(const std::string& extension, bool release)
+{
+	// Issue #714: endCall()'s trunk branch calls _sipTrunk.hangup(), which
+	// hands the carrier BYE to PbxEnv::enqueue() -> _outbox. This is the HTTP
+	// task, so the next handle()/tick() would clear _outbox before draining
+	// it and the carrier would never be told (it kept the leg and billing;
+	// a 911 killed here left the PSAP on dead air). Same thread rule as the
+	// handset BYEs above: hand it to _asyncOutbox, which drainOutbox()
+	// merges on the SIP thread's next pass.
+	for (auto& e : _outbox) _asyncOutbox.push_back(std::move(e));
+	_outbox.clear();
+	// A ring test or hold-music preview is no Session, so nothing above ended it. Left
+	// alone, the next phone on this number would be told it had already answered.
+	if (release && _mohPreview.extension == extension) stopMohPreviewLocked();
+	if (release && _ringTest.extension == extension) _ringTest.state = RingState::Idle;
+	// Release the registration LAST. SipClient::release() clears the number,
+	// and the Session's src/dest point at this same pool object — releasing
+	// first (as this function used to) blanked the number before the
+	// involvement check above ever ran, so no session matched and nothing
+	// was torn down at all. The BYE Request-URIs and the CDR src/dest read
+	// the number too.
+	for (auto& client : _clientPool)
+	{
+		if (release && client->getNumber() == extension)
+		{
+			client->release();
+			break;
+		}
+	}
 }
 
 uint64_t RequestsHandler::getPacketsProcessed() const
