@@ -112,6 +112,9 @@ namespace sipwire
 	// far end holds the stream. Used by the park hold answer and by the register
 	// beep INVITE — they must not drift apart, or a phone that tolerates one
 	// would choke on the other.
+	// Nothing listens on the port: a=inactive means no media either way. It is a
+	// high one because some Wi-Fi gear drops any SIP message whose SDP names an
+	// audio port below 1024, so with the customary 9 neither message arrived (#1171).
 	inline std::string makeInactiveHoldSdp(const std::string& localIp)
 	{
 		return
@@ -120,7 +123,7 @@ namespace sipwire
 			"s=pocket-dial\r\n"
 			"c=IN IP4 " + localIp + "\r\n"
 			"t=0 0\r\n"
-			"m=audio 9 RTP/AVP 0\r\n"
+			"m=audio 30000 RTP/AVP 0\r\n"
 			"a=inactive\r\n";
 	}
 

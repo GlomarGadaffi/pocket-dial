@@ -254,6 +254,43 @@ TEST(GroupInDialog, RingGroupCancelWhileRingingReachesEveryRingingMember)
 	EXPECT_FALSE(f.handler.getSession("Call-ID: gid-4").has_value());
 }
 
+// #1173: the caller is told too. Its CANCEL gets 200 and its INVITE 487 (RFC 3261 s9.2), with
+// the same To tag; without them the phone resends the CANCEL, draws a 404 and waits on its timer.
+TEST(GroupInDialog, RingGroupCancelWhileRingingAnswersTheCaller)
+{
+	Fixture f;
+	f.handler.setRingGroup("600", "101,102", "ringall");
+	f.handler.handle(makeInvite("600", "gid-1173"));
+	f.sent.clear();
+
+	f.handler.handle(makeCancel("600", "gid-1173"));
+
+	std::string ok, terminated;
+	for (const auto& [to, msg] : f.sent)
+	{
+		if (to.sin_addr.s_addr != addrFor(kCallerIp).sin_addr.s_addr) continue;
+		const std::string raw = msg->toString();
+		std::string* const slot = raw.rfind("SIP/2.0 200 ", 0) == 0 ? &ok
+			: raw.rfind("SIP/2.0 487 ", 0) == 0 ? &terminated : nullptr;
+		ASSERT_NE(slot, nullptr) << raw;
+		EXPECT_TRUE(slot->empty()) << "one of each, no more: " << raw;
+		*slot = raw;
+	}
+	ASSERT_FALSE(ok.empty()) << "the CANCEL must be answered 200";
+	ASSERT_FALSE(terminated.empty()) << "the INVITE must be answered 487";
+	EXPECT_NE(ok.find("CSeq: 1 CANCEL"), std::string::npos) << ok;
+	EXPECT_NE(terminated.find("CSeq: 1 INVITE"), std::string::npos) << terminated;
+	EXPECT_NE(terminated.find("branch=z9hG4bKgid-1173"), std::string::npos) << terminated;
+	const auto toTag = [](const std::string& raw) {
+		const size_t to = raw.find("\r\nTo: ");
+		const std::string line = raw.substr(to + 2, raw.find("\r\n", to + 2) - to - 2);
+		const size_t tag = line.find(";tag=");
+		return tag == std::string::npos ? std::string() : line.substr(tag + 5);
+	};
+	EXPECT_FALSE(toTag(ok).empty()) << ok;
+	EXPECT_EQ(toTag(ok), toTag(terminated));
+}
+
 // A real zone (981): BYE and CANCEL already worked on the To literal; its ACK did not.
 TEST(GroupInDialog, PageZoneCallersAckReachesTheAnsweringMember)
 {

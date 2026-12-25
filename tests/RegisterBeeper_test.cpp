@@ -55,6 +55,10 @@ TEST(RegisterBeeper, AnsweredBeepAcksAndByesWithWellFormedHeaders)
 	const std::string invite = env.sentRaw(0);
 	EXPECT_EQ(invite.rfind("INVITE sip:101@192.168.1.50:5060", 0), 0u) << invite;
 	EXPECT_NE(invite.find("a=inactive"), std::string::npos) << invite;
+	// #1171: some Wi-Fi gear drops a SIP message whose SDP names an audio port below 1024.
+	const size_t audio = invite.find("m=audio ");
+	ASSERT_NE(audio, std::string::npos) << invite;
+	EXPECT_GE(std::stoi(invite.substr(audio + 8)), 1024) << invite;
 
 	const std::string callId = callIdOf(invite);
 	ASSERT_FALSE(callId.empty());
