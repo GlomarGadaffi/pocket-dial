@@ -458,6 +458,9 @@ private:
 	void sendApiForward(int sock, const std::string& body);
 
 	// The phones page (docs/plans/2026-12-24-easy-ui.md).
+	// Both are off handleClient's own frame, which the config import runs on top of.
+	bool answerConnectionCheck(int sock, const HttpRequest& req);   // true: answered
+	bool routePhones(int sock, const HttpRequest& req);             // true: one of the routes below
 	void sendApiPhones(int sock);
 	void sendApiPhonePut(int sock, const std::string& body);
 	void sendApiPhoneRemove(int sock, const std::string& body);
@@ -469,6 +472,7 @@ private:
 	void sendSetupLink(int sock, const HttpRequest& req);   // GET /p/<token>[.xml]: the token is the credential
 	// The `extension` parameter, once it can be a phone; otherwise answers 400 and returns empty.
 	std::string phoneParam(int sock, const std::string& body, bool adding);
+	RequestsHandler* phoneSystem(int sock);
 	std::string ownAddress() const;    // what a phone on the network reaches this box by
 	std::string ownHttpHost() const;   // the same, with the port when it is not 80
 	void sendApiGroup(int sock, const std::string& body);

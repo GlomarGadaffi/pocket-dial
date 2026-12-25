@@ -7,10 +7,13 @@
 
 #include "ResetGuard.hpp"   // #450: no recording reaches the card once a reset began
 
+#if !defined(_WIN32)
+#include <cerrno>
+#include <dirent.h>     // wipe() (#450) and eraseMailbox(): opendir/readdir
+#include <unistd.h>     // the same two: rmdir
+#endif
 #if defined(PD_ETH_HAS_SD)
-#include <dirent.h>     // wipe(): opendir/readdir (#450)
 #include <sys/stat.h>
-#include <unistd.h>     // wipe(): rmdir (#450)
 #include "PoolConfig.hpp"
 #endif
 
@@ -199,12 +202,52 @@ size_t listIndexFile(std::FILE* f, MessageInfo* out, size_t maxCount)
 	return count;
 }
 
+#if !defined(_WIN32)
+MailboxErase eraseMailbox(const char* root, const char* extension, size_t maxFiles)
+{
+	if (extension[0] == '\0' || extension[0] == '.' || std::strchr(extension, '/') != nullptr) return MailboxErase::Failed;
+
+	// No snprintf: this runs on a connection thread's small stack.
+	char path[160];
+	size_t len = 0;
+	const auto append = [&path, &len](const char* part) {
+		const size_t n = std::strlen(part);
+		if (n >= sizeof(path) - len) return false;
+		std::memcpy(path + len, part, n + 1);
+		len += n;
+		return true;
+	};
+	if (!append(root) || !append("/") || !append(extension)) return MailboxErase::Failed;
+	const size_t dirLen = len;
+	if (!append("/index.csv")) return MailboxErase::Failed;
+	if (std::remove(path) != 0 && errno != ENOENT) return MailboxErase::Failed;
+	path[dirLen] = '\0';
+
+	DIR* dir = ::opendir(path);
+	if (dir == nullptr) return errno == ENOENT ? MailboxErase::Done : MailboxErase::Failed;
+	bool failed = false;
+	size_t seen = 0;
+	const struct dirent* f = nullptr;
+	while (seen < maxFiles && (f = ::readdir(dir)) != nullptr)
+	{
+		if (std::strcmp(f->d_name, ".") == 0 || std::strcmp(f->d_name, "..") == 0) continue;
+		++seen;
+		len = dirLen;
+		if (!append("/") || !append(f->d_name) || std::remove(path) != 0) failed = true;
+	}
+	::closedir(dir);
+	if (failed) return MailboxErase::Failed;
+	if (seen >= maxFiles) return MailboxErase::More;
+	path[dirLen] = '\0';
+	(void)::rmdir(path);   // an empty folder left behind holds no message
+	return MailboxErase::Done;
+}
+#endif
+
 #if defined(PD_ETH_HAS_SD)
 
 namespace
 {
-	constexpr const char* kArchiveDir = "/sdcard/vm";
-
 	class FatFsSink final : public Sink
 	{
 	public:

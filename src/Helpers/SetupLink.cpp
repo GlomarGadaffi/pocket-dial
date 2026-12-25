@@ -27,8 +27,8 @@ namespace
 
 	struct Writer
 	{
-		char* buf;
-		std::size_t cap;
+		char* buf = nullptr;
+		std::size_t cap = 0;
 		std::size_t len = 0;
 		bool full = false;
 

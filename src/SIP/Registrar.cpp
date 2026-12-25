@@ -730,9 +730,8 @@ size_t Registrar::unsecure(std::string_view ext)
 	size_t n = 0;
 	for (auto& [mac, rec] : _devices)
 	{
-		if (rec.extension != ext || (rec.state != DeviceState::Secured && !rec.locked)) continue;
+		if (rec.extension != ext || rec.state != DeviceState::Secured) continue;
 		rec.state = DeviceState::Learned;
-		rec.locked = false;
 		++n;
 	}
 	if (n == 0) return 0;

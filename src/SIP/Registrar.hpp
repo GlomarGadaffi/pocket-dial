@@ -174,8 +174,8 @@ public:
 	size_t forgetLearned();
 
 	// The owner turned this extension's password off: its Secured rows go back to Learned, or its
-	// phone would be asked for a password that is gone. Unlocked too, since the password may have
-	// moved to another phone. Returns the rows changed.
+	// phone would be asked for a password that is gone. A row bound to its MAC stays bound: without
+	// a password that is all that keeps another device off the number. Returns the rows changed.
 	size_t unsecure(std::string_view ext);
 
 	// Forgets every device adopted for this extension. Returns how many.

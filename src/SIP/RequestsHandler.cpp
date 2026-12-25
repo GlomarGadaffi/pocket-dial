@@ -3919,6 +3919,7 @@ void RequestsHandler::answerVoicemailDeposit(const std::shared_ptr<SipMessage>& 
 	// tick()'s sweep starts recording); with no greeting, record immediately
 	// -- the pre-greeting behavior, still exercised by every host test that
 	// never loads one. Either call claims the leg out of Idle the same way.
+	_vmDiscard[slot] = false;
 	const bool claimed = (_vmGreetingClip != nullptr && _vmGreetingClipLen > 0)
 		? _vmLegs[slot].startPlaying(_vmGreetingClip, _vmGreetingClipLen, extension, callID)
 		: _vmLegs[slot].startRecording(_vmRecordBufs[slot], POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES,
@@ -4042,6 +4043,7 @@ void RequestsHandler::enqueueVoicemailFlush(int slot)
 	if (_vmStagingBufs[slot] == nullptr) return;   // boot-time allocation failed for this leg
 
 	_vmLegs[slot].stopRecording();   // no-op if not Recording (e.g. answer never completed)
+	if (_vmDiscard[slot]) return;   // its phone was removed while the caller was talking
 	const uint8_t* data = _vmLegs[slot].recordedData();
 	const size_t length = _vmLegs[slot].recordedLength();
 	if (data == nullptr || length == 0) return;   // nothing said -- nothing to flush
@@ -4074,6 +4076,50 @@ void RequestsHandler::enqueueVoicemailFlush(int slot)
 	{
 		queueLog("Voicemail: flush queue full, message from " + ext + " dropped", true);
 	}
+}
+
+RequestsHandler::VoicemailErase RequestsHandler::eraseVoicemail(const std::string& extension)
+{
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		for (size_t i = 0; i < POCKETDIAL_MAX_VOICEMAIL_LEGS; ++i)
+		{
+			if (_vmLegs[i].extension() == extension) _vmDiscard[i] = true;
+		}
+		_blf.mwiListened(extension, 0);
+	}
+	{
+		// Nothing pops while this is held. Each record goes round the queue once, and a leg's slot
+		// is busy until its record is out for good, so there is always room to put one back.
+		std::lock_guard<std::mutex> drainLock(_vmDrainWipeMutex);
+		vmarchive::QueuedRecording rec;
+		for (size_t left = _vmFlushQueue.size(); left > 0 && _vmFlushQueue.pop(rec); --left)
+		{
+			if (extension != rec.extension) (void)_vmFlushQueue.push(rec);
+			else _vmFlushBusy[rec.stagingSlot].store(false, std::memory_order_release);
+		}
+	}
+#if defined(PD_ETH_HAS_SD)
+	if (!pd_sd_mounted()) return VoicemailErase::NoCard;
+#endif
+	// The lock is let go between the rounds, so the writer task never waits for a whole mailbox.
+	constexpr size_t kRounds = 10;
+	constexpr size_t kFilesPerRound = 16;
+	for (size_t round = 0; round < kRounds; ++round)
+	{
+		std::lock_guard<std::mutex> drainLock(_vmDrainWipeMutex);
+#if defined(PD_ETH_HAS_SD)
+		const vmarchive::MailboxErase r = vmarchive::eraseMailbox(vmarchive::kArchiveDir, extension.c_str(), kFilesPerRound);
+#elif !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
+		const vmarchive::MailboxErase r = _mailboxEraserForTest == nullptr ? vmarchive::MailboxErase::Done
+			: _mailboxEraserForTest(extension.c_str(), kFilesPerRound);
+#else
+		const vmarchive::MailboxErase r = vmarchive::MailboxErase::Done;   // no card slot: nothing was ever kept
+#endif
+		if (r == vmarchive::MailboxErase::Done) return VoicemailErase::Erased;
+		if (r == vmarchive::MailboxErase::Failed) return VoicemailErase::Failed;
+	}
+	return VoicemailErase::Partial;
 }
 
 // Issue #284: RtpReceiver::DtmfSink trampoline for a voicemail retrieval leg
@@ -4731,6 +4777,7 @@ bool RequestsHandler::startMohPreview(const std::string& extension)
 RequestsHandler::RingStart RequestsHandler::startRingTest(const std::string& extension)
 {
 	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	if (isEmergencyCallback(extension)) return RingStart::CallbackOpen;
 	if (ringTestLive() && _mohPreview.extension == extension) return RingStart::Ringing;   // clicked twice
 	if (emergencyCallLive()) return RingStart::EmergencyLive;
 	auto target = findClient(extension);
@@ -6503,6 +6550,7 @@ void RequestsHandler::routeInboundAnchorCall(const std::string& participantId, c
 			         mappedExt + " but it is not registered — falling back to ring-all", true);
 		}
 	}
+	bool callbackDue = false;
 	if (targets.empty())
 	{
 		// RING-ALL fallback: gather the live registrar set. We hold _mutex, so
@@ -6514,22 +6562,28 @@ void RequestsHandler::routeInboundAnchorCall(const std::string& participantId, c
 				targets.push_back(client);
 			}
 		}
-		// The owner may keep a phone quiet for outside calls. Not while any phone is waiting for
-		// a 911 callback: then everybody rings. And never so far that nobody does.
-		const auto rings = [](const auto& t) { return PhoneBook::ringsOutside(t->getNumber()); };
-		if (std::any_of(targets.begin(), targets.end(), rings) &&
-			std::none_of(targets.begin(), targets.end(),
-				[this](const auto& t) { return isEmergencyCallback(t->getNumber()); }))
+		// The owner may keep a phone quiet for outside calls. Not while any phone, connected or not,
+		// may be waiting for a 911 callback: then everybody rings. And never so far that nobody does.
+		callbackDue = _emergencyCallbacks.anyOpen(std::chrono::steady_clock::now());
+		if (!callbackDue)
 		{
-			targets.erase(std::stable_partition(targets.begin(), targets.end(), rings), targets.end());
+			size_t kept = 0;
+			for (size_t i = 0; i < targets.size(); ++i)
+			{
+				if (!PhoneBook::ringsOutside(targets[i]->getNumber())) continue;
+				std::swap(targets[kept], targets[i]);
+				++kept;
+			}
+			if (kept > 0) targets.erase(targets.begin() + static_cast<std::ptrdiff_t>(kept), targets.end());
 		}
 	}
 
 	// #967: whether this is a PSAP callback (#659) is known only now, so the two
 	// reasons to refuse the call are decided here and not before the targets.
-	// ring-all reaches every target, so any one inside its window flags it.
-	const bool psapCallback = std::any_of(targets.begin(), targets.end(),
-		[this](const auto& t) { return isEmergencyCallback(t->getNumber()); });
+	// ring-all: any open window flags it, also when the phone that called 911 has
+	// since lost its registration.
+	const bool psapCallback = callbackDue ||
+		std::any_of(targets.begin(), targets.end(), [this](const auto& t) { return isEmergencyCallback(t->getNumber()); });
 
 	// Refuse the call when every bridge is busy, or when another inbound is
 	// already ringing/up (keyed by the inbound flag): a still-ringing (not yet
@@ -10345,15 +10399,28 @@ std::vector<std::tuple<std::string, std::string, std::string, int>> RequestsHand
 	return _snapshot.sessions;
 }
 
-bool RequestsHandler::forceDisconnect(const std::string& extension) { return endCallsOf(extension, true); }
-
-bool RequestsHandler::hangUp(const std::string& extension) { return endCallsOf(extension, false); }
-
-bool RequestsHandler::endCallsOf(const std::string& extension, bool release)
+bool RequestsHandler::forceDisconnect(const std::string& extension)
 {
+	return endCallsOf(extension, EndCalls::Release) == PhoneEdit::Done;
+}
+
+bool RequestsHandler::hangUp(const std::string& extension)
+{
+	return endCallsOf(extension, EndCalls::HangUp) == PhoneEdit::Done;
+}
+
+RequestsHandler::PhoneEdit RequestsHandler::removePhone(const std::string& extension)
+{
+	return endCallsOf(extension, EndCalls::RemovePhone);
+}
+
+RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extension, EndCalls how)
+{
+	const bool release = how != EndCalls::HangUp;
 	std::vector<std::pair<bool, std::string>> localLogs;
 	{
 		std::unique_lock<pd::TimedMutex> lock(_mutex);
+		if (how == EndCalls::RemovePhone && isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
 		queueLog((release ? "Admin: force-disconnecting extension " : "Admin: hanging up extension ") + extension);
 		// Issue #228: tear down every dialog this extension is on the way every
 		// other server-initiated teardown does — BYE the phones, THEN endCall().
@@ -10404,9 +10471,10 @@ bool RequestsHandler::endCallsOf(const std::string& extension, bool release)
 				_logQueue.clear();
 				lock.unlock();
 				printLogs(localLogs);
-				return false;
+				return PhoneEdit::OnEmergencyCall;
 			}
 		}
+		if (how == EndCalls::RemovePhone && PhoneBook::remove(extension) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
 		const std::string killReason = "extension " + extension + " was " + (release ? "force-disconnected" : "hung up") + " by admin";
 		for (const auto& callID : involved)
 		{
@@ -10491,7 +10559,7 @@ bool RequestsHandler::endCallsOf(const std::string& extension, bool release)
 	}
 
 	printLogs(localLogs);
-	return true;
+	return PhoneEdit::Done;
 }
 
 uint64_t RequestsHandler::getPacketsProcessed() const
@@ -11341,17 +11409,34 @@ bool RequestsHandler::forgetDevice(const std::string& macOrExt)
 	return removed;
 }
 
-void RequestsHandler::unsecureExtension(const std::string& extension)
+RequestsHandler::PhoneEdit RequestsHandler::changePhonePassword(const std::string& extension, const std::string& password)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
+	bool erased = false;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		if (isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
+		if (!password.empty())
+		{
+			// The secret first: asked for a password that is not stored, the phone could never answer.
+			const bool hadSecret = SipSecretStore::hasSecret(extension);
+			if (!SipSecretStore::setSecret(extension, password)) return PhoneEdit::NotSaved;
+			const PhoneBook::Status asked = PhoneBook::setNeedsPassword(extension, true);
+			if (asked == PhoneBook::Status::Ok) return PhoneEdit::Done;
+			if (hadSecret || !SipSecretStore::clearSecret(extension)) return PhoneEdit::PasswordNotAsked;   // the old one is gone
+			return asked == PhoneBook::Status::Full ? PhoneEdit::Full : PhoneEdit::NotSaved;
+		}
+		if (_registrar.getMode() == RegistrarMode::Secure) return PhoneEdit::EveryPhoneNeedsOne;
+		// Stop asking first, then forget: a failure in between leaves a phone that still works.
+		if (PhoneBook::setNeedsPassword(extension, false) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
 		_registrar.unsecure(extension);
 		applyDeviceChange(_registrar.consumeDevicesChange());
+		erased = !SipSecretStore::hasSecret(extension) || SipSecretStore::clearSecret(extension);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
 	printLogs(localLogs);
+	return erased ? PhoneEdit::Done : PhoneEdit::PasswordNotErased;
 }
 
 void RequestsHandler::forgetExtensionDevices(const std::string& extension)

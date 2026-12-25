@@ -1724,11 +1724,19 @@ A change that could not be stored is `500 {"error":"could not be saved, nothing 
 **`POST /api/phones`** `extension`, `name`, `color`: adds the phone or renames it. `200 {"status":"ok"}`. `400` for a
 bad name or color, `409` when the list is full.
 
-**`POST /api/phones/remove`** `extension`: ends its calls and its registration, then forgets its name, password,
-voicemail switch, forwards, no-answer time, DND and device rows, and takes it off the 911 alert list and out of every
-ring group (a group left empty is deleted). Recordings already made are kept. `200 {"status":"ok"}`.
-`409` while the phone is on an emergency call, and then nothing changes. A phone that is still set up registers again
-by itself in Learn mode.
+**`POST /api/phones/remove`** `extension`: takes the phone off the list, ends its calls and its registration, then
+forgets its password, voicemail switch, forwards, no-answer time, DND and device rows, and takes it off the 911 alert
+list and out of every ring group (a group left empty is deleted). `500` when the list could not be saved, and then the
+phone stays listed and connected. A phone that is still set up registers again by itself in Learn mode.
+Its voicemail is deleted too, with a message still being left, so the next phone with this number starts empty.
+`200 {"status":"ok"}`. With `"voicemail":"no_card"` the board keeps voicemail on a memory card and none is mounted, so
+messages on a card that is out were not deleted. With `"voicemail":"partial"` no message can be played any more, but
+a very full mailbox left some files on the card. When the card refuses, the phone is removed all the same and the
+`500` says that the old voicemail is still there. Sending the request again tries again.
+
+**After a 911 or 933 call** a phone is held as it is for 30 minutes, because the call may be returned. Until then
+`/api/phones/remove`, `/api/phones/password` and `/api/phones/ring` answer `409` for it and change nothing:
+`{"error":"This phone called 911 in the last 30 minutes, and they may call back. Try again later."}`
 
 **`POST /api/phones/password`** `extension`, `password`: 8 to 32 printable ASCII characters. The phone must prove it
 to register and to call, in Learn mode too, wherever it registers from. A phone that is already connected stays
@@ -1740,7 +1748,7 @@ as its digest hash and is never returned.
 
 **`POST /api/phones/outside`** `extension`, `on` (`0` or `1`). `200 {"status":"ok"}`. It applies when an inbound anchor
 call rings every phone. It is ignored for a number mapped to one phone, when it would leave nobody ringing, and
-while any phone is waiting for a 911 callback: then everybody rings.
+for 30 minutes after any phone called 911, also when that phone is no longer connected: then everybody rings.
 
 **`POST /api/phones/ring`** `extension`: rings the phone as "Test call". Whoever picks up hears themselves, as on 777.
 No hold clip is needed. `200 {"status":"ok"}`, `409` when the phone is not connected, is in a call, or an emergency
@@ -1754,7 +1762,7 @@ hold-music preview share one call: starting one ends the other.
 
 **`POST /api/phones/code`** `extension`: `{"path":"/p/<token>","seconds":900}`. The path is relative. A new link
 replaces the phone's previous one, and so does changing its password. At most 4 links are live; a fifth replaces the
-oldest. A restart ends them all.
+oldest. A restart ends them all, and so does a config import that brings passwords.
 
 **`GET /p/<token>`** needs no session: the token is the credential. A browser gets a small page that names the phone,
 links to the Linphone app and opens it with a `linphone-config:` link. Linphone (header `X-Linphone-Provisioning`, or

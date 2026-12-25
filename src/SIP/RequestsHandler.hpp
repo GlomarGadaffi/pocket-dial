@@ -1200,8 +1200,19 @@ public:
 	// it in Learn mode). Accepts a MAC or an extension. Thread-safe + persisted.
 	bool forgetDevice(const std::string& macOrExt);
 
-	// Registrar::unsecure() and Registrar::forgetExtension(), for the phones page.
-	void unsecureExtension(const std::string& extension);
+	// ── The phones page ──────────────────────────────────────────────────────
+	// A phone that called 911 is left as it is while a callback may still reach it: these refuse
+	// with CallbackOpen and change nothing. The check and the change share one hold of _mutex,
+	// so no window can open in between.
+	enum class PhoneEdit : uint8_t { Done, CallbackOpen, OnEmergencyCall, EveryPhoneNeedsOne, Full, NotSaved,
+		PasswordNotAsked, PasswordNotErased };
+	// Off the phone list first, then its calls and its registration end: a list that could not be
+	// saved leaves the phone listed and connected. Everything else about it is forgotten separately.
+	PhoneEdit removePhone(const std::string& extension);
+	// An empty password turns it off and erases it. PasswordNotAsked: the new one is stored, but
+	// nobody asks for it. PasswordNotErased: it is off, but still stored.
+	PhoneEdit changePhonePassword(const std::string& extension, const std::string& password);
+	// Registrar::forgetExtension().
 	void forgetExtensionDevices(const std::string& extension);
 	// PbxFeatureConfig::forgetExtensionLocked(): off the 911 alert list and out of the ring groups.
 	bool forgetExtensionMemberships(const std::string& extension);
@@ -1540,7 +1551,8 @@ private:
 	MohPreview _mohPreview;
 	// This extension has a password of its own to prove. Caller holds _mutex.
 	bool provesPassword(std::string_view extension) const;
-	bool endCallsOf(const std::string& extension, bool release);
+	enum class EndCalls : uint8_t { HangUp, Release, RemovePhone };
+	PhoneEdit endCallsOf(const std::string& extension, EndCalls how);
 	bool ringTestLive() const { return _mohPreview.active && _mohPreview.echo && !_mohPreview.cancelled; }
 	// True when callID is the MoH preview's own dialog. Mirrors
 	// RegisterBeeper::ownsCallID: both are server-originated UACs with no
@@ -1623,7 +1635,7 @@ public:
 	// ── Ring test: ring a phone, and whoever picks up hears themselves ─────────
 	// The same single dialog as the hold-music preview, so the two never run together. The INVITE
 	// has no SDP and the ACK hands the phone's own offer back, as 777 does: the board sends no audio.
-	enum class RingStart : uint8_t { Ringing, NotRegistered, InCall, EmergencyLive, NoRoom };
+	enum class RingStart : uint8_t { Ringing, NotRegistered, InCall, EmergencyLive, CallbackOpen, NoRoom };
 	enum class RingState : uint8_t { Idle, Ringing, Answered, Refused };
 	RingStart startRingTest(const std::string& extension);
 	void stopRingTest();
@@ -1952,7 +1964,16 @@ public:
 #endif
 		if (sink) wipeVoicemailArchive(*sink);
 	}
+	// A removed phone's messages, before its number goes to another phone: drops the ones still on
+	// their way to the card, then deletes its mailbox. Blocking SD I/O, HTTP task only. NoCard: this
+	// board keeps voicemail on a card and has none mounted. Partial: no message can be played any
+	// more, but some of the files are still on the card. Failed: the messages may still be there.
+	enum class VoicemailErase : uint8_t { Erased, NoCard, Partial, Failed };
+	VoicemailErase eraseVoicemail(const std::string& extension);
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
+	// Test-only: stands in for vmarchive::eraseMailbox() on host.
+	using MailboxEraser = vmarchive::MailboxErase (*)(const char* extension, size_t maxFiles);
+	void setMailboxEraserForTest(MailboxEraser eraser) { _mailboxEraserForTest = eraser; }
 	// Test-only: the sink wipeAllVoicemail() uses on host. Not owned.
 	void setVoicemailSinkForTest(vmarchive::Sink* sink) { _vmSinkForTest = sink; }
 #if POCKETDIAL_MWI
@@ -1981,9 +2002,12 @@ public:
 	{
 		for (size_t i = 0; i < POCKETDIAL_MAX_VOICEMAIL_LEGS; ++i)
 		{
+			// eraseVoicemail() must not delete a file this has open.
+			std::lock_guard<std::mutex> ioLock(_vmDrainWipeMutex);
 			runVoicemailSdJob(static_cast<int>(i), source);
 		}
 #if POCKETDIAL_MWI
+		std::lock_guard<std::mutex> ioLock(_vmDrainWipeMutex);
 		runMwiSeedJob(source);   // #756: the boot-time MWI count, if one is waiting
 #endif
 	}
@@ -3058,6 +3082,12 @@ private:
 		_e911Configured.store(!_cfg.e911Config().notifyExts.empty(), std::memory_order_release);
 	}
 	vmarchive::Sink* _vmSinkForTest = nullptr;
+#if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
+	MailboxEraser _mailboxEraserForTest = nullptr;
+#endif
+	// The message this leg is taking is for a phone that was removed meanwhile, so it is not kept.
+	// Under _mutex; cleared when the leg takes the next one.
+	bool _vmDiscard[POCKETDIAL_MAX_VOICEMAIL_LEGS] = {};
 
 	// ── Retrieval SD-I/O job machine (Issue #246, retrieval slice 3/3) ──────
 	// listMessages()/readMessage()/markDeleted() are all SD I/O and must

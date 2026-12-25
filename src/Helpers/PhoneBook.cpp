@@ -22,8 +22,8 @@ namespace
 
 	struct Record
 	{
-		std::uint8_t version;
-		std::uint8_t count;
+		std::uint8_t version = 0;
+		std::uint8_t count = 0;
 		Phones phones;
 	};
 	static_assert(sizeof(Phone) == (kMaxExtBytes + 1) + (kMaxNameBytes + 1) + 3, "Phone is stored as it is");
@@ -31,8 +31,8 @@ namespace
 
 	std::mutex g_tableMutex;   // g_table, g_loaded, g_unreadable
 	std::mutex g_saveMutex;    // one writer at a time; taken before g_tableMutex
-	Record g_table{kVersion, 0, {}};
-	Record g_staged{kVersion, 0, {}};   // g_saveMutex
+	Record g_table;    // all zero until loadOnce(), so neither takes room in the firmware image
+	Record g_staged;   // g_saveMutex
 	bool g_loaded = false;
 	bool g_unreadable = false;   // flash held a record that could not be read
 
@@ -73,8 +73,12 @@ namespace
 
 	bool isSound(const Record& r, std::size_t bytes)
 	{
-		return bytes >= offsetof(Record, phones) && r.version == kVersion && r.count <= kMaxPhones &&
-			bytes == recordBytes(r) && std::all_of(r.phones.begin(), r.phones.begin() + r.count, isSoundPhone);
+		if (bytes < offsetof(Record, phones) || r.version != kVersion || r.count > kMaxPhones || bytes != recordBytes(r)) return false;
+		for (std::size_t i = 0; i < r.count; ++i)
+		{
+			if (!isSoundPhone(r.phones[i])) return false;
+		}
+		return true;
 	}
 
 	Phone* findIn(Record& r, std::string_view ext)
@@ -114,6 +118,8 @@ namespace
 		if (err == ESP_ERR_NVS_NOT_FOUND) return;   // never saved
 		g_unreadable = true;
 		ESP_LOGE("phonebook", "the phone list could not be read (%s); every stored password is enforced", esp_err_to_name(err));
+#else
+		makeEmpty(g_table);
 #endif
 	}
 

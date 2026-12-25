@@ -248,6 +248,40 @@ namespace
 			handler->setAnchorPlacesRealCallsForTest(true);
 			sip(request("INVITE", ext, "911", 1, offer(ipOf(ext), "0\r\n")), ipOf(ext));
 		}
+		// `from` calls 101, which is busy, and is talking to its voicemail.
+		void leaveMessageFor101(const char* from)
+		{
+			sip(request("INVITE", from, "101", 1, offer(ipOf(from), "0\r\n")), ipOf(from));
+			ASSERT_EQ(count("INVITE sip:101@"), 1u) << dump();
+			answer(first("INVITE sip:101@"), "486 Busy Here", "1 INVITE");
+			const auto session = handler->getSession(std::string("Call-ID: INVITE") + from + "101");
+			ASSERT_TRUE(session.has_value());
+			const uint8_t audio[] = {1, 2, 3, 4};
+			ASSERT_TRUE(handler->feedVoicemailAudioForTest(session.value()->getVoicemailLegSlot(), audio, sizeof(audio)));
+		}
+		// 101 called 911 and hung up. 102 is quiet and on do-not-disturb, 103 rings outside and is forwarded.
+		void leaveA911CallFrom101()
+		{
+			for (const char* ext : {"101", "102", "103"}) ASSERT_NO_FATAL_FAILURE(doRegister(ext));
+			ASSERT_EQ(PhoneBook::setOutside("102", false), PhoneBook::Status::Ok);
+			ASSERT_TRUE(handler->setDnd("102", true));
+			ASSERT_TRUE(handler->setForward("103", "always", "104"));
+			dial911("101");
+			ASSERT_EQ(anchorDialed(), "911") << dump();
+			sip("BYE sip:911@server SIP/2.0\r\nVia: SIP/2.0/UDP 192.168.60.11:5060;branch=z9hG4bKe\r\nFrom: <sip:101@server>;tag=fINVITE101911\r\n"
+				"To: <sip:911@server>;tag=srv\r\nCall-ID: INVITE101911\r\nCSeq: 2 BYE\r\nContent-Length: 0\r\n\r\n", kPhoneIp);
+			ASSERT_FALSE(handler->hasLiveEmergencyCall());
+		}
+		void expectTheCallbackRingsEverybody()
+		{
+			ASSERT_FALSE(isConnected("101"));
+			sent.clear();
+			ASSERT_FALSE(handler->routeInboundAnchorCallForTest("800", "psap", "PSAP").empty());
+			tick();
+			EXPECT_EQ(count("INVITE sip:102@"), 1u) << dump();
+			EXPECT_EQ(count("INVITE sip:103@"), 1u) << dump();
+			EXPECT_TRUE(handler->hasLiveEmergencyCall()) << "the callback must be handled as an emergency call";
+		}
 		std::string anchorDialed()
 		{
 			auto* a = dynamic_cast<LoopbackAnchorClient*>(handler->anchorClientForTest());
@@ -309,7 +343,7 @@ TEST_F(EasyPhones, TurningThePasswordOffLetsThePhoneBackInAndForgetsIt)
 {
 	ASSERT_NO_FATAL_FAILURE(login());
 	ASSERT_EQ(post("/api/phones/password", "extension=101&password=correct+horse"), 200);
-	handler->adoptDeviceForTest("0200000000a1", "101", RequestsHandler::DeviceState::Secured, /*locked=*/true);
+	handler->adoptDeviceForTest("0200000000a1", "101", RequestsHandler::DeviceState::Secured);
 	EXPECT_EQ(get("/api/phones"), "{\"phones\":[{\"ext\":\"101\",\"name\":\"\",\"color\":0,\"password\":true,\"secured\":true,\"outside\":true}]}");
 
 	EXPECT_EQ(bodyOf(http("POST", "/api/phones/password", "extension=101&password=")), "{\"status\":\"ok\",\"password\":false}");
@@ -486,6 +520,71 @@ TEST_F(EasyPhones, RemovingAPhoneForgetsEverythingAboutIt)
 	ASSERT_EQ(rows.size(), 1u);
 	EXPECT_EQ(rows[0].extension, "102");
 	EXPECT_EQ(post("/api/phones/ring", "extension=101"), 409) << "its registration is gone too";
+}
+
+TEST_F(EasyPhones, ARemovedPhonesVoicemailIsErasedAndTheNextPhoneStartsEmpty)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	for (const char* ext : {"101", "102", "103"}) ASSERT_NO_FATAL_FAILURE(doRegister(ext));
+	ASSERT_TRUE(handler->setVoicemail("101", true));
+	static std::vector<std::string> asked;
+	asked.clear();
+	handler->setMailboxEraserForTest([](const char* ext, size_t) {
+		asked.push_back(ext);
+		return asked.size() < 3 ? vmarchive::MailboxErase::More : vmarchive::MailboxErase::Done; });
+	ASSERT_NO_FATAL_FAILURE(leaveMessageFor101("102"));
+	ASSERT_TRUE(handler->hangUp("102"));
+	ASSERT_EQ(handler->voicemailFlushQueueDepthForTest(), 1u) << "one message on its way to the card";
+	ASSERT_NO_FATAL_FAILURE(leaveMessageFor101("103"));   // and one caller still talking
+
+	EXPECT_EQ(bodyOf(http("POST", "/api/phones/remove", "extension=101")), "{\"status\":\"ok\"}");
+	EXPECT_EQ(asked, (std::vector<std::string>{"101", "101", "101"}));
+	EXPECT_EQ(handler->voicemailFlushQueueDepthForTest(), 0u);
+	ASSERT_TRUE(handler->hangUp("103"));
+	EXPECT_EQ(handler->voicemailFlushQueueDepthForTest(), 0u) << "the message was for the phone that is gone";
+
+	// The next phone with this number gets its own messages, on both legs.
+	ASSERT_NO_FATAL_FAILURE(doRegister("101"));
+	ASSERT_TRUE(handler->setVoicemail("101", true));
+	for (const char* ext : {"102", "103"})
+	{
+		ASSERT_NO_FATAL_FAILURE(leaveMessageFor101(ext));
+		ASSERT_TRUE(handler->hangUp(ext));
+	}
+	EXPECT_EQ(handler->voicemailFlushQueueDepthForTest(), 2u);
+}
+
+TEST_F(EasyPhones, RemovingAPhoneKeepsTheMessagesOfTheOthers)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	for (const char* ext : {"101", "102"}) ASSERT_NO_FATAL_FAILURE(doRegister(ext));
+	ASSERT_TRUE(handler->setVoicemail("101", true));
+	ASSERT_NO_FATAL_FAILURE(leaveMessageFor101("102"));
+	ASSERT_EQ(post("/api/phones/remove", "extension=103"), 200);
+	ASSERT_TRUE(handler->hangUp("102"));
+	EXPECT_EQ(handler->voicemailFlushQueueDepthForTest(), 1u);
+	ASSERT_EQ(post("/api/phones/remove", "extension=102"), 200);
+	EXPECT_EQ(handler->voicemailFlushQueueDepthForTest(), 1u);
+}
+
+TEST_F(EasyPhones, VoicemailThatCannotBeErasedIsSaidPlainly)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/phones", "extension=101&name=Kitchen&color=1"), 200);
+	handler->setMailboxEraserForTest([](const char*, size_t) { return vmarchive::MailboxErase::Failed; });
+	std::string r = http("POST", "/api/phones/remove", "extension=101");
+	EXPECT_EQ(status(r), 500);
+	EXPECT_EQ(bodyOf(r), "{\"error\":\"The phone is removed, but its old voicemail could not be erased. Check the memory card before "
+		"another phone gets this number.\"}");
+	EXPECT_EQ(get("/api/phones"), "{\"phones\":[]}");
+
+	static size_t rounds;
+	rounds = 0;
+	handler->setMailboxEraserForTest([](const char*, size_t) { ++rounds; return vmarchive::MailboxErase::More; });
+	r = http("POST", "/api/phones/remove", "extension=101");
+	EXPECT_EQ(status(r), 200);
+	EXPECT_EQ(bodyOf(r), "{\"status\":\"ok\",\"voicemail\":\"partial\"}");
+	EXPECT_EQ(rounds, 10u) << "a card full of messages must not hold the request forever";
 }
 
 TEST_F(EasyPhones, ARemovedPhoneIsOffThe911AlertListAndOutOfTheRingGroups)
@@ -879,6 +978,123 @@ TEST_F(EasyPhones, A911CallbackRingsAQuietPhone)
 	tick();
 	EXPECT_EQ(count("INVITE sip:101@"), 1u) << dump();
 	EXPECT_EQ(count("INVITE sip:102@"), 1u) << dump();
+}
+
+TEST_F(EasyPhones, A911CallbackRingsEverybodyAfterTheCallerLosesItsRegistration)
+{
+	ASSERT_NO_FATAL_FAILURE(leaveA911CallFrom101());
+	std::string bye = request("REGISTER", "101", "101", 2);
+	bye.replace(bye.find(";expires=3600"), 13, ";expires=0");
+	sip(bye, kPhoneIp);
+	expectTheCallbackRingsEverybody();
+}
+
+TEST_F(EasyPhones, A911CallbackRingsEverybodyAfterTheCallerIsGoneFromTheList)
+{
+	ASSERT_EQ(PhoneBook::put("101", "Kitchen", 1), PhoneBook::Status::Ok);
+	ASSERT_NO_FATAL_FAILURE(leaveA911CallFrom101());
+	ASSERT_TRUE(handler->forceDisconnect("101"));
+	ASSERT_EQ(PhoneBook::remove("101"), PhoneBook::Status::Ok);
+	handler->forgetExtensionDevices("101");
+	(void)handler->forgetExtensionMemberships("101");
+	expectTheCallbackRingsEverybody();
+}
+
+TEST_F(EasyPhones, AQuietPhoneIsQuietAgainOnceThe911CallbackTimeIsOver)
+{
+	ASSERT_NO_FATAL_FAILURE(leaveA911CallFrom101());
+	ASSERT_TRUE(handler->forceDisconnect("101"));
+	handler->ageEmergencyCallbacksForTest(std::chrono::minutes(31));
+	sent.clear();
+	ASSERT_FALSE(handler->routeInboundAnchorCallForTest("800", "p1", "5551234567").empty());
+	tick();
+	EXPECT_EQ(count("INVITE sip:102@"), 0u) << dump();
+	EXPECT_EQ(count("INVITE sip:103@"), 1u) << dump();
+	EXPECT_FALSE(handler->hasLiveEmergencyCall());
+}
+
+TEST_F(EasyPhones, APhoneThatJustCalled911KeepsItsPlaceItsPasswordAndItsQuiet)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/phones", "extension=101&name=Kitchen&color=1"), 200);
+	ASSERT_NO_FATAL_FAILURE(leaveA911CallFrom101());
+	ASSERT_EQ(post("/api/phones/password", "extension=102&password=correct+horse"), 200) << "only the phone that called is held";
+	handler->setVoicemail("101", true);
+	const std::string before = get("/api/phones");
+	const auto refused = [&](const char* path, const char* rest) {
+		sent.clear();
+		const std::string r = http("POST", path, std::string("extension=101") + rest);
+		tick();
+		EXPECT_EQ(status(r), 409) << path << rest;
+		EXPECT_EQ(bodyOf(r), "{\"error\":\"This phone called 911 in the last 30 minutes, and they may call back. Try again later.\"}") << path << rest;
+		EXPECT_EQ(count("INVITE sip:101@"), 0u) << dump();
+	};
+	refused("/api/phones/remove", "");
+	refused("/api/phones/password", "&password=another+horse");
+	refused("/api/phones/ring", "");
+	EXPECT_FALSE(SipSecretStore::hasSecret("101"));
+	ASSERT_TRUE(SipSecretStore::setSecret("101", "an older one"));
+	ASSERT_EQ(PhoneBook::setNeedsPassword("101", true), PhoneBook::Status::Ok);
+	const auto ha1 = SipSecretStore::getHa1("101");
+	refused("/api/phones/password", "&password=another+horse");
+	refused("/api/phones/password", "&password=");
+	EXPECT_EQ(SipSecretStore::getHa1("101"), ha1);
+	EXPECT_TRUE(PhoneBook::needsPassword("101"));
+	ASSERT_EQ(PhoneBook::setNeedsPassword("101", false), PhoneBook::Status::Ok);
+	EXPECT_EQ(get("/api/phones"), before);
+	EXPECT_TRUE(isConnected("101"));
+	EXPECT_EQ(handler->getVoicemailExtensions(), std::vector<std::string>{"101"});
+
+	handler->ageEmergencyCallbacksForTest(std::chrono::minutes(31));
+	EXPECT_EQ(post("/api/phones/password", "extension=101&password=another+horse"), 200);
+	EXPECT_EQ(post("/api/phones/ring", "extension=101"), 200);
+	EXPECT_EQ(post("/api/phones/remove", "extension=101"), 200);
+}
+
+TEST_F(EasyPhones, APhoneThatCouldNotBeRemovedStaysConnected)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_NO_FATAL_FAILURE(doRegister("101"));
+	ASSERT_EQ(post("/api/phones", "extension=101&name=Kitchen&color=1"), 200);
+	handler->setVoicemail("101", true);
+	const std::string before = get("/api/phones");
+	PhoneBook::failNextSaveForTest();
+	EXPECT_EQ(post("/api/phones/remove", "extension=101"), 500);
+	EXPECT_EQ(get("/api/phones"), before);
+	EXPECT_TRUE(isConnected("101"));
+	EXPECT_EQ(handler->getVoicemailExtensions(), std::vector<std::string>{"101"});
+	EXPECT_EQ(post("/api/phones/remove", "extension=101"), 200);
+	EXPECT_FALSE(isConnected("101"));
+}
+
+TEST_F(EasyPhones, TurningAPasswordOffDoesNotOpenANumberThatWasBoundToItsPhone)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/phones/password", "extension=101&password=correct+horse"), 200);
+	handler->adoptDeviceForTest("0200000000a1", "101", RequestsHandler::DeviceState::Learned, /*locked=*/true);
+	handler->adoptDeviceForTest("0200000000a2", "101", RequestsHandler::DeviceState::Secured, /*locked=*/true);
+	handler->adoptDeviceForTest("0200000000a3", "101", RequestsHandler::DeviceState::Secured, /*locked=*/false);
+	ASSERT_EQ(post("/api/phones/password", "extension=101&password="), 200);
+	auto rows = handler->getAdoptedDevices();
+	ASSERT_EQ(rows.size(), 3u);
+	for (const auto& row : rows)
+	{
+		EXPECT_EQ(row.state, RequestsHandler::DeviceState::Learned) << row.mac;
+		EXPECT_EQ(row.locked, row.mac != "0200000000a3") << row.mac;
+	}
+}
+
+TEST_F(EasyPhones, ABackupThatBringsPasswordsEndsTheSetupLinksMadeBefore)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/phones/password", "extension=101&password=correct+horse"), 200);
+	const std::string sealed = bodyOf(http("POST", "/api/config/export", "password=exportpass123"));
+	const std::string plain = bodyOf(http("GET", "/api/config/export"));
+	const std::string path = between(http("POST", "/api/phones/code", "extension=101"), "\"path\":\"", "\"");
+	ASSERT_EQ(status(importFile(plain, "")), 200);
+	EXPECT_EQ(status(http("GET", path)), 200) << "a file without passwords leaves the links alone";
+	ASSERT_EQ(status(importFile(sealed, "exportpass123")), 200);
+	EXPECT_EQ(status(http("GET", path)), 404);
 }
 
 TEST_F(EasyPhones, ANumberGivenToOnePhoneRingsItEvenWhenItIsQuiet)

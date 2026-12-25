@@ -845,6 +845,11 @@ void HttpServer::routeLabel(std::string_view method, std::string_view path,
 	out[n] = '\0';
 }
 
+#if defined(_MSC_VER)
+#define PD_EXPORT_NOINLINE __declspec(noinline)
+#else
+#define PD_EXPORT_NOINLINE __attribute__((noinline))
+#endif
 static bool isConnectionCheckPath(std::string_view path)
 {
 	static constexpr std::string_view kPaths[] = {
@@ -854,6 +859,56 @@ static bool isConnectionCheckPath(std::string_view path)
 		"/canonical.html", "/success.txt",                            // Firefox
 	};
 	return std::find(std::begin(kPaths), std::end(kPaths), path) != std::end(kPaths);
+}
+
+// A phone or computer that joins the box's own Wi-Fi asks a well-known address whether it is
+// online. Until setup is done the answer sends it to the setup page, which it then opens by
+// itself. Afterwards these are unknown paths like any other: a phone that stays on this Wi-Fi
+// must not be told to sign in again.
+PD_EXPORT_NOINLINE
+bool HttpServer::answerConnectionCheck(int sock, const HttpRequest& req)
+{
+	if (req.method != "GET" || !isConnectionCheckPath(req.path) || !AdminAuth::needsInitialSetup()) return false;
+	sendRedirect(sock, "http://" + ownHttpHost() + "/");
+	return true;
+}
+
+PD_EXPORT_NOINLINE
+bool HttpServer::routePhones(int sock, const HttpRequest& req)
+{
+	const bool post = req.method == "POST";
+	if (!post && req.method != "GET") return false;
+	if (!post && req.path.substr(0, 3) == "/p/")
+	{
+		// Not session-gated: the phone being set up has no login. The token is the credential.
+		sendSetupLink(sock, req);
+		return true;
+	}
+	constexpr std::string_view kBase = "/api/phones";
+	if (req.path.substr(0, kBase.size()) != kBase) return false;
+	const std::string_view what = req.path.substr(kBase.size());
+	const bool ring = what == "/ring";
+	if (!post)
+	{
+		if (!ring && !what.empty()) return false;
+		if (!requireAdmin(sock, req, false)) return true;
+		if (ring) sendApiPhoneRingStatus(sock);
+		else sendApiPhones(sock);
+		return true;
+	}
+	const bool remove = what == "/remove";
+	const bool password = what == "/password";
+	const bool outside = what == "/outside";
+	const bool code = what == "/code";
+	if (!what.empty() && !ring && !remove && !password && !outside && !code) return false;
+	if (!requireAdmin(sock, req, true)) return true;
+	if (ring) sendApiPhoneRing(sock, req.body);
+	else if (remove) sendApiPhoneRemove(sock, req.body);
+	else if (password) sendApiPhonePassword(sock, req.body);
+	else if (outside) sendApiPhoneOutside(sock, req.body);
+	else if (code) sendApiPhoneCode(sock, req.body);
+	else sendApiPhonePut(sock, req.body);
+	return true;
 }
 
 void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
@@ -1159,13 +1214,8 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	if (s_dispatchMarkForTest) s_dispatchMarkForTest();   // #410: route allocations start here
 #endif
 
-	// A phone or computer that joins the box's own Wi-Fi asks a well-known address whether it is
-	// online. Until setup is done the answer sends it to the setup page, which it then opens by
-	// itself. Afterwards these are unknown paths like any other: a phone that stays on this Wi-Fi
-	// must not be told to sign in again.
-	if (req.method == "GET" && isConnectionCheckPath(req.path) && AdminAuth::needsInitialSetup())
+	if (answerConnectionCheck(clientSock, req))
 	{
-		sendRedirect(clientSock, "http://" + ownHttpHost() + "/");
 		closeSocket(clientSock);
 		return;
 	}
@@ -1315,42 +1365,9 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 			sendApiTrunkConfigSet(clientSock, req.body);
 		}
 	}
-	else if (req.method == "GET" && req.path.substr(0, 3) == "/p/")
+	else if (routePhones(clientSock, req))
 	{
-		// Not session-gated: the phone being set up has no login. The token is the credential.
-		sendSetupLink(clientSock, req);
-	}
-	else if (req.method == "GET" && req.path == "/api/phones")
-	{
-		if (requireAdmin(clientSock, req, false)) sendApiPhones(clientSock);
-	}
-	else if (req.method == "POST" && req.path == "/api/phones")
-	{
-		if (requireAdmin(clientSock, req, true)) sendApiPhonePut(clientSock, req.body);
-	}
-	else if (req.method == "POST" && req.path == "/api/phones/remove")
-	{
-		if (requireAdmin(clientSock, req, true)) sendApiPhoneRemove(clientSock, req.body);
-	}
-	else if (req.method == "POST" && req.path == "/api/phones/password")
-	{
-		if (requireAdmin(clientSock, req, true)) sendApiPhonePassword(clientSock, req.body);
-	}
-	else if (req.method == "POST" && req.path == "/api/phones/outside")
-	{
-		if (requireAdmin(clientSock, req, true)) sendApiPhoneOutside(clientSock, req.body);
-	}
-	else if (req.method == "GET" && req.path == "/api/phones/ring")
-	{
-		if (requireAdmin(clientSock, req, false)) sendApiPhoneRingStatus(clientSock);
-	}
-	else if (req.method == "POST" && req.path == "/api/phones/ring")
-	{
-		if (requireAdmin(clientSock, req, true)) sendApiPhoneRing(clientSock, req.body);
-	}
-	else if (req.method == "POST" && req.path == "/api/phones/code")
-	{
-		if (requireAdmin(clientSock, req, true)) sendApiPhoneCode(clientSock, req.body);
+		// answered there
 	}
 	else if (req.method == "GET" && req.path == "/api/moh")
 	{
@@ -2232,11 +2249,6 @@ void HttpServer::sendHtml(int sock, const HttpRequest& req)
 // containing a stray control byte (e.g. 0x01, 0x1F) would otherwise land in
 // the JSON body unescaped, producing invalid JSON that breaks the dashboard's
 // JSON.parse() and silently freezes the live trace view.
-#if defined(_MSC_VER)
-#define PD_EXPORT_NOINLINE __declspec(noinline)
-#else
-#define PD_EXPORT_NOINLINE __attribute__((noinline))
-#endif
 PD_EXPORT_NOINLINE
 static void jsonEscapeAppend(std::string& out, std::string_view s)
 {
@@ -7624,6 +7636,7 @@ void HttpServer::sendApiConfigImport(int sock, const std::string& body)
 		}
 		else if (haveSecretList)
 		{
+			SetupLink::clear();   // a link made for the old password would hand out the new one
 			size_t restored = 0;
 			std::vector<std::string> inFile;
 			for (const auto& planned : secretPlan)
@@ -8578,38 +8591,80 @@ void HttpServer::sendApiPhoneOutside(int sock, const std::string& body)
 	sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\"}");
 }
 
+// The answer for a change to a phone that was refused.
+static const char* phoneEditError(RequestsHandler::PhoneEdit why, int& code)
+{
+	code = 409;
+	switch (why)
+	{
+		case RequestsHandler::PhoneEdit::Done: return nullptr;
+		case RequestsHandler::PhoneEdit::CallbackOpen:
+			return "{\"error\":\"This phone called 911 in the last 30 minutes, and they may call back. Try again later.\"}";
+		case RequestsHandler::PhoneEdit::OnEmergencyCall: return "{\"error\":\"this phone is on an emergency call\"}";
+		case RequestsHandler::PhoneEdit::EveryPhoneNeedsOne:
+			return "{\"error\":\"every phone needs a password right now, so this one cannot be turned off\"}";
+		case RequestsHandler::PhoneEdit::Full:     return phoneBookError(PhoneBook::Status::Full, code);
+		case RequestsHandler::PhoneEdit::NotSaved: return phoneBookError(PhoneBook::Status::NotSaved, code);
+		case RequestsHandler::PhoneEdit::PasswordNotAsked:
+			code = 500;
+			return "{\"error\":\"the new password was saved, but asking for it could not be turned on, try again\"}";
+		case RequestsHandler::PhoneEdit::PasswordNotErased: break;
+	}
+	code = 500;
+	return "{\"error\":\"the password is off, but the old one could not be erased\"}";
+}
+
+// The handler, or a 503 and null while the phone system is still starting.
+RequestsHandler* HttpServer::phoneSystem(int sock)
+{
+	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+	if (handler == nullptr)
+		sendResponse(sock, 503, "Service Unavailable", "application/json", "{\"error\":\"the phone system is still starting\"}");
+	return handler;
+}
+
 void HttpServer::sendApiPhoneRemove(int sock, const std::string& body)
 {
 	const std::string ext = phoneParam(sock, body, false);
 	if (ext.empty()) return;
-	// The registration goes first: it is the one step that can be refused, and nothing has changed yet.
-	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
-	if (handler != nullptr && !handler->forceDisconnect(ext))
+	RequestsHandler* handler = phoneSystem(sock);
+	if (handler == nullptr) return;
+	int code = 200;
+	if (const char* error = phoneEditError(handler->removePhone(ext), code))
 	{
-		sendResponse(sock, 409, "Conflict", "application/json", "{\"error\":\"this phone is on an emergency call\"}");
+		sendResponse(sock, code, "Not Removed", "application/json", error);
 		return;
 	}
 	SetupLink::drop(ext);
-	const bool forgotten = PhoneBook::remove(ext) == PhoneBook::Status::Ok;
-	// Only once the list no longer asks for the password: the other way round would lock the phone out.
-	const bool secretGone = forgotten && (!SipSecretStore::hasSecret(ext) || SipSecretStore::clearSecret(ext));
-	bool saved = true;
-	if (handler != nullptr && forgotten)
-	{
-		saved = handler->forgetExtensionMemberships(ext);
-		handler->forgetExtensionDevices(ext);
-		(void)handler->setVoicemail(ext, false);
-		for (const char* trigger : {"always", "busy", "noanswer"}) (void)handler->setForward(ext, trigger, "");
-		(void)handler->setNoAnswerSeconds(ext, 0);   // refused only when there was nothing to clear
-		(void)handler->setDnd(ext, false);
-	}
-	if (!forgotten || !secretGone || !saved)
+	// Only now that the list no longer asks for the password: the other way round would lock the phone out.
+	const bool secretGone = !SipSecretStore::hasSecret(ext) || SipSecretStore::clearSecret(ext);
+	const bool saved = handler->forgetExtensionMemberships(ext);
+	handler->forgetExtensionDevices(ext);
+	(void)handler->setVoicemail(ext, false);
+	for (const char* trigger : {"always", "busy", "noanswer"}) (void)handler->setForward(ext, trigger, "");
+	(void)handler->setNoAnswerSeconds(ext, 0);   // refused only when there was nothing to clear
+	(void)handler->setDnd(ext, false);
+	// After the voicemail switch, so no new message can start.
+	const auto voicemail = handler->eraseVoicemail(ext);
+	if (!secretGone || !saved)
 	{
 		sendResponse(sock, 500, "Internal Server Error", "application/json",
 			"{\"error\":\"the phone could not be removed completely, try again\"}");
 		return;
 	}
-	sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\"}");
+	const char* answer = "{\"status\":\"ok\"}";
+	switch (voicemail)
+	{
+		case RequestsHandler::VoicemailErase::Erased:  break;
+		case RequestsHandler::VoicemailErase::NoCard:  answer = "{\"status\":\"ok\",\"voicemail\":\"no_card\"}"; break;
+		case RequestsHandler::VoicemailErase::Partial: answer = "{\"status\":\"ok\",\"voicemail\":\"partial\"}"; break;
+		case RequestsHandler::VoicemailErase::Failed:
+			sendResponse(sock, 500, "Internal Server Error", "application/json",
+				"{\"error\":\"The phone is removed, but its old voicemail could not be erased. Check the memory card before "
+				"another phone gets this number.\"}");
+			return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", answer);
 }
 
 void HttpServer::sendApiPhonePassword(int sock, const std::string& body)
@@ -8617,73 +8672,37 @@ void HttpServer::sendApiPhonePassword(int sock, const std::string& body)
 	const std::string password = getFormParam(body, "password");
 	const std::string ext = phoneParam(sock, body, !password.empty());
 	if (ext.empty()) return;
-	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
-	int code = 200;
-	if (password.empty())
-	{
-		if (handler != nullptr && handler->getRegistrarMode() == RequestsHandler::RegistrarMode::Secure)
-		{
-			sendResponse(sock, 409, "Conflict", "application/json",
-				"{\"error\":\"every phone needs a password right now, so this one cannot be turned off\"}");
-			return;
-		}
-		// Stop asking first, then forget: a failure in between leaves a phone that still works.
-		if (const char* error = phoneBookError(PhoneBook::setNeedsPassword(ext, false), code))
-		{
-			sendResponse(sock, code, "Not Saved", "application/json", error);
-			return;
-		}
-		if (handler != nullptr) handler->unsecureExtension(ext);
-		SetupLink::drop(ext);
-		if (SipSecretStore::hasSecret(ext) && !SipSecretStore::clearSecret(ext))
-		{
-			sendResponse(sock, 500, "Internal Server Error", "application/json",
-				"{\"error\":\"the password is off, but the old one could not be erased\"}");
-			return;
-		}
-		sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\",\"password\":false}");
-		return;
-	}
-	if (password.size() < 8 || password.size() > 32 ||
-		!std::all_of(password.begin(), password.end(), [](char c) { return c >= 0x20 && c <= 0x7E; }))
+	if (!password.empty() && (password.size() < 8 || password.size() > 32 ||
+		!std::all_of(password.begin(), password.end(), [](char c) { return c >= 0x20 && c <= 0x7E; })))
 	{
 		sendResponse(sock, 400, "Bad Request", "application/json",
 			"{\"error\":\"a password is 8 to 32 letters, digits or signs\"}");
 		return;
 	}
-	// The secret first: asked for a password that is not stored, the phone could never answer.
-	const bool hadSecret = SipSecretStore::hasSecret(ext);
-	if (!SipSecretStore::setSecret(ext, password))
+	RequestsHandler* handler = phoneSystem(sock);
+	if (handler == nullptr) return;
+	const auto done = handler->changePhonePassword(ext, password);
+	if (done == RequestsHandler::PhoneEdit::Done || done == RequestsHandler::PhoneEdit::PasswordNotAsked ||
+		done == RequestsHandler::PhoneEdit::PasswordNotErased)
 	{
-		sendResponse(sock, 500, "Internal Server Error", "application/json",
-			"{\"error\":\"could not be saved, nothing was changed\"}");
-		return;
+		SetupLink::drop(ext);
 	}
-	SetupLink::drop(ext);
-	if (const char* error = phoneBookError(PhoneBook::setNeedsPassword(ext, true), code))
+	int code = 200;
+	if (const char* error = phoneEditError(done, code))
 	{
-		if (hadSecret || !SipSecretStore::clearSecret(ext))   // the old one is gone, so say so
-		{
-			sendResponse(sock, 500, "Internal Server Error", "application/json",
-				"{\"error\":\"the new password was saved, but asking for it could not be turned on, try again\"}");
-			return;
-		}
 		sendResponse(sock, code, "Not Saved", "application/json", error);
 		return;
 	}
-	sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\",\"password\":true}");
+	sendResponse(sock, 200, "OK", "application/json",
+		password.empty() ? "{\"status\":\"ok\",\"password\":false}" : "{\"status\":\"ok\",\"password\":true}");
 }
 
 void HttpServer::sendApiPhoneRing(int sock, const std::string& body)
 {
 	const std::string ext = phoneParam(sock, body, false);
 	if (ext.empty()) return;
-	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
-	if (handler == nullptr)
-	{
-		sendResponse(sock, 503, "Service Unavailable", "application/json", "{\"error\":\"the phone system is still starting\"}");
-		return;
-	}
+	RequestsHandler* handler = phoneSystem(sock);
+	if (handler == nullptr) return;
 	if (getFormParam(body, "stop") == "1")
 	{
 		handler->stopRingTest();
@@ -8704,6 +8723,13 @@ void HttpServer::sendApiPhoneRing(int sock, const std::string& body)
 		case RequestsHandler::RingStart::EmergencyLive:
 			sendResponse(sock, 409, "Conflict", "application/json", "{\"error\":\"an emergency call is in progress\"}");
 			return;
+		case RequestsHandler::RingStart::CallbackOpen:
+		{
+			int code = 409;
+			const char* error = phoneEditError(RequestsHandler::PhoneEdit::CallbackOpen, code);
+			sendResponse(sock, code, "Conflict", "application/json", error);
+			return;
+		}
 		case RequestsHandler::RingStart::NoRoom:
 			break;
 	}
