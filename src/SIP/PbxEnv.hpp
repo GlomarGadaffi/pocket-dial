@@ -41,6 +41,14 @@ struct PbxEnv
 	// dereferencing. The contract on refusal is to drop: the peer retransmits.
 	virtual std::shared_ptr<SipMessage> messageFromPool(std::string_view raw, sockaddr_in src) = 0;
 
+	// #1151: the same for a message the caller can send on a later pass instead.
+	// Returns nullptr while only the pool's reserved slots are left, so the caller
+	// must keep what it needs to retry. Not pure: a test env has no reserve.
+	virtual std::shared_ptr<SipMessage> deferrableMessageFromPool(std::string_view raw, sockaddr_in src)
+	{
+		return messageFromPool(raw, src);
+	}
+
 	// Release any client transaction still retransmitting for this Call-ID.
 	//
 	// A register-beep dialog has NO Session — it lives in RegisterBeeper's own

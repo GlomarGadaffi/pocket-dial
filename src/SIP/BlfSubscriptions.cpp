@@ -182,7 +182,9 @@ std::shared_ptr<SipMessage> BlfSubscriptions::buildDialogNotify(DialogSubscripti
 	   << "Content-Length: " << body.size() << "\r\n\r\n"
 	   << body;
 
-	return _env.messageFromPool(ss.str(), sub.addr);
+	// #1151: a NOTIFY can wait for the next refresh(); an INVITE cannot. So one state
+	// change that fans out to every watcher stops short of the pool's reserved slots.
+	return _env.deferrableMessageFromPool(ss.str(), sub.addr);
 }
 
 void BlfSubscriptions::onSubscribe(const std::shared_ptr<SipMessage>& data)
