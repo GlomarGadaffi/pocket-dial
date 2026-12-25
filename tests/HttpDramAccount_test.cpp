@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -177,19 +178,28 @@ TEST(HttpDramAccount, TheLargestBodyIsKept)
 
 TEST(HttpDramAccount, ConcurrentHoldsLoseNoUpdates)
 {
+	// The consumer and the total are two counters moved one after the other, so
+	// laps alone may leave their peaks apart: a thread preempted between the two
+	// (few CPUs) lets another's add reach one counter first (#1075). Every thread
+	// therefore holds its 3 at the same moment once, which takes both peaks to the
+	// most the laps can ever reach, whatever the scheduler does afterwards.
 	Account a;
 	constexpr int kThreads = 4, kLaps = 20000;
+	std::atomic<int> holding{0};
 	std::vector<std::thread> ts;
 	for (int t = 0; t < kThreads; ++t)
-		ts.emplace_back([&a] {
+		ts.emplace_back([&a, &holding] {
+			a.add(kReqBuf, 3);
+			holding.fetch_add(1);
+			while (holding.load() < kThreads) std::this_thread::yield();
+			a.sub(kReqBuf, 3);
 			for (int i = 0; i < kLaps; ++i) { a.add(kReqBuf, 3); a.sub(kReqBuf, 3); }
 		});
 	for (auto& t : ts) t.join();
 	EXPECT_EQ(a.now(kReqBuf), 0u);
 	EXPECT_EQ(a.totalNow(), 0u);
-	EXPECT_GE(a.hwm(kReqBuf), 3u);
-	EXPECT_LE(a.hwm(kReqBuf), 3u * kThreads) << "at most every thread holds one at the same moment";
-	EXPECT_EQ(a.totalHwm(), a.hwm(kReqBuf));
+	EXPECT_EQ(a.hwm(kReqBuf), 3u * kThreads) << "every thread held one at the same moment, and never more";
+	EXPECT_EQ(a.totalHwm(), 3u * kThreads);
 
 	ts.clear();
 	for (int t = 0; t < kThreads; ++t)
@@ -197,6 +207,8 @@ TEST(HttpDramAccount, ConcurrentHoldsLoseNoUpdates)
 	for (auto& t : ts) t.join();
 	EXPECT_EQ(a.now(kReqRaw), 3u * kThreads * kLaps);
 	EXPECT_EQ(a.hwm(kReqRaw), a.now(kReqRaw));
+	EXPECT_EQ(a.totalNow(), a.now(kReqRaw));
+	EXPECT_EQ(a.totalHwm(), a.now(kReqRaw));
 }
 
 TEST(HttpDramAccount, ResetClearsEveryCounter)

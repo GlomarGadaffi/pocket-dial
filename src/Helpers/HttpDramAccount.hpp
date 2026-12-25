@@ -29,7 +29,10 @@
 // Pure and header-only so the arithmetic is host-tested without a server. No
 // mutex (a pthread mutex allocates on first lock) and no allocation: fixed
 // atomics, relaxed ordering. atPeak is copied slot by slot, so it is
-// approximate when connections overlap; the totals are exact.
+// approximate when connections overlap. No update is ever lost, but a consumer
+// and the total are two separate counters: a thread preempted between the two
+// leaves them briefly apart, so a peak set in that window can differ from its
+// counterpart by the updates in flight (#1075). At rest, total.now is the exact sum.
 
 #include <atomic>
 #include <cstdint>
