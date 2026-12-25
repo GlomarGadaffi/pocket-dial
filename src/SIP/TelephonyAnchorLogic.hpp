@@ -602,6 +602,20 @@ inline int removeTargetSlot(const Slot (&slots)[N], std::string_view partId)
 	return -1;
 }
 
+// #1101: how many active slots have no recorded far leg. A Remove that names only such a
+// call's far leg matches no slot, and the call stays up on dead air. Never a decision: the
+// echo of our own drop, or a call still dialing, looks the same. It only marks the warning.
+template <class Slot, std::size_t N>
+inline unsigned slotsWithoutFarLeg(const Slot (&slots)[N])
+{
+	unsigned n = 0;
+	for (std::size_t i = 0; i < N; ++i)
+	{
+		if (!slots[i].participantId.empty() && slots[i].farPartId.empty()) ++n;
+	}
+	return n;
+}
+
 // Where makeCall() got its own leg's id (resolveOutboundLeg).
 enum class OwnLegSource : uint8_t
 {

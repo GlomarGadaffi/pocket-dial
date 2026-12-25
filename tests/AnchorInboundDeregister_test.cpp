@@ -16,12 +16,12 @@
 
 #include <chrono>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "LoopbackAnchorClient.hpp"
 #include "PoolConfig.hpp"
 #include "RequestsHandler.hpp"
+#include "support/AllocCounter.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
 #include <WinSock2.h>
@@ -133,8 +133,9 @@ namespace
 		{
 			if (lease) handler.expireLeaseAndSweepForTest(ext);
 			else handler.handle(registerOf(ext, ip, 0));
+			// The Loopback anchor is synchronous (anchorIsSynchronous()): a drop is made inline,
+			// so dropCallCount() is final when these return. No worker to wait for (#1101).
 			handler.tick();
-			std::this_thread::sleep_for(std::chrono::milliseconds(200));   // the anchor drop runs on a worker
 		}
 
 		size_t cancelsTo(const char* ip) const
@@ -298,5 +299,36 @@ TEST(AnchorInboundDeregister, AnOrdinaryInboundCallEndsWhenItsLastRingingHandset
 		EXPECT_FALSE(r.handler.getSession(r.callIdLine).has_value()) << "nobody is left to answer";
 		EXPECT_EQ(r.loop->dropCallCount(), r.dropsBefore + 1) << "the carrier leg is dropped exactly once";
 		EXPECT_FALSE(r.bound("106"));
+
+		// #1101: nobody answered, so the CDR names no callee, as on the no-answer path.
+		const auto cdr = r.handler.cdrSnapshotForTest();
+		ASSERT_EQ(cdr.size(), 1u);
+		EXPECT_EQ(cdr[0].caller, "5551234567");
+		EXPECT_EQ(cdr[0].callee, "") << "the handset that left last is recorded as the callee";
 	}
+}
+
+// #1101: the fork's CANCEL is built on the REGISTER path too, so it may not touch the heap.
+// It must still name the INVITE's own transaction and dialog.
+TEST(AnchorInboundDeregister, TheForkCancelMatchesItsInviteAndAllocatesNothing)
+{
+	RingAll r;
+	ASSERT_NO_FATAL_FAILURE(r.ring(false, true));
+	// The first build sizes the pooled message's buffers; dropping it frees the same slot.
+	ASSERT_TRUE(r.handler.buildInboundCancelForTest(r.callIdLine, "106"));
+
+	AllocGuard guard;
+	const auto cancel = r.handler.buildInboundCancelForTest(r.callIdLine, "106");
+	const size_t allocs = guard.delta();
+
+	ASSERT_TRUE(cancel);
+	EXPECT_EQ(allocs, 0u) << "the CANCEL builder used the heap";
+	const std::string raw = cancel->toString();
+	EXPECT_EQ(raw.substr(0, raw.find("\r\n")), "CANCEL sip:106@192.168.41.20:5060 SIP/2.0");
+	for (const char* name : { "Via:", "From:", "To:", "Call-ID:" })
+	{
+		ASSERT_FALSE(headerLine(r.fork106, name).empty()) << name;
+		EXPECT_EQ(headerLine(raw, name), headerLine(r.fork106, name));
+	}
+	EXPECT_EQ(headerLine(raw, "CSeq:"), "CSeq: 1 CANCEL");
 }

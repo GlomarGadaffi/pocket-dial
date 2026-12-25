@@ -3373,10 +3373,15 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 		// tearingDown gate); freeSlotLocked also clears its inboundSignaledPartId so a recycled partId
 		// can re-announce next time.
 		std::string dropLeg;
+		unsigned farUnknown = 0;       // #1101: active slots this unmatched Remove could belong to
+		uint32_t farUnknownTotal = 0;
 		{
 			std::lock_guard<std::mutex> lock(_mutex);
 			const int i = telephony::removeTargetSlot(_calls, w.partId);
 			if (i >= 0) dropLeg = _calls[i].participantId;
+			else farUnknown = telephony::slotsWithoutFarLeg(_calls);
+			if (farUnknown > 0) ++_removesFarUnknown;
+			farUnknownTotal = _removesFarUnknown;
 		}
 		if (!dropLeg.empty())
 		{
@@ -3396,7 +3401,11 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			// over. Report it anyway: RequestsHandler's Dropped handler matches on
 			// the session's participant id, so an already-ended call (or a far-leg
 			// id) matches nothing and this is a no-op; a live one gets its BYE.
-			ESP_LOGW(TAG, "WS Remove for %s matched no slot -- reporting Dropped anyway", w.partId.c_str());
+			// #1101: a far-end hangup naming only a far leg we never recorded also lands
+			// here, and that call stays up. The counts make it visible in the log.
+			ESP_LOGW(TAG, "WS Remove for %s matched no slot -- reporting Dropped anyway "
+				"(active calls with no far leg recorded: %u, such Removes since boot: %u)",
+				w.partId.c_str(), farUnknown, static_cast<unsigned>(farUnknownTotal));
 			if (evCb)
 			{
 				CallEvent ev{CallEvent::Dropped, w.partId, "", ""};

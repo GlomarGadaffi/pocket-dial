@@ -257,12 +257,14 @@ flowchart TD
     K -- "inbound anchored call ringing X among its pendingTargets" --> R["buildInboundCancelTo(X), remove X from pendingTargets"]
     R --> M{"Other handsets still ringing?"}
     M -- "yes" --> KEEP["Call kept"]
-    M -- "no" --> D["releaseFarLeg(): drop the 3CX leg on tel_drop, endCall()"]
+    M -- "no" --> D["releaseFarLeg(): drop the 3CX leg on tel_drop, endCall() with no callee in the CDR"]
     K -- "any other call" --> O["CANCEL or 480 while ringing, BYE to a surviving phone peer, endCall()"]
     KEEP --> REL["release(): binding removed"]
     D --> REL
     O --> REL
 ```
+
+A cost of the emergency exemption: a handset whose release is deferred keeps its client pool slot for as long as the PSAP callback rings or is up. With the pool full, a new extension's REGISTER is refused until the callback ends or another handset answers it and the next sweep runs.
 
 ## 5. Consequences for this project
 

@@ -82,6 +82,31 @@ struct ByeParams
 // leaves out.len == 0.
 Err bye(ByeWire& out, const ByeParams& params);
 
+// A CANCEL for a forked inbound INVITE (#1101). 623 B at worst without the display
+// name: a 64 B extension, dotted-quad ip:port pairs, a 71 B branch, a 9 B tag and a
+// 125 B Call-ID. What is left holds the display name.
+constexpr size_t kMaxCancelBytes = 640;
+using CancelWire = WireBuf<kMaxCancelBytes>;
+
+struct CancelParams
+{
+	std::string_view targetUser{};   // also the From and To user, as in the fork INVITE
+	std::string_view destIp{};
+	uint16_t destPort{5060};
+	std::string_view localIp{};
+	uint16_t localPort{5060};
+	std::string_view branch{};       // the INVITE's own, magic cookie included
+	std::string_view fromTag{};
+	std::string_view displayName{};  // the caller label in From, without its quotes
+	std::string_view callId{};       // a bare value or the whole header line
+};
+
+// Builds the CANCEL into `out` with no heap. The caller label comes from the far
+// network, so it never stops the CANCEL (the phone would ring on): one that does not
+// fit, or holds a quote or a control byte, is left out. The phone matches the CANCEL
+// on the branch and tags. BadField or Truncated for any other field; out.len is then 0.
+Err cancel(CancelWire& out, const CancelParams& params);
+
 } // namespace sipb
 
 #endif // SIP_MESSAGE_BUILDER_HPP

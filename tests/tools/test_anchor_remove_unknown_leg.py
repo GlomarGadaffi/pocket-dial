@@ -70,6 +70,17 @@ class AnchorRemoveUnknownLegTest(unittest.TestCase):
         self.assertIn("CallEvent ev{CallEvent::Dropped, w.partId", self.remove[unmatched:],
                       "an unmatched Remove reports its own id, never a slot's")
 
+    def test_an_unmatched_remove_counts_calls_with_no_far_leg(self):
+        # #1101: a far-end hangup naming only an unrecorded far leg ends no call; the warning says
+        # so. Counted under the lock, only for a Remove that matched no slot, and only logged.
+        self.assertIn("else farUnknown = telephony::slotsWithoutFarLeg(_calls);", self.remove,
+                      "the count is taken only when no slot matched")
+        self.assertIn("if (farUnknown > 0) ++_removesFarUnknown;", self.remove)
+        log = self.remove.find("ESP_LOGW(")
+        self.assertNotEqual(log, -1, "positive control: the unmatched-Remove warning")
+        self.assertIn("farUnknown, static_cast<unsigned>(farUnknownTotal));", self.remove[log:],
+                      "the warning must carry both counts")
+
 
 if __name__ == "__main__":
     unittest.main()
