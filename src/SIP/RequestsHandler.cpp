@@ -9821,13 +9821,11 @@ void RequestsHandler::unregisterClient(std::string_view number)
 			// their pool slot for good. #712/Rule 5: a live 911/933 or PSAP callback
 			// is never torn down by a de-register; lapse the lease instead and leave
 			// the binding intact. The next sweep after the call prunes it.
-			for (const auto& [cid, s] : _sessions)
+			// #1149: the same holds for the far half of a spliced pair.
+			if (extensionHoldsEmergency(number))
 			{
-				if (s->isEmergency() && sessionOnExtension(*s, number))
-				{
-					client->expireLease();
-					return;
-				}
+				client->expireLease();
+				return;
 			}
 			// Owning copy: endClientCalls() reads the number throughout, and release() below blanks it.
 			const std::string ext = client->getNumber();
@@ -10107,17 +10105,8 @@ void RequestsHandler::sweepExpired()
 			// #712 (desmo, 2026-09-29): a lapsed lease never ends a 911/933. Skip the
 			// client, before any log line or allocation (this runs at 1 Hz for the
 			// whole call), until its emergency call has ended; the next sweep after
-			// that prunes it as usual.
-			bool emergencyLive = false;
-			for (const auto& [cid, s] : _sessions)
-			{
-				if (s->isEmergency() && sessionOnExtension(*s, client->getNumber()))
-				{
-					emergencyLive = true;
-					break;
-				}
-			}
-			if (emergencyLive) continue;
+			// that prunes it as usual. #1149: either half of a spliced pair counts.
+			if (extensionHoldsEmergency(client->getNumber())) continue;
 
 			if (leaseExpired)
 			{
@@ -14155,6 +14144,18 @@ bool RequestsHandler::pairHasEmergency(const std::shared_ptr<Session>& s)
 	if (!isSplicedPair(s)) return false;
 	auto peer = getSession(s->getPeerCallID());
 	return peer.has_value() && peer.value()->isEmergency();
+}
+
+// #1149: a park retriever is on its own session only; the emergency call may be the
+// session it is spliced to. Ending the retriever's half would leave that call on dead
+// air with a link to a session that is gone, so the pair decides, not the session.
+bool RequestsHandler::extensionHoldsEmergency(std::string_view ext)
+{
+	for (const auto& [cid, s] : _sessions)
+	{
+		if (sessionOnExtension(*s, ext) && pairHasEmergency(s)) return true;
+	}
+	return false;
 }
 
 // #1123: BYE the peer session's own phone on the peer's own Call-ID (the shape
