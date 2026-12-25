@@ -353,7 +353,7 @@ Switching to `secure` while **no** extension is yet `secured` is refused with `4
 Resend with `confirm=LOCKOUT` to override, the same shape as `/api/factory-reset`'s
 `confirm=ERASE`. Responds with the same body as the `GET`.
 
-A factory reset (`POST /api/factory-reset`) writes `mode=learn` back. `DeviceConfig::clearAll()` calls `writeRegistrarMode(learn)` (`src/Helpers/DeviceConfig.cpp:979`), which stores `reg_mode` in the `pbxcfg` namespace. The comment at `DeviceConfig.cpp:99-100` shows that `eraseRegistrarMode()` no longer exists (#397). If that write fails, the reset reports the failure, because an old `secure` mode can remain. Restoring `mode=learn` in the same run is still good hygiene. [API.md](API.md)'s factory-reset section states the same. This path has not been exercised on hardware.
+A factory reset (`POST /api/factory-reset`) writes `mode=learn` back. `DeviceConfig::clearAll()` calls `writeRegistrarMode(learn)` (`src/Helpers/DeviceConfig.cpp`), which stores `reg_mode` in the `pbxcfg` namespace. The comment at `DeviceConfig.cpp:99-100` shows that `eraseRegistrarMode()` no longer exists (#397). If that write fails, the reset reports the failure, because an old `secure` mode can remain. Restoring `mode=learn` in the same run is still good hygiene. [API.md](API.md)'s factory-reset section states the same. This path has not been exercised on hardware.
 
 ### 3.14 POST `/api/registrar/device`
 Secures or forgets one adopted device. Cookie **and** `X-CSRF`.
