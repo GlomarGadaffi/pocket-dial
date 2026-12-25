@@ -686,6 +686,10 @@ RequestsHandler::RequestsHandler(std::string serverIp, int serverPort,
 				{
 					anchorMediaNeverOpenedLocked(ev.participantId);
 				}
+				else if (ev.type == AnchorClient::CallEvent::CallerLearned)
+				{
+					anchorCallerLearnedLocked(ev.participantId, ev.callerId);
+				}
 			});
 		}
 
@@ -6053,6 +6057,32 @@ void RequestsHandler::anchorMediaNeverOpenedLocked(const std::string& participan
 	asyncDropCall(participantId);
 }
 
+namespace
+{
+	// A caller label fit for a quoted display-name and the call record: no '"', CR or LF.
+	std::string callerLabelOf(std::string label)
+	{
+		label.erase(std::remove_if(label.begin(), label.end(),
+			[](char c){ return c == '"' || c == '\r' || c == '\n'; }), label.end());
+		return label;
+	}
+}
+
+void RequestsHandler::anchorCallerLearnedLocked(const std::string& participantId, const std::string& callerId)
+{
+	// #949: the call rang as "PSTN" because the lookup would have held back a possible
+	// PSAP callback. Logged even if the call has already ended.
+	const std::string caller = callerLabelOf(callerId);
+	if (caller.empty()) return;
+	queueLog("[Telephony] Event: CallerLearned, participantId=" + participantId + ", caller=" + caller);
+	for (auto& [callId, session] : _sessions)
+	{
+		if (!session->isAnchorInbound() || session->getAnchorParticipantId() != participantId) continue;
+		session->setLearnedCaller(caller);
+		return;
+	}
+}
+
 void RequestsHandler::anchorDroppedLocked(const std::string& participantId)
 {
 	queueLog("[Telephony] Event: Dropped, participantId=" + participantId);
@@ -6517,9 +6547,7 @@ void RequestsHandler::routeInboundAnchorCall(const std::string& participantId, c
 	}
 
 	// Sanitised caller label for the From display-name (quoted token: no '"'/CR/LF).
-	std::string callerDisplay = callerId.empty() ? std::string("PSTN") : callerId;
-	callerDisplay.erase(std::remove_if(callerDisplay.begin(), callerDisplay.end(),
-		[](char c){ return c == '"' || c == '\r' || c == '\n'; }), callerDisplay.end());
+	std::string callerDisplay = callerLabelOf(callerId);
 	if (callerDisplay.empty()) callerDisplay = "PSTN";
 
 	const std::string activeIp = _localIp;
@@ -9679,7 +9707,10 @@ void RequestsHandler::endCall(std::string_view callID, std::string_view srcNumbe
 	if (_sessions.erase(std::string(callID)) > 0)
 	{
 		// Record exactly once per torn-down dialog (Phase 2 CDR).
-		const CallDetailRecord& rec = _cdr.record(ending, srcNumber, destNumber);
+		// #949: under the number learned after the ring, if there is one.
+		const bool learned = ending && !ending->getLearnedCaller().empty();
+		const CallDetailRecord& rec = _cdr.record(ending,
+			learned ? std::string_view(ending->getLearnedCaller()) : srcNumber, destNumber);
 
 		// Issue #194 Stage 1: queue the same teardown for the SD archive, reusing
 		// the CallDetailRecord CdrRing just derived (startMs/durationSec/result)

@@ -279,6 +279,10 @@ public:
 	void setUacBranch(const std::string& branch) { _uacBranch = branch; }
 	const std::string& getAnchorParticipantId() const { return _anchorParticipantId; }
 	void setAnchorParticipantId(const std::string& id) { _anchorParticipantId = id; }
+	// #949: an inbound anchor call's number, learned after it rang with none. For the call
+	// record only: src keeps the label the fork INVITEs carried, which their CANCEL repeats.
+	const std::string& getLearnedCaller() const { return _learnedCaller; }
+	void setLearnedCaller(std::string caller) { _learnedCaller = std::move(caller); }
 	// Issue #379: set by a teardown path that has already dropped this far leg
 	// itself, or learned the upstream did (CallEvent::Dropped). endCall()'s
 	// no-bridge fallback skips a released leg, so every leg is dropped once.
@@ -530,6 +534,7 @@ private:
 	std::string _remoteTag;            // handset To-tag (inbound anchor leg)
 	std::string _uacBranch;            // our INVITE Via branch (inbound anchor leg)
 	std::string _anchorParticipantId;  // upstream participant id (either anchor direction)
+	std::string _learnedCaller;        // #949: see getLearnedCaller()
 	bool _anchorLegReleased = false;   // far leg already dropped (#379)
 	bool _degradedReported = false;    // #906: a kept degraded 911/933 was reported to the notify list
 	std::vector<std::shared_ptr<SipClient>> _pendingTargets;

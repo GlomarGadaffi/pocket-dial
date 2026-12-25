@@ -1093,6 +1093,12 @@ public:
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
 		anchorDroppedLocked(participantId);
 	}
+	// Test-only (#949): what the anchor event callback does on CallEvent::CallerLearned.
+	void anchorCallerLearnedForTest(const std::string& participantId, const std::string& callerId)
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		anchorCallerLearnedLocked(participantId, callerId);
+	}
 	// Test-only (#1095): run an outbound anchor call's Make job on the calling
 	// thread, as a tel_ctl worker does, so a test orders the anchor's events
 	// around it with no worker in between.
@@ -2443,6 +2449,8 @@ private:
 	// #880: an outbound leg dropped before it connected is refused, never BYEd.
 	// Caller holds _mutex; runs off the SIP thread, so it sends on _asyncOutbox.
 	void anchorDroppedLocked(const std::string& participantId);
+	// #949: CallEvent::CallerLearned. _mutex held, as for the two above.
+	void anchorCallerLearnedLocked(const std::string& participantId, const std::string& callerId);
 	// #879, #880: one NOT ROUTED for a 911/933 told ROUTED whose route failed
 	// before it connected, naming `failure`. No-op off an emergency session
 	// (empty emergencyNumber). Caller holds _mutex; enqueues on _outbox.

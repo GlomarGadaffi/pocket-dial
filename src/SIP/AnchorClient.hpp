@@ -26,11 +26,13 @@ public:
 		// answerCall() to accept it. callerId carries the caller's number/name (best-effort).
 		// MediaNeverOpened (#379): the leg's inbound audio stream never opened in its
 		// whole retry budget; the engine decides whether to drop the leg.
+		// CallerLearned (#949): the caller's number of an Incoming that was announced
+		// without one, so the ring did not wait for it. callerId carries it.
 		// cppcheck flags `type` as uninitMemberVarNoCtor. False positive: every
 		// CallEvent is constructed at its call sites (LoopbackAnchorClient.cpp)
 		// with all four fields brace-initialised.
 		// cppcheck-suppress uninitMemberVarNoCtor
-		enum Type : uint8_t { Ringing, Answered, Dropped, Dtmf, Incoming, MediaNeverOpened } type;
+		enum Type : uint8_t { Ringing, Answered, Dropped, Dtmf, Incoming, MediaNeverOpened, CallerLearned } type;
 		std::string participantId;
 		std::string dtmfDigit;
 		std::string callerId;

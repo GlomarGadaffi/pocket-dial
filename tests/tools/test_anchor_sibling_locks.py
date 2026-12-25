@@ -21,10 +21,23 @@ class AnchorSiblingLocksTest(unittest.TestCase):
         gate = work.find("_emergencyDial.open(std::chrono::steady_clock::now())")
         self.assertNotEqual(gate, -1, "the worker must ask whether a 911/933 was dialed recently")
         self.assertIn("telephony::inboundCallerForRing(w.callerId, mayBeCallback,", work)
-        self.assertEqual(work.count("getParticipantCaller("), 1, "one lookup, still there for an ordinary call")
+        self.assertEqual(work[:work.index("CallEvent::Incoming")].count("getParticipantCaller("), 1,
+                         "one lookup before the ring, for an ordinary call")
         self.assertRegex(work, r"\[&\] \{ return getParticipantCaller\(controlLeg\); \}",
                          "the lookup runs only if inboundCallerForRing() asks for it")
         self.assertLess(gate, work.index("CallEvent::Incoming"))
+
+    def test_a_number_not_looked_up_before_the_ring_is_looked_up_after_it(self):
+        # Without it a PSAP callback nobody answered leaves no number to ring back.
+        work = body_of(self.cpp, "void TelephonyAnchorClient::processWsWork(")
+        order = [work.find(s) for s in ("callerOwed = caller.empty() && mayBeCallback;",
+                                        "CallEvent ev{CallEvent::Incoming, controlLeg",
+                                        "startMediaStreams(controlLeg);",
+                                        "if (callerOwed) reportCallerAfterRing(controlLeg, getParticipantCaller(controlLeg), evCb);")]
+        self.assertNotIn(-1, order)
+        self.assertEqual(order, sorted(order), "ring, then media, then the lookup")
+        late = body_of(self.cpp, "void TelephonyAnchorClient::reportCallerAfterRing(")
+        self.assertIn("CallEvent ev{CallEvent::CallerLearned, leg, \"\", caller};", late)
 
     def test_the_engines_911_dial_reaches_the_worker_without_a_lock(self):
         self.assertIn("void noteEmergencyDialed(std::chrono::steady_clock::time_point now) override "

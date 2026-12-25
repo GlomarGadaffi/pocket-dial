@@ -26,6 +26,7 @@ void Session::reset(std::string callID, std::shared_ptr<SipClient> src)
 	_remoteTag.clear();
 	_uacBranch.clear();
 	_anchorParticipantId.clear();
+	_learnedCaller.clear();   // #949
 	_anchorLegReleased = false;
 	_pendingTargets.clear();
 	_inviteMessage.reset();
@@ -173,6 +174,7 @@ void Session::release()
 	_remoteTag.clear();
 	_uacBranch.clear();
 	_anchorParticipantId.clear();
+	_learnedCaller.clear();   // #949
 	_anchorLegReleased = false;
 	_pendingTargets.clear();
 	_inviteMessage.reset();

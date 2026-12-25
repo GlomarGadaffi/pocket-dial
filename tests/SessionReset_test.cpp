@@ -119,6 +119,14 @@ TEST(SessionReset, ClearsCancelledLegExt)
 	EXPECT_TRUE(s.getCancelledLegExt().empty());
 }
 
+TEST(SessionReset, ClearsTheLearnedCaller)
+{
+	Session s;
+	s.setLearnedCaller("5551234567");   // #949
+	s.reset("next", nullptr);
+	EXPECT_EQ(s.getLearnedCaller(), "") << "the next call would be recorded under a stranger's number";
+}
+
 TEST(SessionReset, ClearsTheForwardLeg)
 {
 	Session s;

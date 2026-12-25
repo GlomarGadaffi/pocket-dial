@@ -489,6 +489,7 @@ private:
 	// outbound call not yet answered, whose Connected upsert may have been sent while it was down.
 	void recheckUnansweredCalls();
 	// On a tel_wsw worker, called by processWsWork(); see the .cpp.
+	void reportCallerAfterRing(const std::string& leg, const std::string& caller, const EventCallback& evCb);
 	void endVanishedLeg(const std::string& leg, const EventCallback& evCb);
 	static void wsWorkerTrampoline(void* arg);
 	void runWsWorker();

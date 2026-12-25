@@ -3526,6 +3526,23 @@ void TelephonyAnchorClient::runWsWorker()
 	}
 }
 
+// #949: the number of a call that was announced without one. The engine keeps it for the call record and *69:
+// a PSAP callback nobody answered must leave a number to ring back.
+__attribute__((noinline))
+void TelephonyAnchorClient::reportCallerAfterRing(const std::string& leg, const std::string& caller, const EventCallback& evCb)
+{
+	if (caller.empty())
+	{
+		ESP_LOGW(TAG, "Inbound %s: no caller number to be had after the ring (#949)", leg.c_str());
+		return;
+	}
+	if (evCb)
+	{
+		CallEvent ev{CallEvent::CallerLearned, leg, "", caller};
+		evCb(ev);
+	}
+}
+
 // A ringing 911/933 leg 3CX had listed is off its list for good and its Remove never came (the control socket was
 // down, #1035). Do what the Remove would have: free the slot and tell the engine, which answers the caller 503 and
 // reports NOT ROUTED (#880), so the caller can dial again instead of hearing ringback for a dead call.
@@ -3643,6 +3660,7 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			// (MediaBridge), so Telephony just sees an idle stream meanwhile. answerCall() opens media when a
 			// local handset answers, so there is exactly one inbound media starter and no race here.
 			bool announce = false;
+			bool callerOwed = false;   // #949: announced without a number, look it up after the ring
 			bool ownLeg = false;
 			WitnessTick ownTick;
 			int ownNin = 0;
@@ -3677,8 +3695,9 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 				const bool mayBeCallback = _emergencyDial.open(std::chrono::steady_clock::now());
 				const std::string caller = telephony::inboundCallerForRing(w.callerId, mayBeCallback,
 					[&] { return getParticipantCaller(controlLeg); });
-				if (caller.empty() && mayBeCallback)
-					ESP_LOGI(TAG, "Inbound %s: caller lookup skipped, 911/933 dialed recently (#949)", controlLeg.c_str());
+				callerOwed = caller.empty() && mayBeCallback;
+				if (callerOwed)
+					ESP_LOGI(TAG, "Inbound %s: ringing before the caller lookup, 911/933 dialed recently (#949)", controlLeg.c_str());
 				ESP_LOGI(TAG, "Inbound call on DN %s: participant %s caller '%s'",
 				         _sourceDn.c_str(), controlLeg.c_str(), caller.c_str());
 				if (evCb)
@@ -3699,6 +3718,9 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			{
 				startMediaStreams(controlLeg);
 			}
+			// #949: the lookup the ring did not wait for. It holds this worker no longer than the one
+			// above does, and is called from here so its TLS runs no deeper on the stack than that one.
+			if (callerOwed) reportCallerAfterRing(controlLeg, getParticipantCaller(controlLeg), evCb);
 		}
 		else
 		{
