@@ -172,6 +172,14 @@ public:
 	// #515: forget every Learned device in one step (one NVS write); Secured
 	// devices are kept. Returns how many were removed.
 	size_t forgetLearned();
+
+	// The owner turned this extension's password off: its Secured rows go back to Learned, or its
+	// phone would be asked for a password that is gone. Unlocked too, since the password may have
+	// moved to another phone. Returns the rows changed.
+	size_t unsecure(std::string_view ext);
+
+	// Forgets every device adopted for this extension. Returns how many.
+	size_t forgetExtension(std::string_view ext);
 	// #483: replace the whole table with a restored config export's rows, ALL OR NOTHING.
 	// Every row is checked first; one refused row, or a table the NVS writer will not take,
 	// and the table is exactly as it was. Done in one pass under the caller's _mutex hold,

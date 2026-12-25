@@ -725,6 +725,38 @@ size_t Registrar::forgetLearned()
 	return n;
 }
 
+size_t Registrar::unsecure(std::string_view ext)
+{
+	size_t n = 0;
+	for (auto& [mac, rec] : _devices)
+	{
+		if (rec.extension != ext || (rec.state != DeviceState::Secured && !rec.locked)) continue;
+		rec.state = DeviceState::Learned;
+		rec.locked = false;
+		++n;
+	}
+	if (n == 0) return 0;
+	persistDevices();
+	noteChange(Change::Structural);
+	_env.log("Ext " + std::string(ext) + ": password off, its devices are learned again");
+	return n;
+}
+
+size_t Registrar::forgetExtension(std::string_view ext)
+{
+	size_t n = 0;
+	for (auto it = _devices.begin(); it != _devices.end();)
+	{
+		if (it->second.extension == ext) { it = _devices.erase(it); ++n; }
+		else ++it;
+	}
+	if (n == 0) return 0;
+	persistDevices();
+	noteChange(Change::Structural);
+	_env.log("Ext " + std::string(ext) + ": its devices are forgotten");
+	return n;
+}
+
 Registrar::ReplaceResult Registrar::replaceDevices(const std::vector<Binding>& rows,
 	FunctionRef<bool(const std::string&)> extensionOk,
 	FunctionRef<bool(const std::string&)> hasSecret, std::vector<BindingFault>& faults)

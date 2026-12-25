@@ -293,6 +293,7 @@ private:
 		std::string_view cookie;    // value of the Cookie: header, if present
 		std::string_view csrf;      // value of the X-CSRF: header, if present
 		std::string_view userAgent; // value of the User-Agent: header, if present (Issue #234)
+		bool linphone = false;      // X-Linphone-Provisioning: present: the app wants its settings file
 		// Peer address, filled from getpeername() in handleClient(). Used only as
 		// the brute-force accounting key for /api/admin/login, never for authz:
 		// a source address is trivially spoofable on the shared link (see
@@ -455,6 +456,21 @@ private:
 	// Class A sweep: set per-extension call forwarding (always/busy/noanswer) and
 	// configure ring/hunt groups. Mutating (same-origin + auth gated), mirroring DND.
 	void sendApiForward(int sock, const std::string& body);
+
+	// The phones page (docs/plans/2026-12-24-easy-ui.md).
+	void sendApiPhones(int sock);
+	void sendApiPhonePut(int sock, const std::string& body);
+	void sendApiPhoneRemove(int sock, const std::string& body);
+	void sendApiPhonePassword(int sock, const std::string& body);
+	void sendApiPhoneOutside(int sock, const std::string& body);
+	void sendApiPhoneRing(int sock, const std::string& body);
+	void sendApiPhoneRingStatus(int sock);
+	void sendApiPhoneCode(int sock, const std::string& body);
+	void sendSetupLink(int sock, const HttpRequest& req);   // GET /p/<token>[.xml]: the token is the credential
+	// The `extension` parameter, once it can be a phone; otherwise answers 400 and returns empty.
+	std::string phoneParam(int sock, const std::string& body);
+	std::string ownAddress() const;    // what a phone on the network reaches this box by
+	std::string ownHttpHost() const;   // the same, with the port when it is not 80
 	void sendApiGroup(int sock, const std::string& body);
 	// Issue #69: upsert/delete one dial-plan rule. Same gate and same shape as
 	// sendApiGroup — validation lives in RequestsHandler::setDialRule; this only

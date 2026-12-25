@@ -1195,6 +1195,14 @@ public:
 	// Forget a device entirely (drops the adoption record; a later REGISTER re-learns
 	// it in Learn mode). Accepts a MAC or an extension. Thread-safe + persisted.
 	bool forgetDevice(const std::string& macOrExt);
+
+	// Registrar::unsecure() and Registrar::forgetExtension(), for the phones page.
+	void unsecureExtension(const std::string& extension);
+	void forgetExtensionDevices(const std::string& extension);
+
+	// True while this extension must prove a password to register and to call: the registrar asks
+	// everybody, or its owner turned one on, or its device row is Secured.
+	bool isPasswordAsked(std::string_view extension);
 	// #515: forget every Learned device at once; Secured ones stay. Thread-safe + persisted.
 	size_t forgetLearnedDevices();
 	// #483: replace the whole device table with a restored config export's rows, all or
@@ -1349,7 +1357,7 @@ private:
 	int serverPort() const override { return _serverPort; }
 	bool isOfflineOwnedExtension(std::string_view number) override
 	{
-		return _registrar.isExtensionSecured(number) && _cfg.isVoicemailEnabled(std::string(number));
+		return provesPassword(number) && _cfg.isVoicemailEnabled(std::string(number));
 	}
 	std::shared_ptr<SipClient> findRegistered(std::string_view number) override
 	{
@@ -1518,8 +1526,14 @@ private:
 		std::string toTag;         // learned from their 200 OK, needed for the BYE
 		sockaddr_in addr{};
 		int         listener = -1; // HoldMusic listener id once they answer
+		bool        echo = false;  // the ring test: no clip, the phone hears itself
+		bool        cancelled = false;   // ring test: CANCEL sent, its final answer still owed an ACK
+		std::chrono::steady_clock::time_point since{};   // ring test: when it began, answered or was cancelled
 	};
 	MohPreview _mohPreview;
+	// This extension has a password of its own to prove. Caller holds _mutex.
+	bool provesPassword(std::string_view extension) const;
+	bool ringTestLive() const { return _mohPreview.active && _mohPreview.echo && !_mohPreview.cancelled; }
 	// True when callID is the MoH preview's own dialog. Mirrors
 	// RegisterBeeper::ownsCallID: both are server-originated UACs with no
 	// Session, so response handlers must recognise them explicitly or fall
@@ -1540,6 +1554,13 @@ private:
 	bool handleMohPreviewEnd(const std::shared_ptr<SipMessage>& data);
 	void stopMohPreviewLocked();
 	void releaseMohPreviewLocked();
+
+	// One request on the preview dialog, its Via, From, To, Call-ID and CSeq filled in. `extra` is
+	// whole header lines.
+	std::string previewRequest(std::string_view method, std::string_view branchSuffix, int cseq,
+		std::string_view extra = {}, std::string_view body = {}) const;
+	bool beginPreview(const std::shared_ptr<SipClient>& target, bool echo, std::string_view sdp);
+	void sweepRingTest(std::chrono::steady_clock::time_point now);
 
 public:
 	// Load a music-on-hold clip and begin the pacing stream. Called after the SD
@@ -1591,7 +1612,29 @@ public:
 	// Not const: it takes _mutex, which is not declared mutable.
 	std::string mohPreviewExtension();
 
+	// ── Ring test: ring a phone, and whoever picks up hears themselves ─────────
+	// The same single dialog as the hold-music preview, so the two never run together. The INVITE
+	// has no SDP and the ACK hands the phone's own offer back, as 777 does: the board sends no audio.
+	enum class RingStart : uint8_t { Ringing, NotRegistered, InCall, EmergencyLive, NoRoom };
+	enum class RingState : uint8_t { Idle, Ringing, Answered, Refused };
+	RingStart startRingTest(const std::string& extension);
+	void stopRingTest();
+	// What the last test came to. Answered and Refused stay for 30 s after it ended, so a page that
+	// asks once a second cannot miss them. Refused also stands for "nobody picked up".
+	RingState ringTest(std::string& extension);
+#if !defined(ESP_PLATFORM)
+	void ageRingTestForTest(std::chrono::seconds by);
+#endif
+
 private:
+	struct RingTest
+	{
+		std::string extension;
+		RingState   state = RingState::Idle;
+		std::chrono::steady_clock::time_point endedAt{};   // meaningful once the dialog is gone
+	};
+	RingTest _ringTest;
+
 
 	// Mirror the park orbits into the dashboard snapshot. Caller holds _mutex;
 	// takes _snapshotMutex internally.

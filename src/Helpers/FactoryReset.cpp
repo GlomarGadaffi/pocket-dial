@@ -2,6 +2,8 @@
 
 #include "CoreDumpStore.hpp"
 #include "EmailConfigStore.hpp"
+#include "PhoneBook.hpp"
+#include "SetupLink.hpp"
 #include "SipSecretStore.hpp"
 
 namespace FactoryReset
@@ -19,6 +21,8 @@ namespace FactoryReset
 		// would stop at the first failure with the private key still in flash.
 		ok &= EmailConfigStore::clear();
 		ok &= SipSecretStore::clearAll();
+		ok &= PhoneBook::clear();
+		SetupLink::clear();   // in memory, but the reset may be answered long before the restart
 		// Erased unconditionally, with no query() first: before #405's cache,
 		// query() is itself a deep flash probe, and this runs on a 4 KB
 		// connection thread. Its result is NOT folded into `ok`: it fails

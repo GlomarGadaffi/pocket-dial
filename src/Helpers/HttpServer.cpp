@@ -53,6 +53,8 @@
 // for the other sendApi* handlers. Neither is modified -- see sendApiConfigExport's
 // comment on the HA1-export/no-import asymmetry this implies.
 #include "SipSecretStore.hpp"
+#include "PhoneBook.hpp"
+#include "SetupLink.hpp"
 #include "PoolConfig.hpp"    // POCKETDIAL_PARK_TIMEOUT_SEC (informational export field)
 #if POCKETDIAL_HTTP_DRAM_ACCOUNT
 #include "HttpDramAccount.hpp"   // #410/#328: bench-only per-consumer DRAM counters
@@ -808,6 +810,7 @@ void HttpServer::routeLabel(std::string_view method, std::string_view path,
 
 	if (path == "/" || path == "/index.html") put("/");
 	else if (path == "/metrics") put("/metrics");
+	else if (path.substr(0, 3) == "/p/") put("/p");   // what follows is a setup link's token
 	else if (isProvisioningConfigPath(path)) put("provisioning");
 	else
 	{
@@ -840,6 +843,17 @@ void HttpServer::routeLabel(std::string_view method, std::string_view path,
 		if (kept == 0) put("other");
 	}
 	out[n] = '\0';
+}
+
+static bool isConnectionCheckPath(std::string_view path)
+{
+	static constexpr std::string_view kPaths[] = {
+		"/generate_204", "/gen_204",                                  // Android, Chrome
+		"/hotspot-detect.html", "/library/test/success.html",         // Apple
+		"/ncsi.txt", "/connecttest.txt", "/redirect",                 // Windows
+		"/canonical.html", "/success.txt",                            // Firefox
+	};
+	return std::find(std::begin(kPaths), std::end(kPaths), path) != std::end(kPaths);
 }
 
 void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
@@ -1145,6 +1159,17 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	if (s_dispatchMarkForTest) s_dispatchMarkForTest();   // #410: route allocations start here
 #endif
 
+	// A phone or computer that joins the box's own Wi-Fi asks a well-known address whether it is
+	// online. Until setup is done the answer sends it to the setup page, which it then opens by
+	// itself. Afterwards these are unknown paths like any other: a phone that stays on this Wi-Fi
+	// must not be told to sign in again.
+	if (req.method == "GET" && isConnectionCheckPath(req.path) && AdminAuth::needsInitialSetup())
+	{
+		sendRedirect(clientSock, "http://" + ownHttpHost() + "/");
+		closeSocket(clientSock);
+		return;
+	}
+
 #if defined(ESP_PLATFORM)
 	// Captive Portal Redirect: If the request is a GET, and the Host is not our IP or is a generic captive portal test domain,
 	// redirect the user to our landing page. This triggers the OS captive portal prompt.
@@ -1289,6 +1314,43 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 		{
 			sendApiTrunkConfigSet(clientSock, req.body);
 		}
+	}
+	else if (req.method == "GET" && req.path.substr(0, 3) == "/p/")
+	{
+		// Not session-gated: the phone being set up has no login. The token is the credential.
+		sendSetupLink(clientSock, req);
+	}
+	else if (req.method == "GET" && req.path == "/api/phones")
+	{
+		if (requireAdmin(clientSock, req, false)) sendApiPhones(clientSock);
+	}
+	else if (req.method == "POST" && req.path == "/api/phones")
+	{
+		if (requireAdmin(clientSock, req, true)) sendApiPhonePut(clientSock, req.body);
+	}
+	else if (req.method == "POST" && req.path == "/api/phones/remove")
+	{
+		if (requireAdmin(clientSock, req, true)) sendApiPhoneRemove(clientSock, req.body);
+	}
+	else if (req.method == "POST" && req.path == "/api/phones/password")
+	{
+		if (requireAdmin(clientSock, req, true)) sendApiPhonePassword(clientSock, req.body);
+	}
+	else if (req.method == "POST" && req.path == "/api/phones/outside")
+	{
+		if (requireAdmin(clientSock, req, true)) sendApiPhoneOutside(clientSock, req.body);
+	}
+	else if (req.method == "GET" && req.path == "/api/phones/ring")
+	{
+		if (requireAdmin(clientSock, req, false)) sendApiPhoneRingStatus(clientSock);
+	}
+	else if (req.method == "POST" && req.path == "/api/phones/ring")
+	{
+		if (requireAdmin(clientSock, req, true)) sendApiPhoneRing(clientSock, req.body);
+	}
+	else if (req.method == "POST" && req.path == "/api/phones/code")
+	{
+		if (requireAdmin(clientSock, req, true)) sendApiPhoneCode(clientSock, req.body);
 	}
 	else if (req.method == "GET" && req.path == "/api/moh")
 	{
@@ -1861,6 +1923,7 @@ HttpServer::HttpRequest HttpServer::parseRequest(std::string_view raw)
 				else if (iequals(hName, "cookie")) slot = &req.cookie;
 				else if (iequals(hName, "x-csrf")) slot = &req.csrf;
 				else if (iequals(hName, "user-agent")) slot = &req.userAgent;
+				else if (iequals(hName, "x-linphone-provisioning")) req.linphone = true;
 				if (slot != nullptr) {
 					std::string_view hVal = line.substr(colon + 1);
 					while (!hVal.empty() && isSpace(hVal.front())) hVal.remove_prefix(1);
@@ -6304,6 +6367,26 @@ static void exportSectionSecuredNames(std::string& pt)
 	}
 }
 
+// ["<ext>","<name>",<color>,<password 0|1>,<outside 0|1>] each: short rows, because a full board's file must
+// stay under the import's 16 KB. Left out while no phone has a name, so the file is what it always was.
+PD_EXPORT_NOINLINE
+static void exportSectionPhones(std::string& pt)
+{
+	PhoneBook::Phone p{};
+	for (std::size_t i = 0; PhoneBook::at(i, p); ++i)
+	{
+		pt += i == 0 ? "\"phones\":[[\"" : ",[\"";
+		jsonEscapeAppend(pt, p.ext);
+		pt += "\",\"";
+		jsonEscapeAppend(pt, p.name);
+		pt += "\",";
+		appendInteger(pt, static_cast<int>(p.color));
+		pt += p.needsPassword != 0 ? ",1" : ",0";
+		pt += p.outside != 0 ? ",1]" : ",0]";
+	}
+	if (PhoneBook::at(0, p)) pt += "],";
+}
+
 PD_EXPORT_NOINLINE
 static void exportSectionRingGroups(RequestsHandler* handler, std::string& pt)
 {
@@ -6609,6 +6692,8 @@ static void exportPlaintextJson(RequestsHandler* handler, std::string& plaintext
 	exportSectionDidMappings(handler, pt);
 	pt += "],";
 
+	exportSectionPhones(pt);
+
 	pt += "\"registrarMode\":\"";
 	pt += handler ? registrarModeName(handler->getRegistrarMode()) : "learn";
 	pt += "\",";
@@ -6829,6 +6914,54 @@ void HttpServer::sendApiConfigExport(int sock, bool withSecrets, const std::stri
 
 	out += "}";
 	sendResponse(sock, 200, "OK", "application/json", out);
+}
+
+// The phones' names, colors and switches. A file without them leaves the list alone, but a
+// restore that took a phone's password away must not leave the phone asked for it.
+PD_EXPORT_NOINLINE
+static void restorePhones(const JsonReader::Value& pt, std::vector<std::string>& applied, std::vector<std::string>& skipped)
+{
+	using JsonValue = JsonReader::Value;
+	const JsonValue* phones = pt.find("phones");
+	if (phones == nullptr || !phones->isArray())
+	{
+		PhoneBook::Phone p{};
+		for (std::size_t i = 0; PhoneBook::at(i, p); ++i)
+		{
+			if (p.needsPassword == 0 || SipSecretStore::hasSecret(p.ext)) continue;
+			if (PhoneBook::setNeedsPassword(p.ext, false) != PhoneBook::Status::Ok)
+				skipped.push_back("phones (a password switch could not be saved)");
+		}
+		return;
+	}
+	const auto fill = [phones](std::size_t i, PhoneBook::Phone& out) {
+		const std::vector<JsonValue>& row = phones->arrVal[i].arrVal;
+		if (row.size() != 5 || !row[0].isString() || !row[1].isString()) return false;
+		const std::string& ext = row[0].strVal;
+		const std::string& name = row[1].strVal;
+		if (ext.size() >= sizeof(out.ext) || name.size() >= sizeof(out.name)) return false;
+		if (pbx::isReservedOrPstnAor(ext) || pbx::isServiceName(ext) || pbx::isParkOrbitExt(ext) || pbx::isPageZoneExt(ext)) return false;
+		for (std::size_t k = 2; k < 5; ++k)
+		{
+			const double limit = k == 2 ? PhoneBook::kColors - 1 : 1;
+			if (row[k].type != JsonValue::Type::Number || !(row[k].numVal >= 0 && row[k].numVal <= limit)) return false;
+		}
+		std::copy(ext.begin(), ext.end(), out.ext);
+		std::copy(name.begin(), name.end(), out.name);
+		out.color = static_cast<std::uint8_t>(row[2].numVal);
+		out.needsPassword = row[3].numVal != 0 && SipSecretStore::hasSecret(ext) ? 1 : 0;
+		out.outside = row[4].numVal != 0 ? 1 : 0;
+		return true;
+	};
+	std::size_t kept = 0;
+	if (PhoneBook::restore(phones->arrVal.size(), fill, kept) != PhoneBook::Status::Ok)
+	{
+		skipped.push_back("phones (could not be saved, the list is unchanged)");
+		return;
+	}
+	applied.push_back("phones (" + std::to_string(kept) + ")");
+	if (kept < phones->arrVal.size())
+		skipped.push_back("phones (" + std::to_string(phones->arrVal.size() - kept) + " entries not valid or over the capacity)");
 }
 
 #if POCKETDIAL_BACKUP_SECTION_C
@@ -7497,6 +7630,9 @@ void HttpServer::sendApiConfigImport(int sock, const std::string& body)
 			" secured extension(s): digest secrets travel only in the password-encrypted "
 			"export -- re-export with a password, or re-set them)");
 	}
+
+	// After the digest secrets: a phone is asked for a password only when one is stored for it.
+	restorePhones(*pt, applied, skipped);
 
 	// Registrar mode, decided last (#483): the lockout guard below counts Secured rows,
 	// and those are only there once the digest secrets and MAC bindings above came back.
@@ -8273,6 +8409,335 @@ void HttpServer::sendApiMohStatus(int sock)
 	     << ",\"listeners\":" << handler->holdMusicListeners()
 	     << ",\"preview\":\"" << jsonEscape(handler->mohPreviewExtension()) << "\"}";
 	sendResponse(sock, 200, "OK", "application/json", json.str());
+}
+
+// ── The phones page: names, colors, passwords, the ring test and setup links ──
+
+std::string HttpServer::ownAddress() const
+{
+	return _ip == "0.0.0.0" ? getPrimaryLocalIP() : _ip;
+}
+
+std::string HttpServer::ownHttpHost() const
+{
+	return _port == 80 ? ownAddress() : ownAddress() + ":" + std::to_string(_port);
+}
+
+std::string HttpServer::phoneParam(int sock, const std::string& body)
+{
+	std::string ext = getFormParam(body, "extension");
+	const char* why = nullptr;
+	if (ext.empty()) why = "{\"error\":\"missing extension parameter\"}";
+	else if (ext.size() > PhoneBook::kMaxExtBytes ||
+		!std::all_of(ext.begin(), ext.end(), [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '-' || c == '_'; }))
+		why = "{\"error\":\"an extension is 1 to 11 letters or digits\"}";
+	else if (pbx::isReservedOrPstnAor(ext) || pbx::isServiceName(ext) || pbx::isParkOrbitExt(ext) || pbx::isPageZoneExt(ext))
+		why = "{\"error\":\"that number is not free for a phone\"}";
+	if (why == nullptr) return ext;
+	sendResponse(sock, 400, "Bad Request", "application/json", why);
+	return {};
+}
+
+// The answer for a change the phone list refused, or null when it took it.
+static const char* phoneBookError(PhoneBook::Status status, int& code)
+{
+	code = 400;
+	switch (status)
+	{
+		case PhoneBook::Status::Ok:           return nullptr;
+		case PhoneBook::Status::BadExtension: return "{\"error\":\"an extension is 1 to 11 letters or digits\"}";
+		case PhoneBook::Status::BadName:      return "{\"error\":\"a name is 1 to 32 characters\"}";
+		case PhoneBook::Status::BadColor:     return "{\"error\":\"color must be 0 to 5\"}";
+		case PhoneBook::Status::Full:         code = 409; return "{\"error\":\"the list of phones is full\"}";
+		case PhoneBook::Status::NotSaved:     break;
+	}
+	code = 500;
+	return "{\"error\":\"could not be saved, nothing was changed\"}";
+}
+
+void HttpServer::sendApiPhones(int sock)
+{
+	std::atomic<bool>* busy = nullptr;
+	char* buf = leaseStatusBuf(busy);
+	if (buf == nullptr)
+	{
+		sendResponse(sock, 503, "Service Unavailable", "application/json", "{\"error\":\"no status buffer\"}");
+		return;
+	}
+	struct Release
+	{
+		std::atomic<bool>* f;
+		~Release() { f->store(false, std::memory_order_release); }
+	} release{busy};   // held until the send below has finished reading buf
+	JsonOut json{buf, (std::min)(_statusCap, kStatusBufBytes)};
+	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+	PhoneBook::Phone p{};
+	json.s("{\"phones\":[");
+	for (std::size_t i = 0; PhoneBook::at(i, p); ++i)
+	{
+		const bool password = p.needsPassword != 0;
+		json.s(i == 0 ? "{\"ext\":\"" : ",{\"ext\":\"").e(p.ext).s("\",\"name\":\"").e(p.name)
+			.s("\",\"color\":").n(static_cast<unsigned>(p.color)).s(",\"password\":").b(password)
+			.s(",\"secured\":").b(password || (handler != nullptr && handler->isPasswordAsked(p.ext)))
+			.s(",\"outside\":").b(p.outside != 0).s("}");
+	}
+	json.s("]}");
+	if (json.full)
+	{
+		sendResponse(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"too large\"}");
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", std::string_view(buf, json.len));
+}
+
+void HttpServer::sendApiPhonePut(int sock, const std::string& body)
+{
+	const std::string ext = phoneParam(sock, body);
+	if (ext.empty()) return;
+	const std::string color = getFormParam(body, "color");
+	const std::uint8_t index = color.size() == 1 && color[0] >= '0' && color[0] <= '9'
+		? static_cast<std::uint8_t>(color[0] - '0') : PhoneBook::kColors;
+	int code = 200;
+	if (const char* error = phoneBookError(PhoneBook::put(ext, getFormParam(body, "name"), index), code))
+	{
+		sendResponse(sock, code, "Not Saved", "application/json", error);
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\"}");
+}
+
+void HttpServer::sendApiPhoneOutside(int sock, const std::string& body)
+{
+	const std::string ext = phoneParam(sock, body);
+	if (ext.empty()) return;
+	const std::string on = getFormParam(body, "on");
+	if (on != "0" && on != "1")
+	{
+		sendResponse(sock, 400, "Bad Request", "application/json", "{\"error\":\"on must be 0 or 1\"}");
+		return;
+	}
+	int code = 200;
+	if (const char* error = phoneBookError(PhoneBook::setOutside(ext, on == "1"), code))
+	{
+		sendResponse(sock, code, "Not Saved", "application/json", error);
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\"}");
+}
+
+void HttpServer::sendApiPhoneRemove(int sock, const std::string& body)
+{
+	const std::string ext = phoneParam(sock, body);
+	if (ext.empty()) return;
+	// The registration goes first: it is the one step that can be refused, and nothing has changed yet.
+	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+	if (handler != nullptr && !handler->forceDisconnect(ext))
+	{
+		sendResponse(sock, 409, "Conflict", "application/json", "{\"error\":\"this phone is on an emergency call\"}");
+		return;
+	}
+	SetupLink::drop(ext);
+	const bool forgotten = PhoneBook::remove(ext) == PhoneBook::Status::Ok;
+	// Only once the list no longer asks for the password: the other way round would lock the phone out.
+	const bool secretGone = forgotten && (!SipSecretStore::hasSecret(ext) || SipSecretStore::clearSecret(ext));
+	if (handler != nullptr && forgotten)
+	{
+		handler->forgetExtensionDevices(ext);
+		handler->setVoicemail(ext, false);
+		for (const char* trigger : {"always", "busy", "noanswer"}) handler->setForward(ext, trigger, "");
+		(void)handler->setNoAnswerSeconds(ext, 0);   // refused only when there was nothing to clear
+		handler->setDnd(ext, false);
+	}
+	if (!forgotten || !secretGone)
+	{
+		sendResponse(sock, 500, "Internal Server Error", "application/json",
+			"{\"error\":\"the phone could not be removed completely, try again\"}");
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\"}");
+}
+
+void HttpServer::sendApiPhonePassword(int sock, const std::string& body)
+{
+	const std::string ext = phoneParam(sock, body);
+	if (ext.empty()) return;
+	const std::string password = getFormParam(body, "password");
+	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+	int code = 200;
+	if (password.empty())
+	{
+		if (handler != nullptr && handler->getRegistrarMode() == RequestsHandler::RegistrarMode::Secure)
+		{
+			sendResponse(sock, 409, "Conflict", "application/json",
+				"{\"error\":\"every phone needs a password right now, so this one cannot be turned off\"}");
+			return;
+		}
+		// Stop asking first, then forget: a failure in between leaves a phone that still works.
+		if (const char* error = phoneBookError(PhoneBook::setNeedsPassword(ext, false), code))
+		{
+			sendResponse(sock, code, "Not Saved", "application/json", error);
+			return;
+		}
+		if (handler != nullptr) handler->unsecureExtension(ext);
+		SetupLink::drop(ext);
+		if (SipSecretStore::hasSecret(ext) && !SipSecretStore::clearSecret(ext))
+		{
+			sendResponse(sock, 500, "Internal Server Error", "application/json",
+				"{\"error\":\"the password is off, but the old one could not be erased\"}");
+			return;
+		}
+		sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\",\"password\":false}");
+		return;
+	}
+	if (password.size() < 8 || password.size() > 32 ||
+		!std::all_of(password.begin(), password.end(), [](char c) { return c >= 0x20 && c <= 0x7E; }))
+	{
+		sendResponse(sock, 400, "Bad Request", "application/json",
+			"{\"error\":\"a password is 8 to 32 letters, digits or signs\"}");
+		return;
+	}
+	// The secret first: asked for a password that is not stored, the phone could never answer.
+	const bool hadSecret = SipSecretStore::hasSecret(ext);
+	if (!SipSecretStore::setSecret(ext, password))
+	{
+		sendResponse(sock, 500, "Internal Server Error", "application/json",
+			"{\"error\":\"could not be saved, nothing was changed\"}");
+		return;
+	}
+	SetupLink::drop(ext);
+	if (const char* error = phoneBookError(PhoneBook::setNeedsPassword(ext, true), code))
+	{
+		if (!hadSecret) (void)SipSecretStore::clearSecret(ext);   // already answering with the error
+		sendResponse(sock, code, "Not Saved", "application/json", error);
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\",\"password\":true}");
+}
+
+void HttpServer::sendApiPhoneRing(int sock, const std::string& body)
+{
+	const std::string ext = phoneParam(sock, body);
+	if (ext.empty()) return;
+	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+	if (handler == nullptr)
+	{
+		sendResponse(sock, 503, "Service Unavailable", "application/json", "{\"error\":\"the phone system is still starting\"}");
+		return;
+	}
+	if (getFormParam(body, "stop") == "1")
+	{
+		handler->stopRingTest();
+		sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\"}");
+		return;
+	}
+	switch (handler->startRingTest(ext))
+	{
+		case RequestsHandler::RingStart::Ringing:
+			sendResponse(sock, 200, "OK", "application/json", "{\"status\":\"ok\"}");
+			return;
+		case RequestsHandler::RingStart::NotRegistered:
+			sendResponse(sock, 409, "Conflict", "application/json", "{\"error\":\"this phone is not connected\"}");
+			return;
+		case RequestsHandler::RingStart::InCall:
+			sendResponse(sock, 409, "Conflict", "application/json", "{\"error\":\"this phone is in a call\"}");
+			return;
+		case RequestsHandler::RingStart::EmergencyLive:
+			sendResponse(sock, 409, "Conflict", "application/json", "{\"error\":\"an emergency call is in progress\"}");
+			return;
+		case RequestsHandler::RingStart::NoRoom:
+			break;
+	}
+	sendResponse(sock, 503, "Service Unavailable", "application/json", "{\"error\":\"too busy to ring right now, try again\"}");
+}
+
+void HttpServer::sendApiPhoneRingStatus(int sock)
+{
+	std::string ext;
+	const char* state = "idle";
+	if (RequestsHandler* handler = _handler.load(std::memory_order_acquire))
+	{
+		switch (handler->ringTest(ext))
+		{
+			case RequestsHandler::RingState::Idle:     break;
+			case RequestsHandler::RingState::Ringing:  state = "ringing"; break;
+			case RequestsHandler::RingState::Answered: state = "answered"; break;
+			case RequestsHandler::RingState::Refused:  state = "refused"; break;
+		}
+	}
+	std::array<char, 80> buf{};   // an extension that registered has at most 31 characters
+	JsonOut json{buf.data(), buf.size()};
+	json.s("{\"extension\":\"").e(ext).s("\",\"state\":\"").s(state).s("\"}");
+	if (json.full)
+	{
+		sendResponse(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"too large\"}");
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", std::string_view(buf.data(), json.len));
+}
+
+void HttpServer::sendApiPhoneCode(int sock, const std::string& body)
+{
+	const std::string ext = phoneParam(sock, body);
+	if (ext.empty()) return;
+	const std::string token = SetupLink::make(ext, std::chrono::steady_clock::now());
+	if (token.empty())
+	{
+		sendResponse(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"no code could be made, try again\"}");
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json",
+		"{\"path\":\"/p/" + token + "\",\"seconds\":" + std::to_string(SetupLink::kLifetime.count()) + "}");
+}
+
+void HttpServer::sendSetupLink(int sock, const HttpRequest& req)
+{
+	std::string_view token = req.path.substr(3);
+	bool settings = req.linphone || req.userAgent.find("Linphone") != std::string_view::npos ||
+		req.userAgent.find("belle") != std::string_view::npos;
+	if (token.size() > 4 && token.substr(token.size() - 4) == ".xml")
+	{
+		token.remove_suffix(4);
+		settings = true;
+	}
+	SetupLink::Ext ext{};
+	if (!SetupLink::find(token, std::chrono::steady_clock::now(), ext))
+	{
+		sendResponse(sock, 404, "Not Found", "text/html; charset=utf-8", SetupLink::gonePage());
+		return;
+	}
+	PhoneBook::Phone phone{};
+	(void)PhoneBook::find(ext.data(), phone);   // a phone without a name goes by its number
+	const std::string address = ownAddress();
+	const std::string host = ownHttpHost();
+	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+	std::string ha1;
+	if (settings && (PhoneBook::needsPassword(ext.data()) ||
+		(handler != nullptr && handler->isPasswordAsked(ext.data()))))
+	{
+		ha1 = SipSecretStore::getHa1(ext.data()).value_or(std::string{});
+	}
+
+	std::atomic<bool>* busy = nullptr;
+	char* buf = leaseStatusBuf(busy);
+	if (buf == nullptr)
+	{
+		sendResponse(sock, 503, "Service Unavailable", "text/plain", "Busy. Try again.");
+		return;
+	}
+	struct Release
+	{
+		std::atomic<bool>* f;
+		~Release() { f->store(false, std::memory_order_release); }
+	} release{busy};
+	const SetupLink::Page page{ext.data(), phone.name, address, host, token, ha1, SipSecretStore::kRealm};
+	const std::size_t cap = (std::min)(_statusCap, kStatusBufBytes);
+	const std::size_t n = settings ? SetupLink::writeSettings(buf, cap, page) : SetupLink::writePage(buf, cap, page);
+	if (n == 0)
+	{
+		sendResponse(sock, 500, "Internal Server Error", "text/plain", "This page did not fit. Try again.");
+		return;
+	}
+	sendResponse(sock, 200, "OK", settings ? "application/xml" : "text/html; charset=utf-8", std::string_view(buf, n));
 }
 
 void HttpServer::sendApiMohPreview(int sock, const std::string& body)
