@@ -1717,9 +1717,7 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 		// devices stay. Answers with the same device list as GET /api/registrar.
 		if (requireAdmin(clientSock, req, true))
 		{
-			RequestsHandler* handler = _handler.load(std::memory_order_acquire);
-			if (handler) handler->forgetLearnedDevices();
-			sendApiRegistrar(clientSock);
+			sendApiRegistrarForgetLearned(clientSock);
 		}
 	}
 	else if (req.method == "GET" && req.path == "/api/admin/status")
@@ -2479,6 +2477,32 @@ char* HttpServer::leaseStatusBuf(std::atomic<bool>*& busy)
 		}
 	}
 	return nullptr;
+}
+
+bool HttpServer::leaseOrRefuse(int sock, StatusLease& lease)
+{
+	lease.buf = leaseStatusBuf(lease.busy);
+	if (lease.buf != nullptr)
+	{
+		return true;
+	}
+	// All busy (fewer buffers than slots without PSRAM), or failed at boot.
+	_statusRefusals.fetch_add(1, std::memory_order_relaxed);
+	sendResponse(sock, 503, "Service Unavailable", "application/json",
+		"{\"error\":\"no status buffer\"}");
+	return false;
+}
+
+void HttpServer::sendLeasedJson(int sock, bool full, std::string_view body)
+{
+	if (full)
+	{
+		_statusRefusals.fetch_add(1, std::memory_order_relaxed);
+		sendResponse(sock, 500, "Internal Server Error", "application/json",
+			"{\"error\":\"response too large\"}");
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", body);
 }
 
 void HttpServer::sendApiStatus(int sock, bool authenticated)
@@ -3459,24 +3483,26 @@ void HttpServer::sendApiPcap(int sock)
 void HttpServer::sendApiCoreDumpInfo(int sock)
 {
 	// Issue #382. Reached only through requireAdmin() -- see the route table.
+	StatusLease lease;   // #1033: no heap
+	if (!leaseOrRefuse(sock, lease)) return;
+	JsonOut json{lease.buf, statusCap()};
 	const CoreDumpStore::Info info = CoreDumpStore::query();
-	std::ostringstream json;
-	json << "{\"supported\":" << (info.supported ? "true" : "false")
-	     << ",\"present\":" << (info.present ? "true" : "false")
-	     << ",\"size\":" << info.size;
+	json.s("{\"supported\":").b(info.supported)
+	    .s(",\"present\":").b(info.present)
+	    .s(",\"size\":").n(info.size);
 	if (info.present)
 	{
 		const CoreDumpStore::Summary s = CoreDumpStore::summary();
 		char pc[11];
 		std::snprintf(pc, sizeof(pc), "0x%08x", static_cast<unsigned>(s.pc));
-		json << ",\"valid\":" << (s.valid ? "true" : "false")
-		     << ",\"task\":\"" << jsonEscape(s.task) << "\""
-		     << ",\"pc\":\"" << pc << "\""
-		     << ",\"elfSha\":\"" << jsonEscape(s.elfSha) << "\""
-		     << ",\"reason\":\"" << jsonEscape(s.reason) << "\"";
+		json.s(",\"valid\":").b(s.valid)
+		    .s(",\"task\":\"").e(s.task).s("\"")
+		    .s(",\"pc\":\"").s(pc).s("\"")
+		    .s(",\"elfSha\":\"").e(s.elfSha).s("\"")
+		    .s(",\"reason\":\"").e(s.reason).s("\"");
 	}
-	json << "}";
-	sendResponse(sock, 200, "OK", "application/json", json.str());
+	json.s("}");
+	sendLeasedJson(sock, json.full, std::string_view(lease.buf, json.len));
 }
 
 void HttpServer::sendApiCoreDump(int sock)
@@ -3513,7 +3539,7 @@ void HttpServer::sendApiCoreDump(int sock)
 	if (!info.present)
 	{
 		sendResponse(sock, 404, "Not Found", "application/json",
-			std::string("{\"error\":\"") + (info.supported ? "no coredump stored" : "coredump not supported") + "\"}");
+			info.supported ? "{\"error\":\"no coredump stored\"}" : "{\"error\":\"coredump not supported\"}");
 		return;
 	}
 	uint8_t* const buf = s_chunk;
@@ -4267,29 +4293,38 @@ static bool parseTelephonyConfigTestPath(std::string_view path, size_t& slotIdx)
 	return parseTelephonyConfigSlotPath(path.substr(0, path.size() - suffix.size()), slotIdx);
 }
 
-// Shared JSON shape for one slot, used by both the GET list and the PUT/activate
-// single-slot echo below. Mirrors TelephonyApiConfig::SlotView's own
+// Shared JSON shape for one slot, used by both the GET list and the PUT/DELETE
+// single-slot echo below. Mirrors TelephonyApiConfig::SlotProjection's own
 // secretSet-not-secret contract: the plaintext secret never appears here.
+template <class Text>
+static void appendTelephonySlot(JsonOut& json, size_t idx, const TelephonyApiConfig::SlotProjection<Text>& v)
+{
+	json.s("{\"index\":").n(idx)
+	    .s(",\"type\":\"").s(telephonyProviderName(v.type)).s("\"")
+	    .s(",\"enabled\":").b(v.enabled)
+	    .s(",\"implemented\":").b(v.implemented)
+	    .s(",\"active\":").b(v.active)
+	    .s(",\"baseUrl\":\"").e(v.baseUrl).s("\"")
+	    .s(",\"clientId\":\"").e(v.clientId).s("\"")
+	    .s(",\"routeDn\":\"").e(v.routeDn).s("\"")
+	    .s(",\"secretSet\":").b(v.secretSet)
+	    .s(",\"accepted\":").b(v.accepted)
+	    .s(",\"acceptanceMissing\":").b(v.acceptanceMissing)
+	    .s(",\"acceptedVersion\":").n(static_cast<unsigned>(v.acceptedVersion))
+	    .s(",\"acceptedBy\":\"").s(v.acceptedRole == static_cast<uint8_t>(AdminAuth::Role::Owner) ? "owner" :
+	                                v.acceptedRole == static_cast<uint8_t>(AdminAuth::Role::Sysop) ? "sysop" : "").s("\"")
+	    .s(",\"acceptedAt\":").n(v.acceptedAt)
+	    .s("}");
+}
+
 static std::string telephonySlotJson(size_t idx, const TelephonyApiConfig::SlotView& v)
 {
-	std::ostringstream json;
-	json << "{\"index\":" << idx
-	     << ",\"type\":\"" << telephonyProviderName(v.type) << "\""
-	     << ",\"enabled\":" << (v.enabled ? "true" : "false")
-	     << ",\"implemented\":" << (v.implemented ? "true" : "false")
-	     << ",\"active\":" << (v.active ? "true" : "false")
-	     << ",\"baseUrl\":\"" << jsonEscape(v.baseUrl) << "\""
-	     << ",\"clientId\":\"" << jsonEscape(v.clientId) << "\""
-	     << ",\"routeDn\":\"" << jsonEscape(v.routeDn) << "\""
-	     << ",\"secretSet\":" << (v.secretSet ? "true" : "false")
-	     << ",\"accepted\":" << (v.accepted ? "true" : "false")
-	     << ",\"acceptanceMissing\":" << (v.acceptanceMissing ? "true" : "false")
-	     << ",\"acceptedVersion\":" << static_cast<unsigned>(v.acceptedVersion)
-	     << ",\"acceptedBy\":\"" << (v.acceptedRole == static_cast<uint8_t>(AdminAuth::Role::Owner) ? "owner" :
-	                                  v.acceptedRole == static_cast<uint8_t>(AdminAuth::Role::Sysop) ? "sysop" : "") << "\""
-	     << ",\"acceptedAt\":" << v.acceptedAt
-	     << "}";
-	return json.str();
+	// Escaping makes a character at most six; everything around the text is under 512.
+	std::string out(512 + 6 * (v.baseUrl.size() + v.clientId.size() + v.routeDn.size()), '\0');
+	JsonOut json{&out[0], out.size()};
+	appendTelephonySlot(json, idx, v);
+	out.resize(json.len);
+	return out;
 }
 
 // #1073: the acceptance a request carries, acceptLimitations=<warning-text version>, stamped with
@@ -4332,22 +4367,21 @@ static std::string telephonyErrorBody(const std::string& err)
 
 void HttpServer::sendApiTelephonyConfigList(int sock)
 {
-	std::vector<TelephonyApiConfig::SlotView> slots;
+	// #1033: the slots are written in place from the table, no copies and no heap.
+	StatusLease lease;
+	if (!leaseOrRefuse(sock, lease)) return;
+	JsonOut json{lease.buf, statusCap()};
+	json.s("{\"acceptanceVersion\":").n(static_cast<unsigned>(TelephonyApiConfig::kAcceptanceVersion))
+	    .s(",\"slots\":[");
 	if (RequestsHandler* handler = _handler.load(std::memory_order_acquire))
 	{
-		slots = handler->getTelephonyConfigSlots();
+		handler->forEachTelephonyConfigSlot([&json](size_t i, const TelephonyApiConfig::SlotRef& v) {
+			if (i > 0) json.s(",");
+			appendTelephonySlot(json, i, v);
+		});
 	}
-
-	std::ostringstream json;
-	json << "{\"acceptanceVersion\":" << static_cast<unsigned>(TelephonyApiConfig::kAcceptanceVersion)
-	     << ",\"slots\":[";
-	for (size_t i = 0; i < slots.size(); ++i)
-	{
-		if (i > 0) json << ",";
-		json << telephonySlotJson(i, slots[i]);
-	}
-	json << "]}";
-	sendResponse(sock, 200, "OK", "application/json", json.str());
+	json.s("]}");
+	sendLeasedJson(sock, json.full, std::string_view(lease.buf, json.len));
 }
 
 void HttpServer::sendApiTelephonyConfigSet(int sock, size_t slotIdx, const std::string& body, uint8_t role)
@@ -5561,32 +5595,52 @@ void HttpServer::sendApiRegistrar(int sock)
 		             "{\"attached\":false,\"mode\":\"unknown\",\"devices\":[]}");
 		return;
 	}
+	StatusLease lease;
+	if (!leaseOrRefuse(sock, lease)) return;
+	sendRegistrarState(sock, *handler, lease);
+}
 
-	std::ostringstream json;
-	json << "{\"attached\":true,\"mode\":\""
-	     << registrarModeName(handler->getRegistrarMode())
-	     << "\",\"devices\":[";
-
-	bool first = true;
-	for (const auto& d : handler->getAdoptedDevices())
-	{
-		if (!first)
+// #1033: the roster is written in place under the snapshot lock, no copies and no
+// heap. It always fits the smallest buffer (16 KB): POCKETDIAL_MAX_CLIENTS rows of
+// about 120 bytes plus a 12-character MAC and an extension of at most 64.
+void HttpServer::sendRegistrarState(int sock, RequestsHandler& handler, const StatusLease& lease)
+{
+	JsonOut json{lease.buf, statusCap()};
+	json.s("{\"attached\":true,\"mode\":\"")
+	    .s(registrarModeName(handler.getRegistrarMode()))
+	    .s("\",\"devices\":[");
+	handler.withSnapshot([&json](const auto& snap) {
+		bool first = true;
+		for (const auto& d : snap.devices)
 		{
-			json << ",";
+			json.s(first ? "{\"mac\":\"" : ",{\"mac\":\"").e(d.mac)
+			    .s("\",\"extension\":\"").e(d.extension)
+			    .s("\",\"state\":\"")
+			    .s((d.state == RequestsHandler::DeviceState::Secured) ? "secured" : "learned")
+			    .s("\",\"online\":").b(d.online)
+			    .s(",\"locked\":").b(d.locked)
+			    .s(",\"shared\":").b(d.shared)
+			    .s(",\"assigned\":").b(d.assigned)   // #826: zero-touch, unclaimed
+			    .s("}");
+			first = false;
 		}
-		first = false;
-		json << "{\"mac\":\"" << jsonEscape(d.mac)
-		     << "\",\"extension\":\"" << jsonEscape(d.extension)
-		     << "\",\"state\":\""
-		     << ((d.state == RequestsHandler::DeviceState::Secured) ? "secured" : "learned")
-		     << "\",\"online\":" << (d.online ? "true" : "false")
-		     << ",\"locked\":" << (d.locked ? "true" : "false")
-		     << ",\"shared\":" << (d.shared ? "true" : "false")
-		     << ",\"assigned\":" << (d.assigned ? "true" : "false")   // #826: zero-touch, unclaimed
-		     << "}";
+	});
+	json.s("]}");
+	sendLeasedJson(sock, json.full, std::string_view(lease.buf, json.len));
+}
+
+void HttpServer::sendApiRegistrarForgetLearned(int sock)
+{
+	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+	if (!handler)
+	{
+		sendApiRegistrar(sock);   // says there is no engine attached
+		return;
 	}
-	json << "]}";
-	sendResponse(sock, 200, "OK", "application/json", json.str());
+	StatusLease lease;
+	if (!leaseOrRefuse(sock, lease)) return;
+	handler->forgetLearnedDevices();
+	sendRegistrarState(sock, *handler, lease);
 }
 
 void HttpServer::sendApiRegistrarSet(int sock, const std::string& body)
@@ -5634,8 +5688,10 @@ void HttpServer::sendApiRegistrarSet(int sock, const std::string& body)
 		}
 	}
 
+	StatusLease lease;
+	if (!leaseOrRefuse(sock, lease)) return;
 	handler->setRegistrarMode(mode);
-	sendApiRegistrar(sock);
+	sendRegistrarState(sock, *handler, lease);
 }
 
 // Issue #826. Written into a leased /api/status buffer with JsonOut: no heap,
@@ -5842,6 +5898,8 @@ void HttpServer::sendApiRegistrarDevice(int sock, const std::string& body)
 		}
 	}
 
+	StatusLease lease;
+	if (!leaseOrRefuse(sock, lease)) return;
 	const bool ok = (action == "secure") ? handler->secureDevice(target) : handler->forgetDevice(target);
 
 	if (!ok && action == "secure")
@@ -5865,7 +5923,7 @@ void HttpServer::sendApiRegistrarDevice(int sock, const std::string& body)
 		return;
 	}
 
-	sendApiRegistrar(sock);
+	sendRegistrarState(sock, *handler, lease);
 }
 
 void HttpServer::sendApiApSecurity(int sock)
@@ -5874,10 +5932,23 @@ void HttpServer::sendApiApSecurity(int sock)
 	// On the headless eth/wifi builds there is no screen, so this response is the
 	// only way to learn it — and it is exactly what the operator needs in hand in
 	// order to re-associate the phones after switching WPA2 on.
-	std::ostringstream json;
-	json << "{\"secure\":" << (DeviceConfig::isApSecure() ? "true" : "false")
-	     << ",\"psk\":\"" << jsonEscape(DeviceConfig::getApPsk()) << "\"}";
-	sendResponse(sock, 200, "OK", "application/json", json.str());
+	//
+	// #1033: no heap. A passphrase is at most kMaxPskChars printable characters, each
+	// at most two once escaped, so the body always fits this stack buffer.
+	char psk[DeviceConfig::kMaxPskChars];
+	size_t pskLen = 0;
+	char buf[2 * DeviceConfig::kMaxPskChars + 32];
+	JsonOut json{buf, sizeof(buf)};
+	const bool have = DeviceConfig::copyApPsk(psk, sizeof(psk), pskLen);
+	json.s("{\"secure\":").b(DeviceConfig::isApSecure())
+	    .s(",\"psk\":\"").e(std::string_view(psk, pskLen)).s("\"}");
+	if (!have || json.full)
+	{
+		sendResponse(sock, 500, "Internal Server Error", "application/json",
+		             "{\"error\":\"passphrase unavailable\"}");
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", std::string_view(buf, json.len));
 }
 
 void HttpServer::sendApiApSecuritySet(int sock, const std::string& body)
@@ -7723,18 +7794,28 @@ void HttpServer::sendApiSyslogStatus(int sock)
 	// The host is reported back; there is no secret here (a collector address is
 	// not a credential), and an operator needs to see what the board thinks it is
 	// pointed at to debug 'why am I getting no logs'.
-	std::ostringstream json;
-	json << "{\"supported\":"
+	//
+	// #1033: no heap. The host is a dotted quad (at most 15 characters, which a
+	// std::string holds in place), so the body is at most 73 bytes.
+	char buf[96];
+	JsonOut json{buf, sizeof(buf)};
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO)
-	     << "true"
+	const bool supported = true;
 #else
-	     << "false"
+	const bool supported = false;
 #endif
-	     << ",\"enabled\":" << (Syslog::isConfigured() ? "true" : "false")
-	     << ",\"host\":\"" << jsonEscape(Syslog::configuredHost())
-	     << "\",\"port\":" << Syslog::configuredPort()
-	     << "}";
-	sendResponse(sock, 200, "OK", "application/json", json.str());
+	json.s("{\"supported\":").b(supported)
+	    .s(",\"enabled\":").b(Syslog::isConfigured())
+	    .s(",\"host\":\"").e(Syslog::configuredHost())
+	    .s("\",\"port\":").n(Syslog::configuredPort())
+	    .s("}");
+	if (json.full)
+	{
+		sendResponse(sock, 500, "Internal Server Error", "application/json",
+		             "{\"error\":\"syslog response too large\"}");
+		return;
+	}
+	sendResponse(sock, 200, "OK", "application/json", std::string_view(buf, json.len));
 }
 
 void HttpServer::sendApiSyslogSet(int sock, const std::string& body)
@@ -8266,13 +8347,15 @@ void HttpServer::sendApiMohStatus(int sock)
 	const bool supported = false;
 #endif
 
-	std::ostringstream json;
-	json << "{\"supported\":" << (supported ? "true" : "false")
-	     << ",\"loaded\":"    << (handler->holdMusicLoaded() ? "true" : "false")
-	     << ",\"seconds\":"   << handler->holdMusicSeconds()
-	     << ",\"listeners\":" << handler->holdMusicListeners()
-	     << ",\"preview\":\"" << jsonEscape(handler->mohPreviewExtension()) << "\"}";
-	sendResponse(sock, 200, "OK", "application/json", json.str());
+	StatusLease lease;   // #1033: no heap
+	if (!leaseOrRefuse(sock, lease)) return;
+	JsonOut json{lease.buf, statusCap()};
+	json.s("{\"supported\":").b(supported)
+	    .s(",\"loaded\":").b(handler->holdMusicLoaded())
+	    .s(",\"seconds\":").n(handler->holdMusicSeconds())
+	    .s(",\"listeners\":").n(handler->holdMusicListeners())
+	    .s(",\"preview\":\"").e(handler->mohPreviewExtension()).s("\"}");
+	sendLeasedJson(sock, json.full, std::string_view(lease.buf, json.len));
 }
 
 void HttpServer::sendApiMohPreview(int sock, const std::string& body)

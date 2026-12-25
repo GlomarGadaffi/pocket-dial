@@ -129,16 +129,18 @@ public:
 		Acceptance accepted;    // #1073: set by setSlot()/activateSlot(), never by the caller's edit
 	};
 
-	// Display-safe projection: the secret is reduced to set-or-not.
-	struct SlotView
+	// Display-safe projection: the secret is reduced to set-or-not. `Text` is what holds
+	// the three text fields, see SlotView and SlotRef below.
+	template <class Text>
+	struct SlotProjection
 	{
 		TelephonyProviderType type = TelephonyProviderType::Loopback;
 		bool enabled = false;
 		bool implemented = false;  // telephonyProviderImplemented(type)
 		bool active = false;       // this slot selects the boot provider
-		std::string baseUrl;
-		std::string clientId;
-		std::string routeDn;
+		Text baseUrl;
+		Text clientId;
+		Text routeDn;
 		bool secretSet = false;
 		bool accepted = false;           // #1073: an acceptance of the CURRENT warning text is stored
 		bool acceptanceMissing = false;  // enabled, but accepted == false (a legacy or stale slot; still enabled)
@@ -146,6 +148,10 @@ public:
 		uint8_t  acceptedRole = 0;
 		uint64_t acceptedAt = 0;
 	};
+	// SlotView owns its text. SlotRef (#1033) points into the table, so making one copies
+	// nothing; it is valid only while the owner's lock is held.
+	using SlotView = SlotProjection<std::string>;
+	using SlotRef = SlotProjection<std::string_view>;
 
 	// Load the table from the backing store (NVS "tapicfg" on ESP, the config
 	// file on host). Missing store → all-default slots, no active slot.
@@ -196,6 +202,8 @@ public:
 
 	// Display-safe snapshot of one slot (default SlotView when idx is out of range).
 	SlotView view(size_t idx) const;
+	// The same, without copying the text (#1033). See SlotRef for how long it is valid.
+	SlotRef ref(size_t idx) const;
 
 	// The stored provider type only: no string copy. False (out untouched) when idx is
 	// out of range.
@@ -242,6 +250,8 @@ private:
 	void wipeSlot(size_t idx);          // zeroize one slot in RAM; its secret becomes pending if it had one
 	void refreshMissingMask();          // recompute _missingMask from the slots
 	static void scrub(std::string& s);  // best-effort zeroize-then-clear
+
+	template <class Text> SlotProjection<Text> project(size_t idx) const;   // view() and ref()
 
 	Slot _slots[kSlots];
 	size_t _active = kNoActiveSlot;

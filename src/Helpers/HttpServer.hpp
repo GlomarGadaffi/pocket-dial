@@ -226,6 +226,8 @@ public:
 	// smaller buffer capacity (<= kStatusBufBytes) so the refusal path is testable.
 	void sendApiStatusForTest(int sock, bool authenticated) { sendApiStatus(sock, authenticated); }
 	void setStatusCapForTest(size_t cap) { _statusCap = cap; }
+	// #1033: mark every response buffer in use, or free, so a test can drive the 503.
+	void setStatusBufsBusyForTest(bool busy) { for (auto& b : _statusBufBusy) b.store(busy, std::memory_order_release); }
 	// #410 done-when 4 (route allocation gate): run one whole request ON THE
 	// CALLING THREAD, and call `mark` once the request is read and parsed, just
 	// before the route table. The gate counts route (dispatch + response)
@@ -403,6 +405,23 @@ private:
 	// #410/#630: take a free /api/status output buffer (sets `busy`, which the
 	// caller must clear once the send has finished), or nullptr if none is free.
 	char* leaseStatusBuf(std::atomic<bool>*& busy);
+	// #1033: one such buffer, held until this goes out of scope (after the send).
+	struct StatusLease
+	{
+		StatusLease() = default;
+		StatusLease(const StatusLease&) = delete;
+		StatusLease& operator=(const StatusLease&) = delete;
+		~StatusLease() { if (busy != nullptr) busy->store(false, std::memory_order_release); }
+		std::atomic<bool>* busy = nullptr;
+		char* buf = nullptr;
+	};
+	// Take a buffer for a response. False when none is free: the request has then been
+	// answered with a counted 503, and the caller returns. A route that changes something
+	// and echoes the result leases BEFORE the change, so a 503 always means "not done".
+	bool leaseOrRefuse(int sock, StatusLease& lease);
+	size_t statusCap() const { return _statusCap < kStatusBufBytes ? _statusCap : kStatusBufBytes; }
+	// Send a JSON body written into a lease, or a counted 500 when it did not fit.
+	void sendLeasedJson(int sock, bool full, std::string_view body);
 	// SoftAP security (docs/THREAT_MODEL.md §6 / FEATURE_ROADMAP P0): report and
 	// toggle WPA2 on the standalone AP, and show/rotate its passphrase. Turning
 	// it on is a breaking change for already-associated phones, so it is an
@@ -418,6 +437,9 @@ private:
 	void sendApiRegistrar(int sock);
 	void sendApiRegistrarSet(int sock, const std::string& body);
 	void sendApiRegistrarDevice(int sock, const std::string& body);
+	void sendApiRegistrarForgetLearned(int sock);
+	// The body every registrar response shares, written into `lease`.
+	void sendRegistrarState(int sock, RequestsHandler& handler, const StatusLease& lease);
 	// Issue #826: SIP PnP mode (off/discover/provision) and the phones heard.
 	void sendApiPnp(int sock);
 	void sendApiPnpSet(int sock, const std::string& body);

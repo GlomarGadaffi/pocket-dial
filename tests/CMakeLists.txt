@@ -119,6 +119,8 @@ add_executable(sip_parser_tests
     HttpDramAccount_test.cpp
     # Issue #410 done-when 4: the per-route allocation gate.
     HttpRouteAlloc_test.cpp
+    # Issue #1033: a registrar change that finds no free response buffer does nothing.
+    HttpLeaseRefusal_test.cpp
     # Issue #1048: the shared request path works on views over the read buffer
     # (padded/mixed-case headers, cookie order, refusals, byte-exact /api/cdr).
     HttpRequestViews_test.cpp

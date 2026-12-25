@@ -119,13 +119,10 @@ namespace
 		// every gated route lost its two requireAdmin() allocations and a page that
 		// renders the CSRF token keeps just that one string.
 		{"GET /", 1}, {"GET /index.html", 1}, {"GET /setup/email", 1}, {"GET /setup/trunk", 1},
-		{"GET /api/pcap", 1}, {"GET /api/coredump", 1}, {"GET /api/diagnostics/pcap", 1},
-		{"GET /api/syslog", 2}, {"GET /api/trunk", 2}, {"GET /api/moh", 2},
-		{"GET /api/coredump/info", 2}, {"GET /api/e911-config", 2},
-		{"GET /api/registrar", 2},
+		{"GET /api/pcap", 1}, {"GET /api/diagnostics/pcap", 1},
+		{"GET /api/trunk", 2}, {"GET /api/e911-config", 2},
 		{"GET /api/email", 3},
-		{"GET /api/ap-security", 4}, {"POST /api/dialplan", 6}, {"GET /api/config/export", 3},
-		{"GET /api/telephony-config", 12},
+		{"POST /api/dialplan", 6}, {"GET /api/config/export", 3},
 	};
 
 	struct RouteBench
@@ -222,14 +219,108 @@ TEST(HttpRouteAlloc, EveryRouteOffTheAllowlistAllocatesNothing)
 
 TEST(HttpRouteAlloc, TheGateSeesAnAllocatingRoute)
 {
-	// Positive control: the authenticated /api/telephony-config still allocates
-	// (its ceiling is 12), so the gate must count something for it. A gate that
+	// Positive control: the authenticated /api/config/export still allocates
+	// (its ceiling is 3), so the gate must count something for it. A gate that
 	// counted zero here would pass every route vacuously. (/metrics was the
-	// control until #630 made it allocation-free, then /api/cdr until #1048.)
+	// control until #630 made it allocation-free, then /api/cdr until #1048,
+	// then /api/telephony-config until #1033.)
 	RouteBench b;
+	const Route exp{"GET /api/config/export", "GET", "/api/config/export", "", true};
+	b.serve(exp);
+	EXPECT_GT(b.serve(exp), 0);
+}
+
+// The gate above serves an empty board. These two fill the tables with values too
+// long for a std::string to hold in place, so a copy of any one of them would count.
+TEST(HttpRouteAlloc, AFilledTelephonyTableIsServedWithoutAllocating)
+{
+	const std::string tapi = "test_route_alloc_tapicfg.cfg";
+	const std::string did = "test_route_alloc_didmap.cfg";
+	struct CleanUp
+	{
+		const std::string& a;
+		const std::string& b;
+		~CleanUp() { std::remove(a.c_str()); std::remove(b.c_str()); }
+	} cleanUp{tapi, did};
+	std::remove(tapi.c_str());
+	std::remove(did.c_str());
+	RouteBench b;
+	b.handler->setTelephonyStorePathsForTest(tapi, did);
+	TelephonyApiConfig::Slot s;
+	s.type = TelephonyProviderType::Telephony;
+	s.enabled = true;
+	s.baseUrl = "https://pbx.example.com:5001/a-long-path";
+	s.clientId = "a \"quoted\" client id";
+	s.secret = "never-in-the-body";
+	s.routeDn = "route-point-dn-0000000001";
+	TelephonyApiConfig::Acceptance accept;
+	accept.version = TelephonyApiConfig::kAcceptanceVersion;
+	accept.role = static_cast<uint8_t>(AdminAuth::Role::Owner);
+	accept.epoch = 1700000000;
+	ASSERT_EQ(b.handler->setTelephonyConfigSlot(1, s, false, &accept), "");
+
 	const Route tel{"GET /api/telephony-config", "GET", "/api/telephony-config", "", true};
-	b.serve(tel);
-	EXPECT_GT(b.serve(tel), 0);
+	b.serve(tel);   // warm-up
+	std::string resp;
+	EXPECT_EQ(b.serve(tel, &resp), 0);
+
+	auto empty = [](int i) {
+		return "{\"index\":" + std::to_string(i) + ",\"type\":\"LOOPBACK\",\"enabled\":false,\"implemented\":true,"
+			"\"active\":false,\"baseUrl\":\"\",\"clientId\":\"\",\"routeDn\":\"\",\"secretSet\":false,"
+			"\"accepted\":false,\"acceptanceMissing\":false,\"acceptedVersion\":0,\"acceptedBy\":\"\",\"acceptedAt\":0}";
+	};
+	const std::string want = "{\"acceptanceVersion\":1,\"slots\":[" + empty(0) +
+		",{\"index\":1,\"type\":\"TELEPHONY-API\",\"enabled\":true,\"implemented\":true,\"active\":false,"
+		"\"baseUrl\":\"https://pbx.example.com:5001/a-long-path\",\"clientId\":\"a \\\"quoted\\\" client id\","
+		"\"routeDn\":\"route-point-dn-0000000001\",\"secretSet\":true,\"accepted\":true,\"acceptanceMissing\":false,"
+		"\"acceptedVersion\":1,\"acceptedBy\":\"owner\",\"acceptedAt\":1700000000}," + empty(2) + "," + empty(3) + "]}";
+	EXPECT_EQ(resp.substr(resp.find("\r\n\r\n") + 4), want);
+}
+
+TEST(HttpRouteAlloc, AFilledRegistrarRosterIsServedWithoutAllocating)
+{
+	RouteBench b;
+	b.handler->adoptDeviceForTest("0200000000b1", "1001", RequestsHandler::DeviceState::Secured, /*locked=*/true);
+	const Route reg{"GET /api/registrar", "GET", "/api/registrar", "", true};
+	b.serve(reg);   // warm-up
+	std::string resp;
+	EXPECT_EQ(b.serve(reg, &resp), 0);
+	EXPECT_EQ(resp.substr(resp.find("\r\n\r\n") + 4),
+		"{\"attached\":true,\"mode\":\"learn\",\"devices\":[{\"mac\":\"0200000000b1\",\"extension\":\"1001\","
+		"\"state\":\"secured\",\"online\":true,\"locked\":true,\"shared\":false,\"assigned\":false}]}");
+
+	// A full table: the largest roster there is still fits the fixed buffer.
+	const std::string ext(60, 'x');
+	for (int i = 0; i < POCKETDIAL_MAX_CLIENTS - 1; ++i)
+	{
+		char mac[13];
+		std::snprintf(mac, sizeof(mac), "0200000001%02x", static_cast<unsigned>(i) & 0xffu);
+		b.handler->adoptDeviceForTest(mac, ext + std::to_string(1000 + i));
+	}
+	EXPECT_EQ(b.serve(reg, &resp), 0);
+	EXPECT_EQ(resp.substr(0, resp.find("\r\n")), "HTTP/1.1 200 OK");
+	std::size_t rows = 0;
+	for (std::size_t at = resp.find("{\"mac\":"); at != std::string::npos; at = resp.find("{\"mac\":", at + 1)) ++rows;
+	EXPECT_EQ(rows, static_cast<std::size_t>(POCKETDIAL_MAX_CLIENTS));
+}
+
+TEST(HttpRouteAlloc, TheLongestPassphraseIsServedWithoutAllocating)
+{
+	struct Restore
+	{
+		std::string psk = DeviceConfig::getApPsk();
+		~Restore() { EXPECT_TRUE(DeviceConfig::setApPsk(psk)); }
+	} restore;
+	// Every character needs escaping, so this is also the longest body there is.
+	ASSERT_TRUE(DeviceConfig::setApPsk(std::string(DeviceConfig::kMaxPskChars, '"')));
+	RouteBench b;
+	const Route sec{"GET /api/ap-security", "GET", "/api/ap-security", "", true};
+	b.serve(sec);   // warm-up
+	std::string resp;
+	EXPECT_EQ(b.serve(sec, &resp), 0);
+	std::string want = std::string("{\"secure\":") + (DeviceConfig::isApSecure() ? "true" : "false") + ",\"psk\":\"";
+	for (std::size_t i = 0; i < DeviceConfig::kMaxPskChars; ++i) want += "\\\"";
+	EXPECT_EQ(resp.substr(resp.find("\r\n\r\n") + 4), want + "\"}");
 }
 
 TEST(HttpRouteAlloc, TheConfigExportCountDoesNotDependOnAWifiSsidAnEarlierTestLeft)
