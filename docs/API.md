@@ -1766,7 +1766,8 @@ replaces the phone's previous one, and so does changing its password. At most 4 
 oldest. A restart ends them all, and so does a config import that brings passwords.
 
 **`GET /p/<token>`** needs no session: the token is the credential. A browser gets a small page that names the phone,
-links to the Linphone app and opens it with a `linphone-config:` link. Linphone (header `X-Linphone-Provisioning`, or
+links to the Linphone app and opens it with a `linphone-config:` link. An iPhone, iPad or Mac browser is told to scan the code with Linphone
+instead: the iPhone app puts `https://` in front of that link, so it can't work there. Linphone (header `X-Linphone-Provisioning`, or
 a user agent that contains `Linphone` or `belle`) gets its settings file as `application/xml`, and so does everybody at
 `/p/<token>.xml`. The file has the digest hash when the phone has a password, never the password. A dead or unknown
 link is a `404` page that says so. The request log shows only `/p`.

@@ -30,8 +30,18 @@
         <div class="btns"><a class="btn" href="https://apps.apple.com/app/linphone/id360065638" target="_blank" rel="noopener">iPhone</a><a class="btn" href="https://play.google.com/store/apps/details?id=org.linphone" target="_blank" rel="noopener">Android</a></div>
         <p class="hint">If the store won’t open, you’re on the box’s own Wi-Fi, which has no internet. Use your normal Wi-Fi or cell data to get the app, then join the box’s Wi-Fi again and come back here.</p>
         <h2>2. Set it up</h2>
-        <p class="m">This opens Linphone and fills everything in.</p>
-        <a class="btn btn-primary" id="add-link" href="#add">Set up this phone</a>
+        <div id="add-tap">
+          <p class="m">This opens Linphone and fills everything in.</p>
+          <a class="btn btn-primary" id="add-link" href="#add">Set up this phone</a>
+        </div>
+        <div id="add-type" hidden>
+          <p class="m">Open Linphone and say yes to what it asks. Tap <b>Use a third party SIP account</b>, then <b>I understand</b>. Type these in:</p>
+          <div class="line"><span>Username</span><b class="mono" id="add-i-user"></b></div>
+          <div class="line"><span>Password</span><b class="mono" id="add-i-pass"></b></div>
+          <div class="line"><span>Domain</span><b class="mono" id="add-i-server"></b></div>
+          <div class="line"><span>Transport<small>It says TLS. Change it.</small></span><b class="mono">UDP</b></div>
+          <p class="hint">Less typing: open this page on a computer, choose “A cell phone or tablet”, and scan the code from there.</p>
+        </div>
       </div>
       <div id="add-way-scan" hidden>
         <ol class="steps">

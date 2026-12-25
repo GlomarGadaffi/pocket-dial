@@ -340,8 +340,18 @@ R"html1(<button class="btn btn-primary" id="shelf-login" hidden onclick="openLog
 <div class="btns"><a class="btn" href="https://apps.apple.com/app/linphone/id360065638" target="_blank" rel="noopener">iPhone</a><a class="btn" href="https://play.google.com/store/apps/details?id=org.linphone" target="_blank" rel="noopener">Android</a></div>
 <p class="hint">If the store won’t open, you’re on the box’s own Wi-Fi, which has no internet. Use your normal Wi-Fi or cell data to get the app, then join the box’s Wi-Fi again and come back here.</p>
 <h2>2. Set it up</h2>
+<div id="add-tap">
 <p class="m">This opens Linphone and fills everything in.</p>
 <a class="btn btn-primary" id="add-link" href="#add">Set up this phone</a>
+</div>
+<div id="add-type" hidden>
+<p class="m">Open Linphone and say yes to what it asks. Tap <b>Use a third party SIP account</b>, then <b>I understand</b>. Type these in:</p>
+<div class="line"><span>Username</span><b class="mono" id="add-i-user"></b></div>
+<div class="line"><span>Password</span><b class="mono" id="add-i-pass"></b></div>
+<div class="line"><span>Domain</span><b class="mono" id="add-i-server"></b></div>
+<div class="line"><span>Transport<small>It says TLS. Change it.</small></span><b class="mono">UDP</b></div>
+<p class="hint">Less typing: open this page on a computer, choose “A cell phone or tablet”, and scan the code from there.</p>
+</div>
 </div>
 <div id="add-way-scan" hidden>
 <ol class="steps">
@@ -2135,12 +2145,18 @@ var d=sig.status.peek()||{},p=phoneIndex()[add.ext]||{},ip=d.ip&&d.ip!=="0.0.0.0
 $("add-server").textContent=ip+(d.port&&d.port!==5060?":"+d.port:"");
 $("add-user").textContent=add.ext;
 $("add-pass").textContent=add.pass||(p.password?"The one you set for this phone":p.secured||add.mode==="secure"?(p.reg?"It already has one. To change it, set a new one on this phone’s page.":"One moment…"):"Leave blank");
+$("add-i-server").textContent=$("add-server").textContent;
+$("add-i-user").textContent=add.ext;
+var pass=$("add-pass").textContent;
+$("add-i-pass").textContent=pass==="Leave blank"?"Any word will do":pass;
 return ip;
 }
+function addIsApple(){return /iPhone|iPad/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;}
 var ADD_WAYS={here:"Set up this phone",scan:"Get the app, then scan this",desk:"Type these into the phone"};
 function addWay(way){
 add.way=way;
 add.since=Date.now();
+$("add-type").hidden=!($("add-tap").hidden=addIsApple());
 $("add-which").hidden=!!way;
 Object.keys(ADD_WAYS).forEach(w=>{$("add-way-"+w).hidden=w!==way;});
 $("add-code-title").textContent=ADD_WAYS[way]||(add.renew?add.name+" has a new password":"What kind of phone is "+add.name+"?");
@@ -2168,7 +2184,7 @@ return post("/api/phones/password",{extension:ext,password:pass}).then(()=>{if(a
 function addClear(){
 add.pass="";
 add.made=0;
-$("add-qr").textContent=$("add-pass").textContent="";
+$("add-qr").textContent=$("add-pass").textContent=$("add-i-pass").textContent="";
 $("add-link").href="#add";
 }
 function addMakeCode(){
@@ -2440,7 +2456,10 @@ $("one-pw-save").addEventListener("click",()=>{
 var v=$("one-pw").value,ext=one.ext;
 if(!/^[\x21-\x7e]{8,32}$/.test(v)){setMsg("one-pw-msg","Use 8 to 32 letters, numbers or symbols, with no spaces.","");return;}
 setMsg("one-pw-msg","Saving…","");
-post("/api/phones/password",oneBody({password:v})).then(()=>fetchPhones()).then(()=>{
+)html28";
+
+static const char PD_HTML_29[] =
+R"html29(post("/api/phones/password",oneBody({password:v})).then(()=>fetchPhones()).then(()=>{
 if(one.ext!==ext)return;
 one.edit=false;
 $("one-pw").value="";
@@ -2450,10 +2469,7 @@ nav.show("add/"+encodeURIComponent(ext),true);
 }).catch(fm("one-pw-msg","Not saved. "));
 });
 $("one-pw-off").addEventListener("click",e=>{ui.arm(e.target,"Turn the password off",()=>{
-)html28";
-
-static const char PD_HTML_29[] =
-R"html29(post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
+post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
 });});
 $("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
 var name=$("one-name").textContent,ext=one.ext;
@@ -2822,7 +2838,10 @@ b.className=on?"btn":"btn btn-primary";
 $("pnp-mode").addEventListener("change",devPnpLabel);
 function devFetchZeroTouch(){
 if(!canWrite())return Promise.resolve();
-return httpMethod("GET","/api/zero-touch",null)
+)html29";
+
+static const char PD_HTML_30[] =
+R"html30(return httpMethod("GET","/api/zero-touch",null)
 .then(t=>{devRenderZeroTouch(devParse(t));})
 .catch(e=>{setMsg("zt-msg","Could not read this ("+e.message+").",msgCls(e));});
 }
@@ -2832,10 +2851,7 @@ var on=d.attached!==false;
 var open=on&&!!d.open;
 setSt($("zt-state"),!on?"The phone part isn’t running":(open?"Open":"Closed"));
 devSet("zt-range",(open&&d.lo!==undefined)?(d.lo+" to "+d.hi):null);
-)html29";
-
-static const char PD_HTML_30[] =
-R"html30(devSet("zt-secs",open?d.secondsLeft:null);
+devSet("zt-secs",open?d.secondsLeft:null);
 devSet("zt-unclaimed",on?d.unclaimed:null);
 devSet("zt-free",on?d.free:null);
 devSet("zt-refusals",on?d.refusals:null);

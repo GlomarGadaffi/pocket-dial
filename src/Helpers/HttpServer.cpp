@@ -8889,7 +8889,10 @@ void HttpServer::sendSetupLink(int sock, const HttpRequest& req)
 		sendResponse(sock, 503, "Service Unavailable", "text/plain", "Busy. Try again.");
 		return;
 	}
-	const SetupLink::Page page{ext.data(), phone.name, address, host, token, ha1, SipSecretStore::kRealm};
+	// An iPad's browser calls itself a Mac.
+	const bool apple = req.userAgent.find("iPhone") != std::string_view::npos ||
+		req.userAgent.find("iPad") != std::string_view::npos || req.userAgent.find("Macintosh") != std::string_view::npos;
+	const SetupLink::Page page{ext.data(), phone.name, address, host, token, ha1, SipSecretStore::kRealm, apple};
 	const std::size_t n = settings ? SetupLink::writeSettings(lease.buf, statusCap(), page)
 	                               : SetupLink::writePage(lease.buf, statusCap(), page);
 	if (n == 0)
