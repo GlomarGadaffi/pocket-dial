@@ -57,6 +57,11 @@ TEST(ParkOrbit, RetrieveReinviteCarriesSingleCallIdHeader)
 	park.onInvite(inviteTo("700", "101", "parked-call-1@192.168.1.50", parkedAddr, "192.168.1.50"),
 		parkedClient, 0);
 	ASSERT_EQ(env.sent.size(), 1u);           // 200 OK (hold) to the parked party
+	// #1171: some Wi-Fi gear drops a SIP message whose SDP names an audio port below 1024.
+	const std::string held = env.sentRaw(0);
+	const size_t audio = held.find("m=audio ");
+	ASSERT_NE(audio, std::string::npos) << held;
+	EXPECT_GE(std::stoi(held.substr(audio + 8)), 1024) << held;
 
 	park.onInvite(inviteTo("700", "102", "retrieve-call-1@192.168.1.51", retrieverAddr, "192.168.1.51"),
 		retrieverClient, 0);

@@ -32,7 +32,7 @@ public:
 
 	// Music on hold (issue #162). Optional by design: with no HoldMusic attached,
 	// or with one that has no clip loaded, park answers exactly as it always did —
-	// `a=inactive` on port 9, and the caller hears silence. A missing or unreadable
+	// `a=inactive`, and the caller hears silence. A missing or unreadable
 	// clip must never cost anyone the ability to park a call, so every failure path
 	// below degrades to that instead of refusing the park.
 	void setHoldMusic(HoldMusic* moh) { _moh = moh; }

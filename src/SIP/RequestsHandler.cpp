@@ -1877,6 +1877,45 @@ void RequestsHandler::onOptions(std::shared_ptr<SipMessage> data)
 // answers the caller itself: 64*T1 (RFC 3261 s17.1.1.2), as kSpliceTombLife below.
 static constexpr auto kCancelBoundedWait = std::chrono::seconds(32);
 
+// #1173: answer the caller's CANCEL 200 and its INVITE 487 (RFC 3261 s9.2). The PBX is the UAS of
+// both, so nothing else ever will. Both are built from the CANCEL, which carries the INVITE's Via
+// branch, From, To, Call-ID and CSeq number (s9.1), and both carry the same To tag.
+// noinline: its strings stay off onCancel's frame (#457).
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+void RequestsHandler::answerCancelledCaller(const SipMessage& cancel, const Session& session)
+{
+	std::string to(cancel.getTo());
+	if (to.find(";tag=") == std::string::npos)
+	{
+		const std::string& tag = session.getLocalTag();
+		to += ";tag=" + (tag.empty() ? IDGen::GenerateID(9) : tag);
+	}
+	const std::string via = sipwire::viaWithReceived(cancel.getVia(), cancel.getSource());
+
+	auto ok = getMessageFromPool(cancel);
+	if (!ok) return;   // pool exhausted: the phone resends its CANCEL (#101A)
+	ok->setHeader(SipMessageTypes::OK);
+	ok->clearBody();
+	ok->setVia(via);
+	ok->setTo(to);
+	_outbox.emplace_back(cancel.getSource(), std::move(ok));
+
+	if (session.getState() != Session::State::Invited) return;   // the INVITE has its final already
+	auto terminated = getMessageFromPool(cancel);
+	if (!terminated) return;
+	std::string cseq(cancel.getCSeq());
+	const size_t method = cseq.find("CANCEL");
+	if (method != std::string::npos) cseq.replace(method, 6, "INVITE");
+	terminated->setHeader(SipMessageTypes::REQUEST_TERMINATED);
+	terminated->clearBody();
+	terminated->setVia(via);
+	terminated->setCSeq(cseq);
+	terminated->setTo(std::move(to));
+	_outbox.emplace_back(cancel.getSource(), std::move(terminated));
+}
+
 void RequestsHandler::onCancel(std::shared_ptr<SipMessage> data)
 {
 #if POCKETDIAL_TRUNK_INBOUND
@@ -2046,6 +2085,7 @@ void RequestsHandler::onCancel(std::shared_ptr<SipMessage> data)
 				cancelMsg->setCSeq(originalCSeq);
 				_outbox.emplace_back(target->getAddress(), std::move(cancelMsg));
 			}
+			answerCancelledCaller(*data, *session.value());
 		}
 		endCall(data->getCallID(), data->getFromNumber(), destNumber);
 		return;

@@ -1270,6 +1270,7 @@ private:
 	void onRegister(std::shared_ptr<SipMessage> data);
 	void onOptions(std::shared_ptr<SipMessage> data);
 	void onCancel(std::shared_ptr<SipMessage> data);
+	void answerCancelledCaller(const SipMessage& cancel, const Session& session);
 	void onReqTerminated(std::shared_ptr<SipMessage> data);
 	// Catch-all for a final failure response (>= 300) with no more specific
 	// handler. Its job is the one thing RFC 3261 requires of every one of them:

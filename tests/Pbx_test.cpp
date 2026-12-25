@@ -220,7 +220,7 @@ std::string beepSdpBody() {
         "s=pocket-dial\r\n"
         "c=IN IP4 192.168.4.1\r\n"
         "t=0 0\r\n"
-        "m=audio 9 RTP/AVP 0\r\n"
+        "m=audio 30000 RTP/AVP 0\r\n"
         "a=inactive\r\n";
 }
 }

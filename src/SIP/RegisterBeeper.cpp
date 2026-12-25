@@ -123,7 +123,7 @@ void RegisterBeeper::fire(BeepDialog& bd, std::chrono::steady_clock::time_point 
 	// rewrote its m= line to "0 8 101", advertising a dynamic PT 101 with no
 	// a=rtpmap line. RFC 4566 §6 requires one, and pjsip answers the beep INVITE
 	// with 400 Bad SDP because of it. Nothing wants a telephone-event PT here
-	// anyway: the offer is a=inactive on port 9 — no media rides it.
+	// anyway: the offer is a=inactive — no media rides it.
 	invite->syncContentLength();
 	_env.enqueue(addr, std::move(invite));
 	_env.log("Register beep: INVITE -> " + clientNum);
