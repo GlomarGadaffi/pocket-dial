@@ -194,6 +194,14 @@ with no way for a user to override it.
 
 ## 3. Captive Portal Redirect Mechanism
 
+**Connection checks, on every build.** Until the first password is chosen, a `GET` of a path phones and computers use
+to check their connection (`/generate_204`, `/gen_204`, `/hotspot-detect.html`, `/library/test/success.html`,
+`/ncsi.txt`, `/connecttest.txt`, `/redirect`, `/canonical.html`, `/success.txt`) is answered `302` to `http://<this
+box>/`, whatever its `Host`. On the box's own Wi-Fi, where it also answers every DNS name with its own address until
+setup is done, that opens the setup page by itself. Afterwards those paths are ordinary unknown ones.
+
+The rest of this section is the older rule by `Host` header.
+
 When booting into onboarding mode, the device intercepts client browser check domains (e.g. `captive.apple.com`, `connectivitycheck.gstatic.com`) to display the setup screen.
 
 * Build guard: the whole mechanism is inside `#if defined(ESP_PLATFORM)`
@@ -289,6 +297,13 @@ Endpoints marked "None" are read-only and reachable without a session: `/`, `/in
 | `/setup/trunk` | `GET` | Low | None | **DEPRECATED** (the anchor is the supported ITSP path). Standalone SIP-trunk configuration page. Shell only; its values come from the gated `GET /api/trunk`. |
 | `/api/trunk` | `GET` | Medium | Gated | **DEPRECATED** (the anchor is the supported ITSP path). Current SIP trunk configuration. The password is never returned, only `hasPassword`. |
 | `/api/trunk` | `POST` | High | Gated (+ `X-CSRF`) | **DEPRECATED** (the anchor is the supported ITSP path). Saves the SIP trunk configuration: host, proxy, user, caller ID, port and password. An empty password keeps the stored one. |
+| [`/api/phones`](#the-phones-page) | `GET`, `POST` | Medium | Gated (`POST`: + `X-CSRF`) | Lists the owner's phones; names one and picks its color. |
+| [`/api/phones/remove`](#the-phones-page) | `POST` | High | Gated (+ `X-CSRF`) | Forgets a phone and everything set for it. |
+| [`/api/phones/password`](#the-phones-page) | `POST` | High | Gated (+ `X-CSRF`) | Turns a phone's password on, changes it, or turns it off. |
+| [`/api/phones/outside`](#the-phones-page) | `POST` | Medium | Gated (+ `X-CSRF`) | Whether the phone rings for calls from outside. |
+| [`/api/phones/ring`](#the-phones-page) | `GET`, `POST` | High | Gated (`POST`: + `X-CSRF`) | **Rings a real phone** as a test, and reports what came of it. |
+| [`/api/phones/code`](#the-phones-page) | `POST` | High | Gated (+ `X-CSRF`) | Makes a 15-minute setup link for one phone. |
+| [`/p/<token>`](#the-phones-page) | `GET` | High | The token | The setup page, or the Linphone settings file. |
 | `/api/voicemail` | `POST` | High | Gated (+ `X-CSRF`) | Enables or disables voicemail for one extension (`extension`, `on`). Reserved and park-orbit numbers are refused. |
 | `/api/coredump/info` | `GET` | Medium | Gated | Stored panic coredump metadata: `supported`, `present`, `size`, and the fault details when a dump is stored. |
 | `/api/coredump` | `GET` | High | Gated, owner | Downloads the stored raw panic coredump. |
@@ -664,6 +679,10 @@ not owner-gated).
 * Response Content-Type: `application/json`
 * Response Status Codes:
   * `200 OK`: `{"exportVer":1,"plaintext":{...}}`. Never includes `secretsEnc`.
+* `phones` in the plaintext part is the phones page's list, one `["<ext>","<name>",<color>,<password 0|1>,<outside 0|1>]`
+  per phone. It is left out when the list is empty. The import replaces the whole list with it, leaves out entries that
+  are not valid, and turns a phone's password on only if one is stored for it after the import; a file without
+  `phones` leaves the list alone.
 
 ```bash
 curl -s "http://$DEV/api/config/export" -b "pd_session=$SESSION" > backup.json
@@ -1676,6 +1695,69 @@ account.1.codec.2.priority = 2
 
 This key set has never been confirmed against a physical handset. The names and syntax follow Yealink's long-stable, widely documented auto-provisioning key set. A Yealink T29 has been registered to a bench board, but by hand, not by fetching this file. Treat the rendered config as best-effort until a handset is actually provisioned from it.
 
+### The phones page
+
+What the owner calls each phone, stored in the NVS namespace `phones` (one record, at most
+`POCKETDIAL_MAX_CLIENTS` phones). Every `/api/phones*` route needs a session, and every `POST` the CSRF token
+(§0.1). Bodies are `application/x-www-form-urlencoded`.
+
+`extension` is 1 to 11 letters, digits, `.`, `-` or `_`. A number the box uses itself (911, 777, a park or page
+number, `pbx`), a number that looks like an outside one, or a missing one is `400 {"error":"..."}` on every `POST`.
+A change that could not be stored is `500 {"error":"could not be saved, nothing was changed"}`.
+
+**`GET /api/phones`**, in the order the phones were added:
+
+```json
+{"phones":[{"ext":"101","name":"Kitchen","color":3,"password":true,"secured":true,"outside":true}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Up to 32 bytes of UTF-8. Empty for a phone that has a switch set but was never named. |
+| `color` | 0 to 5. |
+| `password` | The owner turned a password on for this phone. |
+| `secured` | The phone must prove a password right now, for any reason: `password`, a Secured device row, or a registrar in `secure` mode. |
+| `outside` | The phone rings when an outside call rings everybody. |
+
+**`POST /api/phones`** `extension`, `name`, `color`: adds the phone or renames it. `200 {"status":"ok"}`. `400` for a
+bad name or color, `409` when the list is full.
+
+**`POST /api/phones/remove`** `extension`: ends its calls and its registration, then forgets its name, password,
+voicemail switch, forwards, no-answer time, DND and device rows. Recordings already made are kept. `200 {"status":"ok"}`.
+`409` while the phone is on an emergency call, and then nothing changes. A phone that is still set up registers again
+by itself in Learn mode.
+
+**`POST /api/phones/password`** `extension`, `password`: 8 to 32 printable ASCII characters. The phone must prove it
+to register and to call, in Learn mode too, wherever it registers from. A phone that is already connected stays
+connected until it next registers, but its next call is challenged. Emergency calls are never challenged.
+`200 {"status":"ok","password":true}`. An empty `password` turns it off and erases it:
+`200 {"status":"ok","password":false}`, or `409` while the registrar is in `secure` mode. The password is stored only
+as its digest hash and is never returned.
+
+**`POST /api/phones/outside`** `extension`, `on` (`0` or `1`). `200 {"status":"ok"}`. It applies when an inbound anchor
+call rings every phone. It is ignored for a number mapped to one phone, when it would leave nobody ringing, and
+while any phone is waiting for a 911 callback: then everybody rings.
+
+**`POST /api/phones/ring`** `extension`: rings the phone as "Test call". Whoever picks up hears themselves, as on 777.
+No hold clip is needed. `200 {"status":"ok"}`, `409` when the phone is not connected, is in a call, or an emergency
+call is in progress anywhere, `503` when there is no room for one more message. With `stop=1` it ends the test
+(`200` also when there was none). It stops by itself after 45 s of ringing or 2 minutes of talking. The test and the
+hold-music preview share one call: starting one ends the other.
+
+**`GET /api/phones/ring`**: `{"extension":"101","state":"ringing"}`. `state` is `idle`, `ringing`, `answered` or
+`refused`; `refused` also means nobody picked up, or the phone has no audio format the box can use. `answered` and
+`refused` stay until 30 s after the test ended, or until the next one. When `idle`, `extension` is empty.
+
+**`POST /api/phones/code`** `extension`: `{"path":"/p/<token>","seconds":900}`. The path is relative. A new link
+replaces the phone's previous one, and so does changing its password. At most 4 links are live; a fifth replaces the
+oldest. A restart ends them all.
+
+**`GET /p/<token>`** needs no session: the token is the credential. A browser gets a small page that names the phone,
+links to the Linphone app and opens it with a `linphone-config:` link. Linphone (header `X-Linphone-Provisioning`, or
+a user agent that contains `Linphone` or `belle`) gets its settings file as `application/xml`, and so does everybody at
+`/p/<token>.xml`. The file has the digest hash when the phone has a password, never the password. A dead or unknown
+link is a `404` page that says so. The request log shows only `/p`.
+
 ### `POST /api/dnd`
 Sets or clears Do-Not-Disturb on a registered extension.
 
@@ -2307,7 +2389,7 @@ curl -s -X POST "http://$DEV/api/configuring" \
 ### `POST /api/factory-reset`
 Clears the login credential, the DTMF PIN, **all live sessions**, the AP security
 settings (`ap_secure`/`ap_psk`/`cfgseed_gen`), the trunk, SMTP and Google credentials,
-every extension's digest secret, the last coredump, the carrier-API credential table
+every extension's digest secret, the phones' names and switches, the live setup links, the last coredump, the carrier-API credential table
 (`tapicfg`), the DID→extension table (`didmap`), the CDR call-history ring (`cdrlog`),
 the call-forward targets and the E911 settings (#450), and, on Wi-Fi builds, the
 Wi-Fi/mode NVS state; wipes the SD CDR and voicemail archives; answers; then, on every
