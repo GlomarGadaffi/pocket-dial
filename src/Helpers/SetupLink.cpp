@@ -189,7 +189,10 @@ std::size_t writePage(char* buf, std::size_t cap, const Page& p)
 		// The app puts https:// in front of a linphone-config: link that lacks it, so the button
 		// below fails on every iPhone. The app's own scanner takes the code as it is.
 		w.raw("<p>Open Linphone and say yes to what it asks. Tap <b>Scan QR code</b>, then point it at the same code again.</p>"
-			"<p>The code works for 15 minutes.</p>").raw(kTail);
+			"<p>The code works for 15 minutes.</p>"
+			// The app says so whenever it cannot load the settings, and ignores a code it just tried.
+			"<h2>It says Invalid URI?</h2><p>Check the Wi-Fi first. Then, in the iPhone's Settings, open Privacy &amp; Security, "
+			"tap <b>Local Network</b> and turn Linphone on. Close Linphone and scan again.</p>").raw(kTail);
 		return w.done();
 	}
 	w.raw("<a class=\"go\" href=\"linphone-config:http://").text(p.httpHost).raw("/p/").text(p.token)

@@ -360,6 +360,7 @@ R"html1(<button class="btn btn-primary" id="shelf-login" hidden onclick="openLog
 <li><b>Open its camera</b> and point it here.</li>
 </ol>
 <div class="qr" id="add-qr"></div>
+<p class="hint"><b>The page won’t open, or Linphone says “Invalid URI”?</b> The phone is on a different Wi-Fi. Join it to the same one as this box, close Linphone, and scan again.</p>
 </div>
 <div class="box" id="add-way-desk" hidden>
 <p class="m">Type these into the phone’s own settings. Some phones call the username an account or an extension.</p>

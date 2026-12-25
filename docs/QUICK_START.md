@@ -31,6 +31,7 @@ is to erase the box.
    the code on the page. For **This phone, the one I'm holding**, there is nothing to scan.
 3. The page on the phone helps you get the free Linphone app and set it up. On an iPhone, you
    scan the same code a second time, with **Scan QR code** inside Linphone.
+   If the page won't open, or Linphone says "Invalid URI", the phone is on a different Wi-Fi.
 4. The phone rings. Pick it up and say something. If you hear yourself, it works.
 
 Allow the microphone when the app asks for it.
