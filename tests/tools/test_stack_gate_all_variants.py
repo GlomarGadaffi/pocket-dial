@@ -6,7 +6,8 @@ workflow-text level, that the stack-depth-gate job has a matrix leg for every
 main/esp_main*.cpp and for every build profile another CI job builds apart from
 the default image (a job that passes -D SIP_CONSTRAINED=1 builds the constrained
 profile of its transport's esp_main file), that each leg hands the gate its own
---main (and --profile), and that the gate itself refuses a --main that is not a
+--main (and --profile), that this --main is the file main/CMakeLists.txt builds for
+the leg's transport (#1150), and that the gate itself refuses a --main that is not a
 variant file.
 """
 import glob
@@ -49,12 +50,34 @@ def legs(job):
     return out
 
 
+def main_files():
+    """({transport named in main/CMakeLists.txt: its esp_main file}, the else() branch's file)."""
+    cmake = read(os.path.join(REPO, "main", "CMakeLists.txt"))
+    named = dict(re.findall(
+        r'SIP_TRANSPORT STREQUAL "(\w+)"\)(?:(?!elseif|else\()[\s\S])*?set\(MAIN_SRC "(\w+\.cpp)"', cmake))
+    other = re.findall(r'(?m)^else\(\)\n\s+set\(MAIN_SRC "(\w+\.cpp)"\)', cmake)
+    assert len(other) == 1, f"expected one else() branch that sets MAIN_SRC, got {other}"
+    return named, other[0]
+
+
+def leg_mismatches(job):
+    """(transport, main the leg gates, main CMake builds) of every leg where the two differ."""
+    named, other = main_files()
+    out = []
+    for entry in entries(job)[1]:
+        t = re.search(r"(?m)^\s+transport:\s*(\S+)\s*$", entry)
+        m = re.search(r"(?m)^\s+main:\s*(\S+)\s*$", entry)
+        assert t and m, "matrix leg without a transport or a main:\n" + entry
+        built = "main/" + named.get(t.group(1), other)
+        if m.group(1) != built:
+            out.append((t.group(1), m.group(1), built))
+    return out
+
+
 def variants():
     """Every esp_main file, plus the constrained profile of each transport a job builds with it."""
     out = {"main/" + os.path.basename(p) for p in glob.glob(os.path.join(REPO, "main", "esp_main*.cpp"))}
-    cmake = read(os.path.join(REPO, "main", "CMakeLists.txt"))
-    main_of = {t: m for t, m in re.findall(
-        r'SIP_TRANSPORT STREQUAL "(\w+)"\)(?:(?!elseif|else\()[\s\S])*?set\(MAIN_SRC "(\w+\.cpp)"', cmake)}
+    main_of = main_files()[0]
     for job in re.split(r"(?m)^  (?=[A-Za-z0-9_-]+:\n)", read(CI)):
         if job.startswith("stack-depth-gate:"):
             continue
@@ -96,6 +119,25 @@ class AllVariantsGated(unittest.TestCase):
         self.assertNotIn("main/esp_main_eth_lan8720.cpp@constrained", legs(cut))
         self.assertIn("main/esp_main_eth_lan8720.cpp", legs(cut))      # the default lan8720 leg alone is not enough
         self.assertNotEqual(legs(cut), variants())
+
+    def test_each_leg_gates_the_main_its_transport_builds(self):
+        self.assertEqual(main_files(), ({"eth": "esp_main_eth.cpp", "lan8720": "esp_main_eth_lan8720.cpp",
+                                         "display": "esp_main_display.cpp"}, "esp_main.cpp"))
+        job = gate_job(read(CI))
+        self.assertEqual(len(entries(job)[1]), len(variants()))
+        self.assertEqual(leg_mismatches(job), [])
+        self.assertRegex(job, r"idf\.py -D SIP_TRANSPORT=\$\{\{ matrix\.transport \}\}[^\n]* build")
+
+    def test_two_legs_with_their_mains_swapped_are_caught(self):
+        # Every variant still has a leg, so test_every_image_has_a_leg alone cannot see this (#1150).
+        eth, wifi = "main: main/esp_main_eth.cpp\n", "main: main/esp_main.cpp\n"
+        job = gate_job(read(CI))
+        self.assertEqual((job.count(eth), job.count(wifi)), (1, 1))
+        swapped = job.replace(eth, "@\n").replace(wifi, eth).replace("@\n", wifi)
+        self.assertEqual(legs(swapped), variants())
+        self.assertEqual(leg_mismatches(swapped),
+                         [("eth", "main/esp_main.cpp", "main/esp_main_eth.cpp"),
+                          ("wifi", "main/esp_main_eth.cpp", "main/esp_main.cpp")])
 
     def test_gate_step_uses_the_leg_main_and_profile(self):
         job = gate_job(read(CI))
