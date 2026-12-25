@@ -448,7 +448,8 @@ R"html1(<button class="btn btn-primary" id="shelf-login" hidden onclick="openLog
 <div class="cols" id="one-cols" role="group" aria-labelledby="one-cols-t"></div>
 <p class="hint" id="one-addr"></p>
 </div>
-<button class="btn bad" id="one-remove" data-needs="login">Remove this phone</button>
+<p class="hint" id="one-remove-why">A phone you remove can’t call anyone, 911 included, until you set it up again.</p>
+<button class="btn bad" id="one-remove" aria-describedby="one-remove-why" data-needs="login">Remove this phone</button>
 </div>
 </div>
 </div>
@@ -993,6 +994,8 @@ R"html19(
 <h1>Email alerts</h1>
 <p class="m">The mail account the box sends from. Your mail provider has these details.</p>
 <div class="msg" id="mnt-mail-load-msg"></div>
+<p><button class="btn" id="mnt-mail-gmail" data-needs="login">I use Gmail</button></p>
+<div class="msg" id="mnt-mail-gmail-msg"></div>
 <div class="box">
 <div class="field"><label for="mnt-mail-to">Send alerts to</label><input type="text" id="mnt-mail-to" inputmode="email" autocomplete="off" data-needs="login"></div>
 <div class="field"><label for="mnt-mail-from">Send them from</label><input type="text" id="mnt-mail-from" inputmode="email" autocomplete="off" data-needs="login"></div>
@@ -1230,13 +1233,13 @@ e.className="msg"+(cls?" "+cls:"");
 }
 function setSt(el,txt,cls){if(!el)return;el.className="st"+(cls?" "+cls:"");el.textContent=txt.replace(/^[▲◆■·] /,"");}
 var ui={};
-ui.toast=(text,kind)=>{
-var err=kind==="err",host=$(err?"toast-alert":"toast-status"),p=mk("button");
-p.type="button";
 )html19";
 
 static const char PD_HTML_20[] =
-R"html20(p.className="toast"+(err?" err":"");
+R"html20(ui.toast=(text,kind)=>{
+var err=kind==="err",host=$(err?"toast-alert":"toast-status"),p=mk("button");
+p.type="button";
+p.className="toast"+(err?" err":"");
 p.textContent=text;
 p.title="Close";
 const gone=()=>p.remove();
@@ -1648,12 +1651,12 @@ save.disabled=true;
 setMsg("setup-msg","Saving…","");
 (adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","This box may already have a password. Reload this page and log in.")).then(ok=>{
 if(!ok)return null;
-return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
-if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
 )html20";
 
 static const char PD_HTML_21[] =
-R"html21($("setup-pass").value=$("setup-pin").value="";
+R"html21(return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
+if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
+$("setup-pass").value=$("setup-pin").value="";
 $("login-user").value=user;
 setMsg("setup-msg","","");
 nav.show("add",true);
@@ -2338,7 +2341,7 @@ var on=p.password;
 $("one-pw-on").hidden=!on||one.edit;
 $("one-pw-form").hidden=on&&!one.edit;
 $("one-pw-cancel").hidden=!on;
-$("one-pw-why").textContent=on?"Type a new password. The phone has to be set up again with it.":p.secured?"This box asks this phone for a password, and none was set on this page. If the phone can’t connect, set one here.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
+$("one-pw-why").textContent=on?"Type a new password. Then set the phone up again with it. Until you do, it may not be able to call anyone, 911 included.":p.secured?"This box asks this phone for a password, and none was set on this page. If the phone can’t connect, set one here.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again. Until it has it, it may not be able to call anyone, 911 included.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
 if(document.activeElement!==$("one-new")&&$("one-new").dataset.ext!==one.ext+name){$("one-new").value=p.name;$("one-new").dataset.ext=one.ext+name;}
 paintPicker(null,$("one-cols"),"",p.color,(k,v)=>oneSaveLook(phoneIndex()[one.ext].name,v));
 $("one-addr").textContent=p.reg&&p.addr?"Number "+p.ext+", connected from "+p.addr:"Number "+p.ext;
@@ -2423,11 +2426,11 @@ nav.show("add/"+encodeURIComponent(ext),true);
 }).catch(fm("one-pw-msg","Not saved. "));
 });
 $("one-pw-off").addEventListener("click",e=>{ui.arm(e.target,"Turn the password off",()=>{
-post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
 )html24";
 
 static const char PD_HTML_25[] =
-R"html25(});});
+R"html25(post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
+});});
 $("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
 var name=$("one-name").textContent,ext=one.ext;
 post("/api/phones/remove",oneBody()).then(()=>Promise.all([fetchPhones(),fetchStatus()])).then(()=>{ui.toast(name+" was removed.","ok");if(one.ext===ext)nav.show("phones",true);}).catch(e=>oneSay("","Not removed. "+e.message,msgCls(e)));
@@ -2805,15 +2808,15 @@ var on=d.attached!==false;
 var open=on&&!!d.open;
 setSt($("zt-state"),!on?"The phone part isn’t running":(open?"Open":"Closed"));
 devSet("zt-range",(open&&d.lo!==undefined)?(d.lo+" to "+d.hi):null);
-devSet("zt-secs",open?d.secondsLeft:null);
+)html25";
+
+static const char PD_HTML_26[] =
+R"html26(devSet("zt-secs",open?d.secondsLeft:null);
 devSet("zt-unclaimed",on?d.unclaimed:null);
 devSet("zt-free",on?d.free:null);
 devSet("zt-refusals",on?d.refusals:null);
 devSet("zt-lastref",on?d.lastRefusal:null);
-)html25";
-
-static const char PD_HTML_26[] =
-R"html26(devSet("zt-learnonly",on?(d.learnOnly?"yes":"no"):null);
+devSet("zt-learnonly",on?(d.learnOnly?"yes":"no"):null);
 }
 function devOpenZeroTouch(){
 if(!needLogin("zt-msg"))return;
@@ -4053,6 +4056,14 @@ if(d.ok)setMsg("mnt-mail-test-msg","Sent. Check the inbox.","ok");
 else setMsg("mnt-mail-test-msg","It didn’t work: "+mntText(d.error)+(d.smtpReplyCode?" (SMTP reply "+d.smtpReplyCode+")":""),"err");
 }).catch(mntCatch("mnt-mail-test-msg","It didn’t work"));
 }
+$("mnt-mail-gmail").addEventListener("click",()=>{
+if(!needLogin("mnt-mail-gmail-msg"))return;
+$("mnt-mail-host").value="smtp.gmail.com";
+$("mnt-mail-port").value="465";
+$("mnt-mail-mode").value="tls";
+$("mnt-mail-auth").value="plain";
+setMsg("mnt-mail-gmail-msg","Filled in the server for you. The username is your Gmail address. The password is a 16-letter app password: make one at myaccount.google.com/apppasswords (it needs 2-Step Verification). Your normal password won’t work.","");
+});
 $("mnt-mail-save").addEventListener("click",mntEmailSave);
 $("mnt-mail-test-btn").addEventListener("click",mntEmailTest);
 store.effect(()=>{

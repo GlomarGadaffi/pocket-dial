@@ -64,6 +64,14 @@ if(d.ok)setMsg("mnt-mail-test-msg","Sent. Check the inbox.","ok");
 else setMsg("mnt-mail-test-msg","It didn’t work: "+mntText(d.error)+(d.smtpReplyCode?" (SMTP reply "+d.smtpReplyCode+")":""),"err");
 }).catch(mntCatch("mnt-mail-test-msg","It didn’t work"));
 }
+$("mnt-mail-gmail").addEventListener("click",()=>{
+if(!needLogin("mnt-mail-gmail-msg"))return;
+$("mnt-mail-host").value="smtp.gmail.com";
+$("mnt-mail-port").value="465";
+$("mnt-mail-mode").value="tls";
+$("mnt-mail-auth").value="plain";
+setMsg("mnt-mail-gmail-msg","Filled in the server for you. The username is your Gmail address. The password is a 16-letter app password: make one at myaccount.google.com/apppasswords (it needs 2-Step Verification). Your normal password won’t work.","");
+});
 $("mnt-mail-save").addEventListener("click",mntEmailSave);
 $("mnt-mail-test-btn").addEventListener("click",mntEmailTest);
 store.effect(()=>{

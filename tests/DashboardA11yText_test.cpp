@@ -60,3 +60,11 @@ TEST(DashboardA11yText, TwoPressesMeansTwo)
 	EXPECT_NE(p.substr(nav, 900).find("ui.disarm(armCur)"), std::string::npos)
 		<< "a half-pressed Remove carries over to another phone";
 }
+
+// Both actions can leave a phone that still looks fine but cannot dial, so the page says so first.
+TEST(DashboardA11yText, RemovingAPhoneOrChangingItsPasswordNames911)
+{
+	const std::string p = page();
+	EXPECT_NE(p.find("A phone you remove can\u2019t call anyone, 911 included, until you set it up again."), std::string::npos);
+	EXPECT_NE(p.find("Until you do, it may not be able to call anyone, 911 included."), std::string::npos);
+}

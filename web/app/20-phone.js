@@ -89,7 +89,7 @@ function onePaint(){
   $("one-pw-on").hidden=!on||one.edit;
   $("one-pw-form").hidden=on&&!one.edit;
   $("one-pw-cancel").hidden=!on;
-  $("one-pw-why").textContent=on?"Type a new password. The phone has to be set up again with it.":p.secured?"This box asks this phone for a password, and none was set on this page. If the phone can’t connect, set one here.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
+  $("one-pw-why").textContent=on?"Type a new password. Then set the phone up again with it. Until you do, it may not be able to call anyone, 911 included.":p.secured?"This box asks this phone for a password, and none was set on this page. If the phone can’t connect, set one here.":p.reg?"There’s no password, so another phone on your network could take this number. After you set one, this phone needs its setup code again. Until it has it, it may not be able to call anyone, 911 included.":"There’s no password, so another phone on your network could take this number. Set one to stop that.";
   if(document.activeElement!==$("one-new")&&$("one-new").dataset.ext!==one.ext+name){$("one-new").value=p.name;$("one-new").dataset.ext=one.ext+name;}
   paintPicker(null,$("one-cols"),"",p.color,(k,v)=>oneSaveLook(phoneIndex()[one.ext].name,v));
   $("one-addr").textContent=p.reg&&p.addr?"Number "+p.ext+", connected from "+p.addr:"Number "+p.ext;
