@@ -869,27 +869,62 @@ private:
 inline constexpr int kEmergencyStatusReads = 3;
 inline constexpr int kEmergencyReaskMs = 100;
 
-// read(bool sosLane) returns the leg's status, "" on any failure; pause() sleeps one tick.
+// What one participant-list read said about a leg. Only a clean 200 list can say Absent; a read that
+// did not happen, was refused or did not parse is Failed, which is no evidence about the call.
+enum class LegRead : uint8_t { Failed, Absent, Listed };
+
+// read(bool sosLane) returns the leg's status, "" on any failure; pause() sleeps one tick. last, if
+// given, is what the latest read said: a clean "not listed" is an answer, so it is not re-asked.
 template <class ReadFn, class PauseFn>
-std::string readOutboundLegStatus(bool emergency, ReadFn&& read, PauseFn&& pause)
+std::string readOutboundLegStatus(bool emergency, ReadFn&& read, PauseFn&& pause, const LegRead* last = nullptr)
 {
 	if (!emergency) return read(false);   // unchanged: one read on the shared lane
 	std::string st;
 	for (int i = 0; i < kEmergencyStatusReads; ++i)
 	{
 		st = read(true);
-		if (!st.empty()) break;
+		if (!st.empty() || (last && *last == LegRead::Absent)) break;
 		if (i + 1 < kEmergencyStatusReads) pause();
 	}
 	return st;
 }
 
-enum class OutboundStep : uint8_t { Answered, Dialing, Unknown };
+// How long a 911/933 leg that 3CX had listed must stay off clean lists before it counts as gone, and
+// the wait between those reads. A leg's Remove can be lost while the control socket is down (#1035);
+// without this the worker asks for it, on the lane every 911/933 shares, until the reconcile watchdog
+// frees the slot, and the caller is never told. Several seconds, so one odd list ends no 911.
+inline constexpr int64_t kLegGoneConfirmUs = 5LL * 1000000;
+inline constexpr int kLegAbsentReaskMs = 500;
 
-inline OutboundStep outboundStep(const std::string& status, bool emergency)
+// The clean "not listed" reads of one leg since it was last listed. Used by one worker, no lock.
+class LegAbsence
+{
+public:
+	void note(LegRead r, int64_t nowUs)
+	{
+		if (r == LegRead::Failed) return;   // no evidence either way
+		if (r == LegRead::Listed) { _absent = false; return; }
+		if (!_absent) { _absent = true; _firstUs = nowUs; }
+		_lastUs = nowUs;
+	}
+
+	// listedBefore: 3CX has listed the leg as dialing. One it never listed may only be late in the
+	// list, so it is left to the reconcile watchdog.
+	bool gone(bool listedBefore) const { return listedBefore && _absent && _lastUs - _firstUs >= kLegGoneConfirmUs; }
+
+private:
+	bool    _absent = false;
+	int64_t _firstUs = 0;
+	int64_t _lastUs = 0;
+};
+
+enum class OutboundStep : uint8_t { Answered, Dialing, Unknown, Gone };
+
+// gone (LegAbsence::gone) is for a 911/933 only: the engine's no-answer timer ends an ordinary call.
+inline OutboundStep outboundStep(const std::string& status, bool emergency, bool gone = false)
 {
 	if (status == "Connected") return OutboundStep::Answered;
-	if (status.empty() && emergency) return OutboundStep::Unknown;
+	if (status.empty() && emergency) return gone ? OutboundStep::Gone : OutboundStep::Unknown;
 	return OutboundStep::Dialing;
 }
 

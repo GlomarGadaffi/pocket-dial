@@ -1,0 +1,2 @@
+# OutboundLegStatus_test.cpp: VanishedEmergencyLeg 5. The ESP-only wiring is pinned by tests/tools/test_anchor_leg_status_sos_lane.py: 0 to the gtest floor.
+5

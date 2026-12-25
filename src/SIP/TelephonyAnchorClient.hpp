@@ -488,6 +488,8 @@ private:
 	// #1035: the control WebSocket is back after a server close: queue one status re-check for every
 	// outbound call not yet answered, whose Connected upsert may have been sent while it was down.
 	void recheckUnansweredCalls();
+	// On a tel_wsw worker, called by processWsWork(); see the .cpp.
+	void endVanishedLeg(const std::string& leg, const EventCallback& evCb);
 	static void wsWorkerTrampoline(void* arg);
 	void runWsWorker();
 	void processWsWork(const WsWorkItem& w);       // the blocking body, off the WS task
@@ -600,7 +602,8 @@ private:
 	// Status of a specific leg read from the LIST (GET /participants -> find id). Replaces
 	// getParticipantStatus(id), which 403s for a leg this DN cannot directly control (issue #40).
 	// sosLane (#949): the tel_wsw worker's read for a 911/933 slot; uses _sosStatusClient, never _statusMutex.
-	std::string getLegStatus(const std::string& legId, bool sosLane = false);
+	// readOut: whether the list was read and named the leg, which "" alone does not say.
+	std::string getLegStatus(const std::string& legId, bool sosLane = false, telephony::LegRead* readOut = nullptr);
 	// Best-effort caller display (party_caller_id, else party_caller_name) for an inbound leg
 	// from the live participant list — the WS event's attached_data is often null on a route
 	// point. "" if unavailable. Blocking GET; call off the WS event task.

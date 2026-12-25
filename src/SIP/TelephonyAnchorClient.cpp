@@ -1999,8 +1999,9 @@ std::string TelephonyAnchorClient::reconcileParticipantId()
 // Status of one specific leg, read from the participant LIST (GET /callcontrol/{dn}/participants
 // then find id). This is the controllable-scope read Telephony honours, unlike GET .../participants/{id}
 // which 403s for a leg this DN does not directly control (issue #40). "" if the leg isn't listed.
-std::string TelephonyAnchorClient::getLegStatus(const std::string& legId, bool sosLane)
+std::string TelephonyAnchorClient::getLegStatus(const std::string& legId, bool sosLane, telephony::LegRead* readOut)
 {
+	if (readOut) *readOut = telephony::LegRead::Failed;
 	if (legId.empty()) return "";
 	std::string url;
 	{
@@ -2029,11 +2030,13 @@ std::string TelephonyAnchorClient::getLegStatus(const std::string& legId, bool s
 		else if (cJSON_IsNumber(id))               snprintf(idbuf, sizeof(idbuf), "%d", id->valueint);
 		if (legId == idbuf)
 		{
+			if (readOut) *readOut = telephony::LegRead::Listed;
 			cJSON* st = cJSON_GetObjectItem(elem, "status");
 			if (cJSON_IsString(st) && st->valuestring) return std::string(st->valuestring);
 			return "";
 		}
 	}
+	if (readOut) *readOut = telephony::LegRead::Absent;
 	return "";   // leg not on the DN (gone, or an id we don't own)
 }
 
@@ -3523,6 +3526,21 @@ void TelephonyAnchorClient::runWsWorker()
 	}
 }
 
+// A ringing 911/933 leg 3CX had listed is off its list for good and its Remove never came (the control socket was
+// down, #1035). Do what the Remove would have: free the slot and tell the engine, which answers the caller 503 and
+// reports NOT ROUTED (#880), so the caller can dial again instead of hearing ringback for a dead call.
+__attribute__((noinline))
+void TelephonyAnchorClient::endVanishedLeg(const std::string& leg, const EventCallback& evCb)
+{
+	ESP_LOGE(TAG, "911/933 leg %s is no longer listed by 3CX and its Remove never came: ending the call (#1035)", leg.c_str());
+	stopMediaStreams(leg);
+	if (evCb)
+	{
+		CallEvent ev{CallEvent::Dropped, leg, "", ""};
+		evCb(ev);
+	}
+}
+
 // The blocking body, lifted verbatim from the old inline handler so behaviour is unchanged —
 // only the EXECUTION CONTEXT moved off the WS event task (#43).
 void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
@@ -3604,6 +3622,7 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 	// call, while still catching a Dialing->Connected transition that arrives mid-check (a blanket
 	// drop-the-repeat gate would silently lose that transition instead).
 	std::string controlLeg = w.controlLeg;
+	telephony::LegAbsence absence;   // #1035: of this 911/933 leg, over the passes below
 	for (;;)
 	{
 		bool outbound = false;
@@ -3691,12 +3710,14 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			// transition.
 			bool fullyUp = false;
 			bool emergency = false;   // #949: this slot is a 911/933 (makeCall stored its number)
+			bool listedBefore = false;   // 3CX has listed this leg as dialing
 			{
 				std::lock_guard<std::mutex> lock(_mutex);
 				CallSlot* s = slotForLocked(controlLeg);
 				fullyUp = s && s->postLive.load(std::memory_order_acquire) &&
 				          s->outboundAnswered.load(std::memory_order_acquire);
 				emergency = s && s->emergency.load(std::memory_order_acquire) != 0;
+				listedBefore = s && s->ringing.load(std::memory_order_acquire);
 			}
 
 			if (!fullyUp)
@@ -3705,9 +3726,12 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 				// getParticipantStatus(id) which 403s for a non-controlled leg (issue #40).
 				// #949 (Rule 5): a 911/933 slot reads on the sos lane (never _statusMutex), a few
 				// short re-asks if its claim is held; "" there is UNKNOWN, see outboundStep().
+				telephony::LegRead lastRead = telephony::LegRead::Failed;
 				std::string statusStr = telephony::readOutboundLegStatus(emergency,
-					[&](bool sosLane) { return getLegStatus(controlLeg, sosLane); }, sosPause);
-				const telephony::OutboundStep step = telephony::outboundStep(statusStr, emergency);
+					[&](bool sosLane) { return getLegStatus(controlLeg, sosLane, &lastRead); }, sosPause, &lastRead);
+				absence.note(lastRead, esp_timer_get_time());
+				const telephony::OutboundStep step =
+					telephony::outboundStep(statusStr, emergency, absence.gone(listedBefore));
 				ESP_LOGI(TAG, "Upset %s -> control leg %s status '%s'", w.partId.c_str(), controlLeg.c_str(), statusStr.c_str());
 
 				// Helper to read THIS slot's postLive (slot pointer stays valid — fixed array — but
@@ -3757,13 +3781,20 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 						stopMediaStreams(controlLeg);
 					}
 				}
+				else if (step == telephony::OutboundStep::Gone)
+				{
+					endVanishedLeg(controlLeg, evCb);
+				}
 				else if (step == telephony::OutboundStep::Unknown)
 				{
 					// #949: no answer to "is the 911 leg Connected?" (claim held or GET failed). Not
 					// answered, and not dialing either: no ringing mark, no pre-warm. Ask again soon,
-					// through the single-flight loop, until the slot is answered or freed.
+					// through the single-flight loop, until the slot is answered or freed. A leg that
+					// was listed and now is not has not answered: less often, the lane is every 911/933's.
+					const bool vanished = listedBefore && lastRead == telephony::LegRead::Absent;
+					const int reaskMs = vanished ? telephony::kLegAbsentReaskMs : telephony::kEmergencyReaskMs;
 					ESP_LOGW(TAG, "Upset %s -> emergency leg %s status unknown, re-asking in %d ms (#949)",
-					         w.partId.c_str(), controlLeg.c_str(), telephony::kEmergencyReaskMs);
+					         w.partId.c_str(), controlLeg.c_str(), reaskMs);
 					if (_running.load(std::memory_order_acquire))
 					{
 						{
@@ -3771,7 +3802,7 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 							CallSlot* us = slotForLocked(controlLeg);
 							if (us) us->upsetPending.store(true, std::memory_order_release);
 						}
-						vTaskDelay(pdMS_TO_TICKS(telephony::kEmergencyReaskMs));
+						vTaskDelay(pdMS_TO_TICKS(reaskMs));
 					}
 				}
 				else
