@@ -42,7 +42,7 @@ flowchart TD
     DNS --> CP["Every query answered with 192.168.4.1<br/>(captive portal redirection)"]
     SIP --> MP["SipMessageFactory::createMessage<br/>fixed message pool, no heap fallback"]
     MP --> RH["RequestsHandler::handle, inline on udp_receiver_task"]
-    HTTP --> HC["One detached thread per connection: http_conn (4096 B stack)"]
+    HTTP --> HC["One detached thread per connection: http_conn (4608 B stack)"]
     HC --> RA["requireAdmin() gate on /api routes (THREAT_MODEL 5.1)"]
     CP --> HTTP
     RA --> NVS[("NVS storage<br/>WiFi SSID and password in cleartext flash")]

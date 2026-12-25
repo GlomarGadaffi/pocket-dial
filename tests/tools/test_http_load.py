@@ -440,7 +440,7 @@ EXPECTED_SUMMARY = "\n".join([
     " (p99 = max, n<100) | burst n=0/3 | freeHeapInternal 46500..48000"
     " | minFreeHeapInternal 39483 -> 38000 | stackHwm_http_conn 1552 -> 1400",
     "  spread over 1 run(s): peak all 1, polls 1; probe p50 100.0, p99 200.0; burst p50 -, p99 -; freeHeapInternal swing 1500",
-    "stack high-water: stackHwm_http_conn 1400 B free of 4096 B (2696 B used), httpConnWorstRoute \"GET /api/trace\";"
+    "stack high-water: stackHwm_http_conn 1400 B free of 4608 B (3208 B used), httpConnWorstRoute \"GET /api/trace\";"
     " source http-load.jsonl line 20 (run 2, dashboard-call, probe read)",
     "low-water internal free: minFreeHeapInternal 38000 B; source http-load.jsonl line 22 (run 2, dashboard-call,"
     " probe read); first read 39483 B, so the runs took it lower",
@@ -941,7 +941,7 @@ class ScenarioRunTest(unittest.TestCase):
             text = f.read()
         self.assertIn("mode idle: 1 run(s)", text)
         self.assertIn("mode dashboard: 1 run(s)", text)
-        self.assertRegex(text, r"stack high-water: stackHwm_http_conn 1552 B free of 4096 B \(2544 B used\), "
+        self.assertRegex(text, r"stack high-water: stackHwm_http_conn 1552 B free of 4608 B \(3056 B used\), "
                                r"httpConnWorstRoute \"GET /api/status\"; source http-load.jsonl line \d+ ")
         self.assertEqual(len(self.manifest["summary"]["runs"]), 2)
         self.assertEqual(self.manifest["params"]["no_status_logger"], True)

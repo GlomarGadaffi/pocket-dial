@@ -96,7 +96,7 @@ public:
 	// interface down for the duration, which on a PBX means live call
 	// signalling and audio.
 	//
-	// 3, down from 4 (#410, #328). A live connection holds a 4096 B stack, a TCB
+	// 3, down from 4 (#410, #328). A live connection holds a 4608 B stack, a TCB
 	// and a TCP send queue of up to 5760 B (a send copies into heap pbufs) in
 	// internal DRAM, and with four the .244 bench (the DRAM accounting image) read
 	// minFreeHeapInternal at 4.5 KB under the dashboard load. The 4th concurrent

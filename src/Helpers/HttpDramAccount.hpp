@@ -13,7 +13,7 @@
 // Each consumer below is the bytes it actually holds, updated where it is
 // allocated and released, so the operator can set the sum against that drop:
 //
-//   taskStack  the 4096 B stack of every live connection thread
+//   taskStack  the 4608 B stack of every live connection thread
 //   reqBuf     the 4096 B read buffer of handleClient(), while a request is in flight and
 //              only if it is in internal RAM (a PSRAM slot buffer, #410, counts 0)
 //   reqRaw     the std::string copy of the request (heap only; a small string is free)

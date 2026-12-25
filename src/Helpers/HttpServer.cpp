@@ -564,7 +564,7 @@ void HttpServer::acceptLoop()
 #if POCKETDIAL_HTTP_DRAM_ACCOUNT
 		// Bench only: sample the lwIP send queues and the heap on this thread, 50 times a
 		// second, while the connections run. They are NOT read on the http_conn threads: a
-		// route can be down to ~470 B of their 4096 B stack (#405) and the lwIP call needs more.
+		// route can be down to ~470 B of their stack (#405) and the lwIP call needs more.
 		tv.tv_usec = 20000;
 #else
 		tv.tv_usec = 250000; // 250ms timeout
@@ -959,7 +959,7 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	httpdram::Held heldRaw(httpdram::gAccount, httpdram::kReqRaw);
 	httpdram::Held heldReq(httpdram::gAccount, httpdram::kReqParsed);
 #endif
-	// The recv buffer is off the stack (a 4 KB local would fill the 4096-byte
+	// The recv buffer is off the stack (a 4 KB local would fill most of the 4608-byte
 	// kHttpConnStackBytes): it is the connection slot's, allocated once in the
 	// constructor, in PSRAM where the board has it (#410/#328). PSRAM is fine for it:
 	// recv() copies out of lwIP's pbufs on this task (pbuf_copy_partial), nothing DMAs
