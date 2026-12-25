@@ -918,10 +918,14 @@ TEST_F(EasyPhones, AnIphoneIsToldToScanWithTheAppInsteadOfAButtonThatCannotWork)
 		EXPECT_EQ(status(page), 200) << apple;
 		EXPECT_EQ(page.find("linphone-config:"), std::string::npos) << apple;
 		EXPECT_NE(page.find("<b>Scan QR code</b>"), std::string::npos) << page;
+		// The app says this when it cannot load the settings, whatever the reason.
+		EXPECT_NE(page.find("<h2>It says Invalid URI?</h2>"), std::string::npos) << page;
+		EXPECT_NE(page.find("<b>Local Network</b>"), std::string::npos) << page;
 	}
 	const std::string android = http("GET", path, "", "User-Agent: Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/143.0\r\n");
 	EXPECT_NE(android.find("href=\"linphone-config:"), std::string::npos) << android;
 	EXPECT_EQ(android.find("Scan QR code"), std::string::npos) << android;
+	EXPECT_EQ(android.find("Invalid URI"), std::string::npos) << android;
 }
 
 TEST_F(EasyPhones, ASetupLinkForAPhoneWithoutAPasswordCarriesNone)
