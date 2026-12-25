@@ -694,11 +694,11 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 				if (emergency)
 				{
 					// #821: a 911/933 leg with no slot after the wait never comes up, and a
-					// ringing 911 is never reaped (#712). Drop it while _outboundPending
-					// still hides its upserts, and fail the call: the engine answers the
-					// caller 503 and tells the notify list NOT ROUTED.
-					// #949: never dropCall() here, it waits on _ctrlMutex behind other calls' I/O.
-					dropUnslottedSosLeg(ownLeg);
+					// ringing 911 is never reaped (#712). Have it dropped, noted as ours while
+					// _outboundPending still hides its upserts, and fail the call: the engine
+					// answers the caller 503 and tells the notify list NOT ROUTED.
+					// #949: the drop's I/O is tel_sweep's, so the refusal does not wait for it.
+					dropUnslottedSosLeg(ownLeg, postSeq);
 					if (ownLegOut) ownLegOut->clear();
 					return false;
 				}
@@ -865,8 +865,9 @@ bool TelephonyAnchorClient::dropCall(const std::string& participantId)
 // attempts, about 5 to 7 s on a stall) and answerCall() waits on that mutex, so a PSAP callback would queue behind a
 // sweep's drop. This POSTs on a fresh client, as makeCall() does, and takes no mutex across the I/O. The leg has no
 // call slot (a slotted leg is not a candidate), so there are no media streams to stop.
-bool TelephonyAnchorClient::dropOrphanLeg(const std::string& leg)
+bool TelephonyAnchorClient::dropOrphanLeg(const std::string& leg, int64_t budgetUs, int* statusOut)
 {
+	if (statusOut) *statusOut = 0;   // no response
 	std::string baseUrl, sourceDn;
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
@@ -878,32 +879,88 @@ bool TelephonyAnchorClient::dropOrphanLeg(const std::string& leg)
 	const std::string dropUrl = baseUrl + "/callcontrol/" + sourceDn + "/participants/" + leg + "/drop";
 	std::string resp;
 	int status = 0;
-	// One overall deadline for the drop: a restart wanted meanwhile waits at most about this (kOrphanOpBudgetUs).
-	const int64_t deadlineUs = esp_timer_get_time() + telephony::kOrphanOpBudgetUs;
+	// One overall deadline for the drop: tel_sweep is held at most about this long.
+	const int64_t deadlineUs = esp_timer_get_time() + budgetUs;
 	const bool ok = httpPostBody(dropUrl, "application/json", "{}", resp, &status, nullptr, deadlineUs);
+	if (statusOut) *statusOut = status;
 	if (!ok) ESP_LOGE(TAG, "orphan drop: request failed for participant %s (status=%d) (#977)", leg.c_str(), status);
 	return ok;
 }
 
-// #949 (Rule 5): see the header. The local part is dropCall()'s: tombstone the leg (#554 (b)), keep it ours
-// (#379), stop what a refused rx start may have left keyed. The request is dropOrphanLeg()'s, on its own client.
-void TelephonyAnchorClient::dropUnslottedSosLeg(const std::string& leg)
+// #949 (Rule 5): see the header. The local part is dropCall()'s: tombstone the leg (#554 (b)) and stop what a refused
+// rx start may have left keyed. The leg is noted as ours first, a list pick included, as the sweep does: makeCall()
+// returns before the drop goes out, and _outboundPending no longer hides the leg's repeat upserts then.
+void TelephonyAnchorClient::dropUnslottedSosLeg(const std::string& leg, uint64_t postSeq)
 {
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
 		_droppedLegs.add(leg);
-		_ownLegs.refresh(leg, esp_timer_get_time());
+		_ownLegs.noteNamed(leg, esp_timer_get_time(), postSeq);
 	}
 	stopMediaStreams(leg);
-	if (telephony::dropUnslottedLeg([&] { return dropOrphanLeg(leg); }))
+	bool queued = false;
+	if (_sweepHandle.load(std::memory_order_acquire))
 	{
-		ESP_LOGI(TAG, "dropped 911/933 leg %s that got no call slot (#949)", leg.c_str());
+		std::lock_guard<std::mutex> lock(_mutex);
+		queued = _unslottedDrops.add(leg, esp_timer_get_time());
 	}
-	else
+	if (queued)
 	{
-		ESP_LOGE(TAG, "911/933 leg %s got no call slot and its drop failed %d times: it may still be up on 3CX (#949)",
-		         leg.c_str(), telephony::kUnslottedDropAttempts);
+		(void)wakeSweep();   // tick() wakes it again while a leg is recorded
+		ESP_LOGW(TAG, "911/933 leg %s got no call slot: its drop is queued (#949)", leg.c_str());
+		return;
 	}
+	// No tel_sweep since boot, or no room to record it: drop it here, late, rather than leave it at the PSAP.
+	ESP_LOGE(TAG, "911/933 leg %s got no call slot and its drop cannot be queued: dropping it now (#949)", leg.c_str());
+	(void)dropCall(leg);   // logs its own result
+}
+
+// #949: one drop attempt for one leg dropUnslottedSosLeg() recorded, on tel_sweep. The decisions are
+// telephony::runUnslottedDrop's (host-tested). noinline: its locals stay off the frame orphanSweepBody() runs under.
+__attribute__((noinline)) void TelephonyAnchorClient::unslottedDropBody()
+{
+	if (_unslottedDrops.pending() == 0) return;
+	const telephony::UnslottedDropResult r = telephony::runUnslottedDrop(
+		_unslottedDrops, _mutex, [] { return esp_timer_get_time(); },
+		[this](const char* leg) {
+			(void)_ownLegs.refresh(leg, esp_timer_get_time());   // #379: still ours while it is recorded
+			return _ownLegs.removedSinceNamed(leg);
+		},
+		[this](const char* leg) {
+			int status = 0;
+			try
+			{
+				(void)dropOrphanLeg(leg, telephony::kUnslottedDropBudgetUs, &status);   // the status decides
+			}
+			catch (const std::bad_alloc&)
+			{
+				status = 0;   // no answer: the leg stays recorded
+			}
+			return status;
+		});
+	switch (r.end)
+	{
+		case telephony::UnslottedDropEnd::Idle:
+			return;
+		case telephony::UnslottedDropEnd::Dropped:
+			ESP_LOGI(TAG, "dropped 911/933 leg %s that got no call slot, attempt %d (#949)", r.item.leg, r.item.attempts);
+			break;
+		case telephony::UnslottedDropEnd::Refused:
+			ESP_LOGW(TAG, "911/933 leg %s that got no call slot: 3CX has nothing to drop (status=%d) (#949)", r.item.leg, r.status);
+			break;
+		case telephony::UnslottedDropEnd::Removed:
+			ESP_LOGI(TAG, "911/933 leg %s that got no call slot: 3CX removed it (#949)", r.item.leg);
+			break;
+		case telephony::UnslottedDropEnd::GaveUp:
+			ESP_LOGE(TAG, "911/933 leg %s that got no call slot: no answer to %d drop attempts, it may still be up on 3CX (#949)",
+			         r.item.leg, r.item.attempts);
+			break;
+		case telephony::UnslottedDropEnd::Retry:
+			ESP_LOGW(TAG, "911/933 leg %s that got no call slot: drop attempt %d failed (status=%d), will retry (#949)",
+			         r.item.leg, r.item.attempts, r.status);
+			return;   // tick() wakes the next attempt
+	}
+	if (_unslottedDrops.pending() > 0) (void)wakeSweep();   // another leg: do not wait for the tick
 }
 
 bool TelephonyAnchorClient::answerCall(const std::string& participantId)
@@ -2278,6 +2335,9 @@ void TelephonyAnchorClient::tick()
 		}
 	}
 
+	// #949: a 911/933 leg is still waiting for its drop: one attempt per wake. An atomic read when there is none.
+	if (_unslottedDrops.pending() > 0) (void)wakeSweep();
+
 	// ── #107: idle TLS re-warm heartbeat ─────────────────────────────────────────
 	// Keep the persistent POST media TLS session warm DURING IDLE so even the first call
 	// after a long quiet stretch resumes (~1 RTT) instead of paying the S3's ~1s software-
@@ -2422,6 +2482,7 @@ void TelephonyAnchorClient::sweepTaskTrampoline(void* arg)
 	{
 		xTaskNotifyWait(0, UINT32_MAX, nullptr, portMAX_DELAY);
 		self->orphanSweepBody();
+		self->unslottedDropBody();   // #949: one leg per pass, so an armed sweep waits for one attempt at most
 	}
 }
 

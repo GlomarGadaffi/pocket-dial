@@ -24,6 +24,7 @@
 #include "PsramTask.hpp"      // #479: pd::StaticTaskSlot (the slot's tel_media_rx stack + TCB)
 #include "TelephonyAnchorLogic.hpp"   // #379: telephony::AnchorOwnLegs
 #include "SosStatusGet.hpp"           // #948: telephony::SosBodyArena, SosWitness
+#include "UnslottedDrop.hpp"   // #949
 #endif
 
 #include "PoolConfig.hpp"     // #100: POCKETDIAL_MAX_ANCHOR_CALLS (per-call slot count)
@@ -401,10 +402,15 @@ private:
 	// The hold covers only these, and the sweep drops only one of these (Rule 5 review of #1040).
 	telephony::PendingSeenIds<8, telephony::kParticipantIdBytes> _pendingSeen;
 	// The sweep's drop: a fresh-client POST, never performCtrl()'s _ctrlMutex, so answerCall() cannot queue behind it.
-	bool dropOrphanLeg(const std::string& leg);
-	// #949: a 911/933's drop of its own leg when no call slot came free. On the 911's thread, so it takes no
-	// _ctrlMutex either: another call's stalled drop or answer cannot hold back the 503 and the NOT ROUTED notice.
-	void dropUnslottedSosLeg(const std::string& leg);
+	// statusOut: the HTTP status, <= 0 when no response was read (#949).
+	bool dropOrphanLeg(const std::string& leg, int64_t budgetUs = telephony::kOrphanOpBudgetUs, int* statusOut = nullptr);
+	// #949: a 911/933's own leg when no call slot came free. On the 911's thread it only records the leg, so no request
+	// and no _ctrlMutex holds back the 503 and the NOT ROUTED notice; tel_sweep drops it (unslottedDropBody), and tick()
+	// wakes it again until 3CX has answered. Only with no tel_sweep, or no room, is it dropCall() there and then.
+	// postSeq: the makecall's, for _ownLegs.
+	void dropUnslottedSosLeg(const std::string& leg, uint64_t postSeq);
+	void unslottedDropBody();
+	telephony::UnslottedDropQueue _unslottedDrops;   // guarded by _mutex, but for pending()
 	void armOrphanSweep(uint64_t postSeq, uint64_t armSeq, const std::string& destination);
 	void orphanSweepBody();
 	std::atomic<TaskHandle_t> _maintHandle{nullptr};

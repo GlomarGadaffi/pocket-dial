@@ -30,21 +30,41 @@ class AnchorSiblingLocksTest(unittest.TestCase):
         self.assertIn("void noteEmergencyDialed(std::chrono::steady_clock::time_point now) override "
                       "{ _emergencyDial.note(now); }", self.hpp)
 
-    def test_a_911_with_no_slot_never_takes_the_ctrl_mutex(self):
+    def test_a_911_with_no_slot_does_no_drop_io_on_its_own_thread(self):
         make = body_of(self.cpp, "bool TelephonyAnchorClient::makeCall(")
-        self.assertIn("dropUnslottedSosLeg(ownLeg);", make, "positive control: the leg is still dropped")
+        self.assertIn("dropUnslottedSosLeg(ownLeg, postSeq);", make, "positive control: the leg is still dropped")
         self.assertNotIn("dropCall(", make)
         self.assertNotIn("performCtrl(", make)
         drop = body_of(self.cpp, "void TelephonyAnchorClient::dropUnslottedSosLeg(")
-        self.assertIn("telephony::dropUnslottedLeg([&] { return dropOrphanLeg(leg); })", drop)
-        for shared in ("performCtrl", "_ctrlMutex", "_ctrlClient", "dropCall("):
-            self.assertNotIn(shared, drop)
+        queued = drop[:drop.index("return;")]
+        self.assertIn("queued = _unslottedDrops.add(leg, esp_timer_get_time());", queued)
+        self.assertIn("wakeSweep()", queued)
+        for io in ("performCtrl", "_ctrlMutex", "_ctrlClient", "dropCall(", "dropOrphanLeg(", "httpPostBody("):
+            self.assertNotIn(io, queued)
+
+    def test_a_leg_that_cannot_be_queued_is_dropped_there_and_then(self):
+        drop = body_of(self.cpp, "void TelephonyAnchorClient::dropUnslottedSosLeg(")
+        self.assertIn("if (_sweepHandle.load(std::memory_order_acquire))", drop, "no worker: nothing would drain it")
+        self.assertIn("(void)dropCall(leg);", drop[drop.index("return;"):])
 
     def test_the_local_part_of_the_drop_is_kept_and_runs_first(self):
         drop = body_of(self.cpp, "void TelephonyAnchorClient::dropUnslottedSosLeg(")
-        order = [drop.index(s) for s in ("_droppedLegs.add(leg);", "_ownLegs.refresh(leg,", "stopMediaStreams(leg);",
-                                         "dropOrphanLeg(leg)")]
-        self.assertEqual(order, sorted(order), "tombstone, hold, streams, then the request")
+        order = [drop.index(s) for s in ("_droppedLegs.add(leg);", "_ownLegs.noteNamed(leg, esp_timer_get_time(), postSeq);",
+                                         "stopMediaStreams(leg);", "_unslottedDrops.add(leg")]
+        self.assertEqual(order, sorted(order), "tombstone, ours, streams, then the queue")
+
+    def test_tel_sweep_drains_the_queue_and_tick_wakes_it_until_it_is_empty(self):
+        task = body_of(self.cpp, "void TelephonyAnchorClient::sweepTaskTrampoline(")
+        self.assertLess(task.index("self->orphanSweepBody();"), task.index("self->unslottedDropBody();"))
+        body = body_of(self.cpp, "void TelephonyAnchorClient::unslottedDropBody(")
+        self.assertIn("telephony::runUnslottedDrop(", body)
+        self.assertIn("dropOrphanLeg(leg, telephony::kUnslottedDropBudgetUs, &status);", body)
+        self.assertIn("return _ownLegs.removedSinceNamed(leg);", body)
+        for shared in ("performCtrl", "_ctrlMutex", "dropCall("):
+            self.assertNotIn(shared, body, "answerCall() must not queue behind this drop")
+        tick = body_of(self.cpp, "void TelephonyAnchorClient::tick(")
+        wake = tick.index("if (_unslottedDrops.pending() > 0) (void)wakeSweep();")
+        self.assertLess(wake, tick.index("if (!anyWedged) return;"), "ahead of the early returns")
 
 
 if __name__ == "__main__":

@@ -1,2 +1,2 @@
-# TelephonyAnchorLogic_test.cpp: InboundCallerForRing 3; OutboundLegStatus_test.cpp: UnslottedSosLegDrop 3; EmergencyRoute_test.cpp: EmergencyCallback 2. tests/tools/test_anchor_sibling_locks.py (unittest, 4 tests) pins the ESP-only wiring: 0 to the gtest floor.
-8
+# TelephonyAnchorLogic_test.cpp: InboundCallerForRing 3; OutboundLegStatus_test.cpp: UnslottedSosLegDrop 6; EmergencyRoute_test.cpp: EmergencyCallback 2. tests/tools/test_anchor_sibling_locks.py (unittest, 6 tests) pins the ESP-only wiring: 0 to the gtest floor.
+11
