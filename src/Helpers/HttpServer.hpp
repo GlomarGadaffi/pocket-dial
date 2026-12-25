@@ -565,6 +565,9 @@ private:
 	// `hasPassword` and never the password itself -- see TrunkConfigStore.hpp.
 	void sendApiTrunkConfig(int sock);
 	void sendApiTrunkConfigSet(int sock, const std::string& body);
+	// GET /setup/email: 302 to the dashboard's own email page.
+	void sendEmailSetupRedirect(int sock);
+
 	// Issue #164: the standalone /setup/trunk admin page (PD_HTML_9). Ungated like
 	// sendHtml(): the shell alone discloses nothing, only the DATA endpoints are
 	// session-gated (docs/THREAT_MODEL.md §4 E-2).

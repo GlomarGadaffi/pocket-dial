@@ -1313,8 +1313,7 @@ void HttpServer::handleClient(int clientSock, char* readBuf, char* routeOut)
 	}
 	else if (req.method == "GET" && req.path == "/setup/email")
 	{
-		// The email page is part of the dashboard. Old bookmarks still work.
-		sendResponseWithHeader(clientSock, 302, "Found", "text/plain", "", "Location: /#email");
+		sendEmailSetupRedirect(clientSock);
 	}
 	else if (req.method == "GET" && req.path == "/api/email")
 	{
@@ -8371,6 +8370,14 @@ static std::string trunkConfigError(const TrunkConfigStore::Config& cfg, const s
 		}
 	}
 	return {};
+}
+
+// The email page is part of the dashboard; old bookmarks still work. Its own function, not
+// inlined: the call's arguments would grow handleClient's frame, which every request pays for.
+PD_EXPORT_NOINLINE
+void HttpServer::sendEmailSetupRedirect(int sock)
+{
+	sendResponseWithHeader(sock, 302, "Found", "text/plain", "", "Location: /#email");
 }
 
 // The standalone trunk page: one flash part, streamed in place with the CSRF token
