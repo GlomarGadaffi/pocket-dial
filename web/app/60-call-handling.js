@@ -1,30 +1,15 @@
-/* ── Call handling section: ring/hunt groups, parked calls (read-only). Multicast paging is in 61-paging.js.
-   Reserved ranges are static markup. Per-extension forwards and force disconnect are on the
-   Extensions cards (POST /api/forward, POST /api/kill).
-   Routes: POST /api/group. Groups and parked calls come from /api/status,
-   which sig.status carries; the effect at the end of this file repaints on every poll.
-   Core helpers used: $, setMsg, post, put, httpMethod, adminState, ui. */
-var chPaint={groups:"",parked:""};
+/* 60-call-handling: groups that ring together. Calls on the hold shelf are on the Calls page. Paging is 61-paging.js.
+   Route: POST /api/group. Groups come from sig.status. */
+var chPaint={groups:"",pick:""};
 
 function chSecHidden(){
   var s=$("sec-call-handling");
   return !s||s.hidden;
 }
-function chWriteGate(msgId){
-  if(canWrite())return true;
-  setMsg(msgId,adminState.needsSetup?"Finish the admin setup first.":"Log in before changing call handling.","");
-  return false;
-}
 function chModeLabel(m){
-  if(m==="hunt")return "Hunt";
-  if(m==="ringall")return "Ring all";
+  if(m==="hunt")return "One after another";
+  if(m==="ringall")return "All at once";
   return String(m||"");
-}
-function chClock(s){
-  s=Math.max(0,Math.floor(s||0));
-  var h=Math.floor(s/3600),m=Math.floor((s%3600)/60),r=s%60;
-  var t=(h>0&&m<10?"0":"")+m+":"+(r<10?"0":"")+r;
-  return h>0?h+":"+t:t;
 }
 function chHint(parent,text){
   var p=mk("p");
@@ -32,24 +17,6 @@ function chHint(parent,text){
   p.textContent=text;
   parent.appendChild(p);
 }
-function chRow(parts){
-  var row=mk("div");
-  row.className="kvrow";
-  row.setAttribute("role","listitem");
-  parts.forEach(el=>{
-    var cell=mk("div");
-    cell.appendChild(el);
-    row.appendChild(cell);
-  });
-  return row;
-}
-function chSpan(cls,text){
-  var s=mk("span");
-  if(cls)s.className=cls;
-  s.textContent=text;
-  return s;
-}
-
 /* Called with the /api/status object on every poll while this section is shown.
    Rebuilds only the read-only lists, and only when their data changed, so the
    buttons keep keyboard focus. Form inputs are never touched here. */
@@ -57,17 +24,18 @@ function renderCallHandling(d){
   if(!d||chSecHidden())return;
   var authed=canWrite();
   chRenderGroups(d.groups||[],authed);
-  chRenderParked(d,authed);
+  var pick=JSON.stringify([phoneList().map(p=>[p.ext,p.name]),authed]);
+  if(pick!==chPaint.pick){chPaint.pick=pick;phoneChips($("ch-grp-pick"),$("ch-grp-members"));}
   if(typeof chPagingTick==="function")chPagingTick(authed);
 }
 function chRenderGroups(groups,authed){
-  var key=JSON.stringify(groups)+"|"+authed;
+  var key=JSON.stringify([groups,authed,sig.book.peek()]);
   if(key===chPaint.groups)return;
   chPaint.groups=key;
   var list=$("ch-groups-list");
   list.textContent="";
   if(!groups.length){
-    chHint(list,authed?"No ring or hunt groups defined.":"Log in to see ring and hunt groups.");
+    chHint(list,authed?"No groups yet.":"Log in to see groups.");
     return;
   }
   groups.forEach(g=>{
@@ -77,25 +45,24 @@ function chRenderGroups(groups,authed){
     btn.textContent="Edit";
     btn.setAttribute("aria-label","Edit group "+g.extension);
     btn.onclick=()=>{chEditGroup(g);};
-    var head=mk("span");
-    head.appendChild(chSpan("mono",g.extension));
-    head.appendChild(document.createTextNode(" "));
-    head.appendChild(chSpan("tag",chModeLabel(g.mode)));
-    list.appendChild(chRow([head,chSpan("mono muted",g.members||"no members"),btn]));
+    var m=phoneIndex();
+    list.appendChild(dom("div",{class:"line",role:"listitem"},dom("span",{},dom("strong",{text:g.extension}),dom("small",{text:String(g.members||"").split(",").filter(Boolean).map(x=>nameOf(x,m)).join(", ")||"Nobody"})),dom("span",{class:"val",text:chModeLabel(g.mode)}),btn));
   });
 }
 function chEditGroup(g){
   $("ch-grp-ext").value=g.extension||"";
   $("ch-grp-members").value=g.members||"";
   $("ch-grp-mode").value=g.mode==="hunt"?"hunt":"ringall";
-  setMsg("ch-grp-msg","Editing group "+g.extension+". Save to apply, or empty the members to delete it.","ok");
+  setMsg("ch-grp-msg","","");
   chGrpLabel();
+  chPaint.pick="";
+  renderCallHandling(sig.status.peek());
   $("ch-grp-ext").focus();
 }
 function chSaveGroup(){
-  if(!chWriteGate("ch-grp-msg"))return;
+  if(!needLogin("ch-grp-msg"))return;
   var ext=$("ch-grp-ext").value.trim();
-  if(!ext){setMsg("ch-grp-msg","Group extension required.","");return;}
+  if(!ext){setMsg("ch-grp-msg","Give the group a number.","");return;}
   var members=$("ch-grp-members").value.trim();
   var mode=$("ch-grp-mode").value;
   var body="extension="+encodeURIComponent(ext)+"&members="+encodeURIComponent(members)+"&mode="+encodeURIComponent(mode);
@@ -107,36 +74,16 @@ function chSaveGroup(){
   if(members)send().catch(fm("ch-grp-msg",""));
   else ui.arm($("ch-grp-save"),"Delete group",()=>{send().catch(fm("ch-grp-msg",""));});
 }
-/* Empty members means Save deletes the group, so the trigger reads [ ARM ] Delete group until members are typed. */
+/* No phones means Save deletes the group: the button says so and takes two presses. */
 function chGrpLabel(){
-  var b=$("ch-grp-save"),del=!$("ch-grp-members").value.trim();
+  var b=$("ch-grp-save"),del=!!$("ch-grp-ext").value.trim()&&!$("ch-grp-members").value.trim();
   ui.disarm(b);
-  b.textContent=del?"[ ARM ] Delete group":"Save group";
+  b.textContent=del?"Delete group":"Save group";
   b.className=del?"btn":"btn btn-primary";
-  b.setAttribute("aria-label",del?"[ ARM ] Delete group "+$("ch-grp-ext").value.trim():"Save group");
 }
-$("ch-grp-members").addEventListener("input",chGrpLabel);
+["members","ext"].forEach(k=>{$("ch-grp-"+k).addEventListener("input",chGrpLabel);});
+$("ch-grp-members").addEventListener("change",()=>{phoneChips($("ch-grp-pick"),$("ch-grp-members"));});
 chGrpLabel();
-function chRenderParked(d,authed){
-  var list=d.parkedCalls||[];
-  var count=Number(d.parkedCount||0);
-  var key=JSON.stringify(list)+"|"+count+"|"+authed;
-  if(key===chPaint.parked)return;
-  chPaint.parked=key;
-  setMsg("ch-parked-count",count===0?"Nothing parked.":(count+(count===1?" call parked.":" calls parked.")),"ok");
-  var ul=$("ch-parked-list");
-  ul.textContent="";
-  if(count>0&&!list.length){
-    chHint(ul,authed?"Parked calls are listed here.":"Log in to see the orbit and parker for each parked call.");
-  }
-  list.forEach(p=>{
-    ul.appendChild(chRow([
-      chSpan("mono","orbit "+p.orbit),
-      chSpan("mono muted","ext "+p.parkedExt+", parked by "+p.parker),
-      chSpan("mono muted",chClock(p.secondsParked))
-    ]));
-  });
-}
 store.effect(()=>{
   sig.admin.get();
   var d=sig.status.get();

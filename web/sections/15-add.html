@@ -1,0 +1,54 @@
+<div class="two">
+  <div>
+    <div id="add-1">
+      <h1 id="add-title">Now, your first phone</h1>
+      <label for="add-name"><b>What should we call it?</b></label>
+      <input id="add-name" type="text" maxlength="20" placeholder="Kitchen" autocomplete="off">
+      <div class="chips" id="add-ideas"></div>
+      <b>Pick its color</b>
+      <div class="cols" id="add-cols"></div>
+      <details>
+        <summary>Its number is <span id="add-num"></span></summary>
+        <div class="field"><label for="add-ext">Other phones dial this to reach it</label><input id="add-ext" type="text" inputmode="numeric" autocomplete="off" maxlength="6"></div>
+      </details>
+      <p class="msg" id="add-msg"></p>
+      <div class="btns"><button class="btn btn-primary" id="add-next">Next</button><button class="btn w" data-go="phones">Not now</button></div>
+    </div>
+    <div id="add-2" hidden>
+      <button class="back" id="add-back">Back</button>
+      <h1>Scan this with the phone</h1>
+      <p class="m">Any cell phone or tablet works. Join it to the same Wi-Fi as this box, then open its camera and point it here.</p>
+      <div class="qr" id="add-qr"></div>
+      <p class="msg" id="add-code-msg"></p>
+      <p style="margin-top:14px"><a id="add-link" href="#add">I’m on that phone right now</a></p>
+      <details id="add-manual">
+        <summary>It’s a desk phone, or I can’t scan</summary>
+        <div class="box">
+          <p class="m">Type these into the phone’s own settings. Some phones call the username an account or an extension.</p>
+          <div class="line"><span>Server</span><b class="mono" id="add-server"></b></div>
+          <div class="line"><span>Username</span><b class="mono" id="add-user"></b></div>
+          <div class="line"><span>Password</span><b class="mono" id="add-pass"></b></div>
+        </div>
+      </details>
+      <p class="m" id="add-wait" role="status"></p>
+      <div class="btns"><button class="btn w" id="add-ring" hidden>Ring it</button><button class="btn w" id="add-later">Finish later</button></div>
+    </div>
+    <div id="add-3" hidden>
+      <h1 id="add-ring-title" role="status"></h1>
+      <p class="m" id="add-ring-text"></p>
+      <div class="btns"><button class="btn btn-primary" id="add-yes">I heard myself</button><button class="btn w" id="add-no">I didn’t</button></div>
+    </div>
+    <div id="add-4" hidden>
+      <h1>Let’s fix the sound</h1>
+      <p class="msg" id="add-help-msg"></p>
+      <div class="box">
+        <div class="line"><span><strong>Turn the volume up</strong><small>On the phone itself, during the call</small></span></div>
+        <div class="line"><span><strong>Let the app use the microphone</strong><small>The phone asks the first time. After that it’s in the phone’s settings, under the app.</small></span></div>
+        <div class="line"><span><strong>Check it’s on the same Wi-Fi</strong><small>Not on cell data, and not on a guest network</small></span></div>
+        <div class="line"><span><strong>Keep the app open</strong><small>Some phones put it to sleep when the screen goes dark</small></span></div>
+      </div>
+      <div class="btns"><button class="btn btn-primary" id="add-again">Ring it again</button><button class="btn w" id="add-skip">Finish anyway</button></div>
+    </div>
+  </div>
+  <div class="art" id="add-art"></div>
+</div>

@@ -24,11 +24,7 @@ function tnThen(p,id,txt,refresh){
 return p.then(()=>{setMsg(id,txt,"ok");return refresh();}).catch(fm(id,""));
 }
 function tnStatusEl(cls,glyph,word){
-var s=tnEl("span",0,"st "+cls);
-var g=tnEl("span",glyph,"g");
-g.setAttribute("aria-hidden","true");
-s.append(g,word);
-return s;
+return tnEl("span",word,"st "+(cls==="warning"?"p2":cls==="ok"?"live":""));
 }
 function tnText(s){
 return tnEl("span",s,"mono");
@@ -43,7 +39,7 @@ function tnApplyGate(){
 var ready=canWrite();
 tnWriteIds.forEach(id=>tnSetOff(id,!ready));
 if(ready)return setMsg("tn-gate","","");
-setMsg("tn-gate",adminState.needsSetup?"Finish admin setup first. Trunks and numbers are unavailable until then.":"Log in to view or change trunks and numbers.","");
+setMsg("tn-gate",adminState.needsSetup?"Choose a password first.":"Log in to see this.","");
 }
 function tnGuard(){
 var ok=canWrite();
@@ -54,7 +50,7 @@ function tnClearViews(){
 ["tn-tapi-body","tn-trunk-kv","tn-tapi-secret-state"].forEach(id=>$(id).textContent="");
 $("tn-tapi-active").textContent="—";
 $("tn-accept-banner").style.display="none";
-$("tn-tapi-edit-title").textContent="Configure slot";
+$("tn-tapi-edit-title").textContent="Provider details";
 tnFieldIds.forEach(id=>$(id).value="");
 $("tn-tapi-enabled").checked=false;
 tnSlots=[];
@@ -80,10 +76,10 @@ else tnSelectSlot(tnSelected);
 });
 }
 function tnChipEl(s){
-if(!(s.baseUrl||s.clientId||s.secretSet||s.routeDn||s.enabled))return tnStatusEl("standby","·","Not configured");
-if(!s.implemented)return tnStatusEl("warning","▲","Configured, not yet connected");
+if(!(s.baseUrl||s.clientId||s.secretSet||s.routeDn||s.enabled))return tnStatusEl("standby","·","Empty");
+if(!s.implemented)return tnStatusEl("warning","▲","Saved, not yet connected");
 if(s.active&&!s.enabled)return tnStatusEl("warning","▲","Selected, disabled");
-return s.active?tnStatusEl("ok","·","Active"):tnStatusEl("standby","·","Configured");
+return s.active?tnStatusEl("ok","·","In use"):tnStatusEl("standby","·","Saved");
 }
 function tnBtn(cls,label,aria,enabled,fn){
 var b=tnEl("button",label,cls);
@@ -95,7 +91,7 @@ return b;
 }
 function tnRenderSlots(){
 var body=$("tn-tapi-body");
-var lbl="None (loopback default)";
+var lbl="None";
 var miss=[];
 body.textContent="";
 tnSlots.forEach((s,i)=>{
@@ -103,14 +99,14 @@ if(s.active)lbl="Slot "+(i+1)+(!s.enabled?" (disabled, loopback runs)":s.impleme
 if(s.acceptanceMissing)miss.push(i+1);
 var acts=tnEl("div",0,"row-btns");
 acts.append(tnBtn("btn","Edit","Edit slot "+(i+1),canWrite(),()=>tnEditSlot(i)));
-if(!s.active)acts.append(tnBtn("btn","Activate","Activate slot "+(i+1),canWrite(),()=>tnActivate(i)));
+if(!s.active)acts.append(tnBtn("btn","Use","Use slot "+(i+1),canWrite(),()=>tnActivate(i)));
 var tr=tnEl("tr");
 tr.append(tnEl("td","Slot "+(i+1)),tnEl("td",tnChipEl(s)),tnEl("td",s.baseUrl||"—","mono"),tnEl("td",s.routeDn||"—","mono"),tnEl("td",acts));
 body.append(tr);
 });
 $("tn-tapi-active").textContent=lbl;
 $("tn-accept-banner").style.display=miss.length?"":"none";
-$("tn-accept-text").textContent=miss.length?"Slot "+miss.join(", ")+(miss.length>1?" are":" is")+" enabled without a recorded acceptance of the limitations. It keeps working. Edit it and accept to record who accepted and when.":"";
+$("tn-accept-text").textContent=miss.length?"Slot "+miss.join(", ")+(miss.length>1?" are":" is")+" on, but nobody has accepted the 911 notes for it. It keeps working. Press Edit, then Save, to read and accept them.":"";
 }
 function tnEditSlot(i){
 tnSelectSlot(i);
@@ -119,7 +115,7 @@ setMsg(tnSlotMsg,"","");
 function tnSecretState(set){
 var el=$("tn-tapi-secret-state");
 el.textContent="";
-el.append(set?tnStatusEl("ok","·","Secret stored. Leave blank to keep it."):tnStatusEl("standby","·","No secret stored."));
+el.append(set?tnStatusEl("ok","·","One is saved. Leave blank to keep it."):tnStatusEl("standby","·","None saved."));
 }
 function tnSelectSlot(i){
 if(!tnSlots.length)return;
@@ -137,7 +133,7 @@ tnShowTest(tnSelected);
 function tnUpdateEditMeta(){
 if(!tnSlots.length)return;
 var s=tnSlots[tnSelected]||{};
-$("tn-tapi-edit-title").textContent="Configure slot "+(tnSelected+1)+(s.active?" (active)":"");
+$("tn-tapi-edit-title").textContent="Provider details, slot "+(tnSelected+1)+(s.active?" (in use)":"");
 tnSetOff("tn-tapi-test",!(canWrite()&&s.active&&s.implemented));
 }
 function tnSaveSlot(){
@@ -147,7 +143,7 @@ var turningOn=$("tn-tapi-enabled").checked&&!(tnSlots[i]&&tnSlots[i].enabled&&tn
 if(turningOn){
 ui.accept().then(ok=>{
 if(ok)tnSaveSlotNow(i,true);
-else{$("tn-tapi-enabled").checked=false;setMsg(tnSlotMsg,"Not enabled. The slot stays off until you accept the limitations.","");}
+else{$("tn-tapi-enabled").checked=false;setMsg(tnSlotMsg,"Not turned on. It stays off until you accept the notes.","");}
 });
 return;
 }
@@ -170,24 +166,24 @@ if(!tnGuard()||!tnSlots.length)return;
 if(tnSlots[i]&&tnSlots[i].active)return;
 if(tnSlots[i]&&tnSlots[i].accepted)return tnActivateNow(i,false);
 ui.accept().then(ok=>{
-if(!ok){setMsg(tnSlotMsg,"Not activated. The slot stays off until you accept the limitations.","");return;}
+if(!ok){setMsg(tnSlotMsg,"Not changed. It stays off until you accept the notes.","");return;}
 tnActivateNow(i,true);
 });
 }
 function tnActivateNow(i,accepted){
-tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Slot "+(i+1)+" is now active.",()=>tnFetchSlots(true));
+tnThen(post("/api/telephony-config/"+i+"/activate",accepted?"acceptLimitations="+tnAcceptVer:""),tnSlotMsg,"Slot "+(i+1)+" is in use now.",()=>tnFetchSlots(true));
 }
 function tnShowTest(i){
 if(i!==tnSelected)return;
 var r=tnTest[i];
 if(!r)return setMsg("tn-test-result","","");
-setMsg("tn-test-result","last test: "+(r.ok?"OK":"FAIL")+(r.detail?" · "+r.detail:"")+" · "+r.at.toLocaleTimeString(),r.ok?"ok":"err");
+setMsg("tn-test-result",(r.ok?"The test call worked":"The test call failed")+(r.detail?": "+r.detail:"")+" ("+r.at.toLocaleTimeString()+")",r.ok?"ok":"err");
 }
 function tnTestSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
 var s=tnSlots[i]||{};
-if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Slot "+(i+1)+" must be active and connected before testing.","");
+if(!(s.active&&s.implemented))return setMsg(tnSlotMsg,"Slot "+(i+1)+" has to be in use and connected first.","");
 var btn=$("tn-tapi-test");
 btn.setAttribute("aria-disabled","true");
 btn.textContent="Dialing…";
@@ -195,7 +191,7 @@ post("/api/telephony-config/"+i+"/test","").then(t=>{
 var d=tnBody(t);
 tnTest[i]={ok:!!d.ok,detail:(d.ok?d.participantId:d.error)||"",at:new Date()};
 }).catch(e=>tnTest[i]={ok:false,detail:e.message,at:new Date()}).then(()=>{
-btn.textContent="Test dial";
+btn.textContent="Test call";
 tnShowTest(i);
 tnUpdateEditMeta();
 });
@@ -203,7 +199,7 @@ tnUpdateEditMeta();
 function tnClearSlot(){
 if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
-ui.arm($("tn-tapi-clear"),"Clear slot",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Slot "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
+ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Slot "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
 }
 function tnFetchTrunk(){
 return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
@@ -217,7 +213,7 @@ function tnRenderTrunk(t){
 var dl=$("tn-trunk-kv");
 dl.textContent="";
 tnKvRow(dl,"Enabled",t.enabled?tnStatusEl("ok","·","On"):tnStatusEl("standby","·","Off"));
-[["Host",t.host],["Port",t.port?""+t.port:""],["Outbound proxy",t.proxyHost?t.proxyHost+(t.proxyPort?":"+t.proxyPort:""):""],["From user",t.fromUser],["Caller ID",t.callerId],["Auth user",t.authUser]].forEach(p=>tnKvRow(dl,p[0],tnText(p[1]||"not set")));
+[["Host",t.host],["Port",t.port?""+t.port:""],["Proxy",t.proxyHost?t.proxyHost+(t.proxyPort?":"+t.proxyPort:""):""],["From user",t.fromUser],["Caller ID",t.callerId],["Username",t.authUser]].forEach(p=>tnKvRow(dl,p[0],tnText(p[1]||"Not set")));
 tnKvRow(dl,"Password",t.hasPassword?tnStatusEl("ok","·","Stored"):tnStatusEl("standby","·","Not set"));
 }
 store.effect(()=>{

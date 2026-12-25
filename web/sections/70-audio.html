@@ -1,64 +1,37 @@
-  <header class="sec-head">
-    <h2>Audio</h2>
-    <p class="note">Music on hold for parked callers, a preview that rings a handset, and the media transmit switch.</p>
-  </header>
-
-  <div class="msg" id="moh-gate-msg"></div>
-
-  <h3 class="subhead">Music on hold</h3>
-  <p class="note">Played to callers parked on an orbit (700&ndash;709), streamed from memory. Every listener hears the same position in the track.</p>
+<button class="back" data-go="settings">Settings</button>
+<h1>Hold music</h1>
+<p class="m">What people hear while their call is on the shelf (700 to 709).</p>
+<div class="msg" id="moh-gate-msg"></div>
+<div class="box">
   <dl class="kv">
-    <div class="kvrow"><dt>Clip</dt><dd id="moh-clip">—</dd></div>
-    <div class="kvrow"><dt>Clip length</dt><dd><span class="well" id="moh-len">—</span><span class="unit">h:m:s</span></dd></div>
-    <div class="kvrow"><dt>Listening now</dt><dd><span class="well" id="moh-listeners">—</span><span class="unit">callers</span> <span class="unit" id="moh-listeners-note"></span></dd></div>
+    <div class="kvrow"><dt>Music</dt><dd id="moh-clip">—</dd></div>
+    <div class="kvrow"><dt>Length</dt><dd id="moh-len">—</dd></div>
+    <div class="kvrow"><dt>Listening now</dt><dd><span id="moh-listeners">—</span> <span id="moh-listeners-note"></span></dd></div>
   </dl>
   <div class="msg" id="moh-status-msg"></div>
-
-  <div class="field">
-    <label for="moh-file">Replace clip</label>
-    <input type="file" id="moh-file" accept=".wav,audio/wav,audio/wave">
-  </div>
-  <p class="note">Must be <strong>8 kHz mono &micro;-law WAV</strong> (G.711, copied straight through). <code>tools/gen_moh.py</code> converts anything else. 8 MB max; a failed upload leaves the existing clip untouched.</p>
-  <div class="row">
-    <button class="btn primary" id="moh-upload-btn" aria-disabled="true">Upload clip</button>
-  </div>
-  <div id="moh-prog-row" hidden>
-    <progress id="moh-prog" max="100" value="0" aria-label="Upload progress"></progress>
-    <span class="well" id="moh-pct">0</span><span class="unit">%</span>
-  </div>
-  <div class="msg" id="moh-msg"></div>
-
-  <hr class="hr">
-  <h3 class="subhead">Preview</h3>
-  <p class="note">Rings an extension and plays the clip to it. Answer to listen; hang up or press Stop to end it.</p>
-  <div class="field">
-    <label for="moh-preview-ext">Extension to ring</label>
-    <input type="text" id="moh-preview-ext" autocomplete="off">
-  </div>
-  <div class="row">
-    <button class="btn primary" id="moh-play-btn" aria-disabled="true">Play</button>
-    <button class="btn" id="moh-stop-btn" aria-disabled="true">Stop</button>
-  </div>
-  <dl class="kv">
-    <div class="kvrow"><dt>Preview</dt><dd id="moh-preview-state">—</dd></div>
-  </dl>
+</div>
+<h2>Hear it</h2>
+<div class="box">
+  <div class="field"><label for="moh-preview-ext">Phone to ring</label><input type="text" id="moh-preview-ext" autocomplete="off" placeholder="1001"></div>
+  <div class="btns"><button class="btn btn-primary" id="moh-play-btn" aria-disabled="true">Play</button><button class="btn" id="moh-stop-btn" aria-disabled="true">Stop</button><span class="m" id="moh-preview-state"></span></div>
   <div class="msg" id="moh-preview-msg"></div>
-
-  <hr class="hr">
-  <h3 class="subhead">Media transmit <span class="badge">experimental</span></h3>
-  <p class="note">Experimental (#985). Turns off Nagle (TCP no-delay) on the anchor's audio POST socket for an A/B listening test. <code>0</code> leaves Nagle on (default); <code>1</code> turns it off. Off at every boot; applies when the next audio stream opens, not mid-call.</p>
-  <div class="field">
-    <label for="mtx-nodelay">nodelay</label>
-    <select id="mtx-nodelay" aria-disabled="true">
-      <option value="0">0: Nagle on (default)</option>
-      <option value="1">1: no-delay on</option>
-    </select>
-  </div>
-  <div class="row">
-    <button class="btn primary" id="mtx-save" aria-disabled="true">Apply</button>
-  </div>
-  <div class="msg hint" id="mtx-hint"></div>
-  <dl class="kv">
-    <div class="kvrow"><dt>Set from this page</dt><dd id="mtx-current">—</dd></div>
-  </dl>
+</div>
+<h2>Change it</h2>
+<div class="box">
+  <div class="field"><label for="moh-file">Sound file</label><input type="file" id="moh-file" accept=".wav,audio/wav,audio/wave"></div>
+  <p class="hint">It has to be an 8 kHz mono &micro;-law WAV, up to 8 MB. <code>tools/gen_moh.py</code> in the project turns other files into one. If it doesn’t work, the old music stays.</p>
+  <div class="btns"><button class="btn btn-primary" id="moh-upload-btn" aria-disabled="true">Send it to the box</button></div>
+  <div class="btns" id="moh-prog-row" hidden><progress id="moh-prog" max="100" value="0" aria-label="Upload progress"></progress><span><span id="moh-pct">0</span>%</span></div>
+  <div class="msg" id="moh-msg"></div>
+</div>
+<details>
+<summary>Sound experiment</summary>
+<div class="box">
+  <p>A test switch for sound on the outside line (Nagle, #985). It goes back to off when the box restarts, and a change starts with the next call.</p>
+  <div class="field"><label for="mtx-nodelay">Send sound without waiting</label>
+    <select id="mtx-nodelay" aria-disabled="true"><option value="0">Off (normal)</option><option value="1">On</option></select></div>
+  <div class="btns"><button class="btn btn-primary" id="mtx-save" aria-disabled="true">Save</button><span class="m">Set from this page: <span id="mtx-current">—</span></span></div>
+  <div class="msg" id="mtx-hint"></div>
   <div class="msg" id="mtx-msg"></div>
+</div>
+</details>

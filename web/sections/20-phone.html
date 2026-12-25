@@ -1,0 +1,61 @@
+<button class="back" data-go="phones">All phones</button>
+<p class="m" id="one-none" hidden>That phone isn’t here any more.</p>
+<div class="one" id="one-body">
+  <div>
+    <div id="one-art"></div>
+    <div class="side">
+      <button class="btn w" id="one-ring" data-needs="login">Ring it now</button>
+      <button class="btn w" id="one-code" data-needs="login">Show setup code</button>
+      <button class="btn w" id="one-hang" data-needs="login" hidden>Hang up its call</button>
+    </div>
+  </div>
+  <div>
+    <h1 id="one-name">Phone</h1>
+    <p class="m" id="one-line" role="status"></p>
+    <p class="msg" id="one-msg"></p>
+
+    <div class="no-sbc">
+    <h2>When someone calls</h2>
+    <div class="box">
+      <div class="line"><span><strong>Do not disturb</strong><small>Calls won’t ring this phone</small></span><button class="sw" role="switch" id="one-dnd" aria-label="Do not disturb" data-needs="login"></button></div>
+      <div class="line"><span><strong>Send every call somewhere else</strong><small>Good for when you’re away</small></span><select id="one-always" aria-label="Send every call somewhere else" data-needs="login"></select></div>
+      <div class="line"><span><strong>Ring for</strong><small>How long before giving up</small></span><select id="one-timeout" aria-label="Ring for" data-needs="login"></select></div>
+      <div class="line"><span><strong>If nobody answers</strong><small>After it stops ringing</small></span><select id="one-noanswer" aria-label="If nobody answers" data-needs="login"></select></div>
+      <div class="line"><span><strong>If it’s busy</strong><small>Already on another call</small></span><select id="one-busy" aria-label="If it’s busy" data-needs="login"></select></div>
+      <div class="line"><span><strong>Ring for outside calls</strong><small>Calls coming in from regular phone numbers</small></span><button class="sw" role="switch" id="one-outside" aria-label="Ring for outside calls" data-needs="login"></button></div>
+      <div id="one-other" hidden>
+        <div class="field"><label for="one-other-num" id="one-other-label">Send to which number?</label><input id="one-other-num" type="text" inputmode="tel" autocomplete="off"></div>
+        <div class="btns"><button class="btn btn-primary" id="one-other-save">Save</button><button class="btn w" id="one-other-no">Cancel</button></div>
+      </div>
+    </div>
+    </div>
+
+    <h2>Voicemail</h2>
+    <div class="box">
+      <div class="line"><span><strong>Take messages</strong><small id="one-vm-hint"></small></span><button class="sw" role="switch" id="one-vm" aria-label="Take messages" data-needs="login"></button></div>
+      <div class="line" id="one-vm-how"><span><strong>Listen to messages</strong><small>Dial this from the phone itself</small></span><b class="big">796</b></div>
+    </div>
+
+    <h2>Password</h2>
+    <div class="box">
+      <div class="line" id="one-pw-on"><span><strong>Password is on</strong><small>Only a phone that has it can use this number</small></span><span class="row-btns"><button class="btn w" id="one-pw-change" data-needs="login">Change</button><button class="btn w" id="one-pw-off" data-needs="login">Turn off</button></span></div>
+      <div id="one-pw-form">
+        <p id="one-pw-why"></p>
+        <label for="one-pw"><b>New password</b></label>
+        <div class="btns" style="margin:8px 0 0"><input id="one-pw" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="8 or more characters" style="flex:1 1 220px;width:auto"><button class="btn w" id="one-pw-make">Make one for me</button></div>
+        <div class="btns"><button class="btn btn-primary" id="one-pw-save" data-needs="login">Save password</button><button class="btn w" id="one-pw-cancel" hidden>Cancel</button></div>
+      </div>
+      <p class="msg" id="one-pw-msg"></p>
+    </div>
+
+    <h2>Name and color</h2>
+    <div class="box">
+      <label for="one-new"><b>What should we call it?</b></label>
+      <div class="btns" style="margin:8px 0 16px"><input id="one-new" type="text" maxlength="20" autocomplete="off" style="flex:1 1 200px;width:auto"><button class="btn w" id="one-new-save" data-needs="login">Save name</button></div>
+      <b>Pick its color</b>
+      <div class="cols" id="one-cols"></div>
+      <p class="hint" id="one-addr"></p>
+    </div>
+    <button class="btn bad" id="one-remove" data-needs="login">Remove this phone</button>
+  </div>
+</div>

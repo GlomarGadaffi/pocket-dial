@@ -9,17 +9,21 @@
 # set). Guard lines stack as AND. A guarded fragment that owns a <section> takes the section tags with
 # it. '@only NAME' is the strict '@if': compiled in only when the macro is set, with no host fallback
 # (the desktop/host build never carries it); it stands alone. See tools/gen_index_html.py.
-# POCKETDIAL_PROFILE_SBC (main/CMakeLists.txt): 3CX owns routing, call handling, audio and DID mapping,
-# so those pages are compiled out and the SBC copy (05-sbc) is compiled in, on SBC builds only.
+# POCKETDIAL_PROFILE_SBC (main/CMakeLists.txt): 3CX owns routing, call handling, audio, dial codes and DID
+# mapping, so those pages are compiled out and the SBC copy (05-sbc) is compiled in, on SBC builds only.
 index.html
 app.css
 
 app/00-core.js
 @only POCKETDIAL_PROFILE_SBC
 app/05-sbc.js
-app/10-overview.js
-app/15-commission.js
-app/20-extensions.js
+app/08-qr.js
+app/10-phones.js
+app/15-add.js
+app/20-phone.js
+app/25-calls.js
+app/27-settings.js
+app/28-emergency.js
 app/30-devices.js
 app/40-trunks-numbers.js
 @unless POCKETDIAL_PROFILE_SBC
@@ -34,15 +38,25 @@ app/61-paging.js
 @unless POCKETDIAL_PROFILE_SBC
 app/70-audio.js
 app/80-security.js
-app/85-maintenance.js
+app/82-wireless.js
+app/84-updates.js
+app/85-backup.js
 @if POCKETDIAL_HAS_WIFI
 app/86-wifi.js
+app/87-email.js
 app/90-console.js
+app/95-reset.js
 
 @only POCKETDIAL_PROFILE_SBC
 sections/05-sbc.html
-sections/10-overview.html
-sections/20-extensions.html
+sections/10-phones.html
+sections/15-add.html
+sections/20-phone.html
+sections/25-calls.html
+@unless POCKETDIAL_PROFILE_SBC
+sections/26-codes.html
+sections/27-settings.html
+sections/28-emergency.html
 sections/30-devices.html
 sections/40-trunks-numbers.html
 @unless POCKETDIAL_PROFILE_SBC
@@ -57,7 +71,11 @@ sections/61-paging.html
 @unless POCKETDIAL_PROFILE_SBC
 sections/70-audio.html
 sections/80-security.html
-sections/85-maintenance.html
+sections/82-wireless.html
+sections/84-updates.html
+sections/85-backup.html
 @if POCKETDIAL_HAS_WIFI
 sections/86-wifi.html
+sections/87-email.html
 sections/90-console.html
+sections/95-reset.html
