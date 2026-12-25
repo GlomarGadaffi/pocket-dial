@@ -1053,6 +1053,21 @@ TEST(RemoveTarget, ARemoveThatNamesASlotStillEndsThatSlotOnly)
 	EXPECT_EQ(removeTargetSlot(slots, ""), -1) << "an empty id names nobody, not a slot with no far id";
 }
 
+// #1101: the count the unmatched-Remove warning carries. Active slots with no far leg only;
+// a free slot never counts, and the call is still not dropped.
+TEST(RemoveTarget, ActiveSlotsWithNoFarLegAreCountedForTheWarning)
+{
+	RemoveSlot slots[4];
+	EXPECT_EQ(slotsWithoutFarLeg(slots), 0u) << "no call is up";
+	slots[0] = {"1275", "1280", 0, false};   // far leg recorded: its Remove would match
+	slots[1] = {"", "1281", 0, false};       // free, stale far id
+	EXPECT_EQ(slotsWithoutFarLeg(slots), 0u);
+	slots[2] = {"1290", "", 911, false};
+	slots[3] = {"1291", "", 0, true};
+	EXPECT_EQ(slotsWithoutFarLeg(slots), 2u);
+	EXPECT_EQ(removeTargetSlot(slots, kUnknownRemove), -1) << "counting must not end a call";
+}
+
 TEST(RemoveTarget, TheDecisionAllocatesNothing)
 {
 	RemoveSlot slots[4];

@@ -986,6 +986,17 @@ public:
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
 		_cdr.record(nullptr, src, dest);
 	}
+	// Test-only (#1101): the CANCEL for the inbound call `callIdLine`'s ringing handset `ext`,
+	// so a test can count what the builder allocates. Null when `ext` is not ringing it.
+	std::shared_ptr<SipMessage> buildInboundCancelForTest(std::string_view callIdLine, std::string_view ext)
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		const auto s = getSession(callIdLine);
+		if (!s.has_value()) return nullptr;
+		for (const auto& t : s.value()->getPendingTargets())
+			if (t && t->getNumber() == ext) return buildInboundCancelTo(s.value(), t);
+		return nullptr;
+	}
 	std::vector<CallDetailRecord> cdrSnapshotForTest()
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);

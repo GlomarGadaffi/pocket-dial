@@ -221,4 +221,70 @@ Err bye(ByeWire& out, const ByeParams& params)
 	return Err::Ok;
 }
 
+namespace
+{
+
+void putHostPort(Appender& w, std::string_view ip, uint16_t port)
+{
+	w.put(ip);
+	w.put(":");
+	w.putUint(port);
+}
+
+// False when it does not fit. `p.callId` is already the bare value.
+bool writeCancel(CancelWire& out, const CancelParams& p, bool withDisplay)
+{
+	Appender w{out.bytes, sizeof(out.bytes), false};
+	w.put("CANCEL sip:");
+	w.put(p.targetUser);
+	w.put("@");
+	putHostPort(w, p.destIp, p.destPort);
+	w.put(" SIP/2.0\r\nVia: SIP/2.0/UDP ");
+	putHostPort(w, p.localIp, p.localPort);
+	w.put(";branch=");
+	w.put(p.branch);
+	w.put("\r\nFrom: ");
+	if (withDisplay)
+	{
+		w.put("\"");
+		w.put(p.displayName);
+		w.put("\" ");
+	}
+	w.put("<sip:");
+	w.put(p.targetUser);
+	w.put("@");
+	putHostPort(w, p.localIp, p.localPort);
+	w.put(">;tag=");
+	w.put(p.fromTag);
+	w.put("\r\nTo: <sip:");
+	w.put(p.targetUser);
+	w.put("@");
+	w.put(p.localIp);
+	w.put(">\r\nCall-ID: ");
+	w.put(p.callId);
+	w.put("\r\nCSeq: 1 CANCEL\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n");
+	if (w.full) return false;
+	*w.at = '\0';
+	out.len = sizeof(out.bytes) - w.room;
+	return true;
+}
+
+} // namespace
+
+Err cancel(CancelWire& out, const CancelParams& params)
+{
+	out.len = 0;
+	CancelParams p = params;
+	p.callId = siphdr::stripHeaderNameView(params.callId);
+	if (!isToken(p.targetUser) || !isToken(p.destIp) || !isToken(p.localIp) ||
+	    !isToken(p.branch) || !isToken(p.fromTag) || !isToken(p.callId))
+	{
+		return Err::BadField;
+	}
+	const bool displayOk = isHeaderText(p.displayName) &&
+	                       p.displayName.find('"') == std::string_view::npos;
+	if (displayOk && writeCancel(out, p, true)) return Err::Ok;
+	return writeCancel(out, p, false) ? Err::Ok : Err::Truncated;
+}
+
 } // namespace sipb

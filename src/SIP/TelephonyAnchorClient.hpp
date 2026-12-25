@@ -257,6 +257,9 @@ private:
 	// Issue #379: the number of the last Upset/Remove the WS task took, in arrival order;
 	// queued work carries its own, so a Remove releases only later upserts. Guarded by _mutex.
 	uint64_t _wsSeq = 0;
+	// #1101, log only: Removes that named no slot while an active one had no recorded far leg
+	// (telephony::slotsWithoutFarLeg), since boot. Guarded by _mutex.
+	uint32_t _removesFarUnknown = 0;
 	// #888 witness only, never a decision; guarded by _mutex. Sightings per partId of the unmatched
 	// upserts, the witness lines logged so far (rate limit), and whether the cap line was handed out.
 	struct WitnessSeen { char id[24]; uint16_t seen; };

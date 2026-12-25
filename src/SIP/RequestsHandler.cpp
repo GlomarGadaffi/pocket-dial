@@ -6588,34 +6588,56 @@ void RequestsHandler::buildInboundInviteFork(const std::shared_ptr<Session>& ses
 	_asyncOutbox.emplace_back(target->getAddress(), std::move(invite));
 }
 
+namespace
+{
+	// The CancelWire gets a frame of its own, as byeFromPool()'s ByeWire does (#457).
+#if defined(__GNUC__)
+	__attribute__((noinline))
+#endif
+	std::shared_ptr<SipMessage> cancelFromPool(const sipb::CancelParams& p, const sockaddr_in& to, sipb::Err& err)
+	{
+		sipb::CancelWire wire;
+		err = sipb::cancel(wire, p);
+		if (err != sipb::Err::Ok) return nullptr;
+		return RequestsHandler::getMessageFromPool(std::string_view(wire.bytes, wire.len), to);
+	}
+}
+
 std::shared_ptr<SipMessage> RequestsHandler::buildInboundCancelTo(const std::shared_ptr<Session>& session,
 	const std::shared_ptr<SipClient>& target)
 {
 	if (!target) return nullptr;
 
-	const std::string activeIp = _localIp;
-	const std::string srcIpPort = activeIp + ":" + std::to_string(_serverPort);
-	const std::string dn = target->getNumber();
-	const std::string destIpPort = sipwire::addrToIpPort(target->getAddress());
-	// The fork INVITE's From display is the anchor's caller label, which is
-	// exactly the virtual src peer's number — so getSrc()->getNumber()
-	// reproduces it byte-for-byte for the match.
-	const std::string srcNum = session->getSrc() ? session->getSrc()->getNumber() : std::string("PSTN");
-
+	char destIp[INET_ADDRSTRLEN]{};
+	inet_ntop(AF_INET, &target->getAddress().sin_addr, destIp, sizeof(destIp));
 	// CANCEL matches the forked INVITE transaction at `target`: identical
 	// Request-URI, top Via branch (shared by the whole fork), From (+tag), To (no
 	// tag — no final response was accepted), Call-ID, and CSeq number with method
 	// CANCEL.
-	std::ostringstream cs;
-	cs << "CANCEL sip:" << dn << "@" << destIpPort << " SIP/2.0\r\n"
-	   << "Via: SIP/2.0/UDP " << srcIpPort << ";branch=" << session->getUacBranch() << "\r\n"
-	   << "From: \"" << srcNum << "\" <sip:" << dn << "@" << srcIpPort << ">;tag=" << session->getLocalTag() << "\r\n"
-	   << "To: <sip:" << dn << "@" << activeIp << ">\r\n"
-	   << "Call-ID: " << stripHeaderName(session->getCallID()) << "\r\n"   // getCallID() returns the full line
-	   << "CSeq: 1 CANCEL\r\n"
-	   << "Max-Forwards: 70\r\n"
-	   << "Content-Length: 0\r\n\r\n";
-	return getMessageFromPool(cs.str(), target->getAddress());
+	const auto src = session->getSrc();
+	sipb::CancelParams p{};
+	p.targetUser = target->getNumber();
+	p.destIp = destIp;
+	p.destPort = ntohs(target->getAddress().sin_port);
+	p.localIp = _localIp;
+	p.localPort = static_cast<uint16_t>(_serverPort);
+	p.branch = session->getUacBranch();
+	p.fromTag = session->getLocalTag();
+	// The fork INVITE's From display is the anchor's caller label, which is
+	// exactly the virtual src peer's number — so getSrc()->getNumber()
+	// reproduces it byte-for-byte for the match.
+	p.displayName = src ? std::string_view(src->getNumber()) : std::string_view("PSTN");
+	p.callId = session->getCallID();   // the full line; the builder strips the name
+
+	// #1101: no heap here, it runs on the REGISTER path. A refused pool draw is logged by the pool.
+	sipb::Err err = sipb::Err::Ok;
+	auto cancel = cancelFromPool(p, target->getAddress(), err);
+	if (err != sipb::Err::Ok)
+	{
+		queueLog("[Telephony] Inbound: CANCEL to " + target->getNumber() +
+			" not sent: a field is bad or too long", true);
+	}
+	return cancel;
 }
 
 std::shared_ptr<SipMessage> RequestsHandler::buildInboundCancel(const std::shared_ptr<Session>& session)
@@ -9950,6 +9972,7 @@ void RequestsHandler::endClientCalls(const std::string& extension, const std::st
 		bool found = false;
 		for (const auto& [key, s] : _sessions)
 		{
+			bool lastForkLeft = false;
 			if (!sessionOnExtension(*s, extension) || key.size() >= sizeof(cid)) continue;
 			if (ringsAnchorTarget(*s, extension))
 			{
@@ -9966,6 +9989,7 @@ void RequestsHandler::endClientCalls(const std::string& extension, const std::st
 				s->removePendingTarget(extension);
 				if (!s->getPendingTargets().empty()) continue;
 				releaseFarLeg(*s);
+				lastForkLeft = true;
 			}
 			const auto& ssrc = s->getSrc();
 			const auto& sdest = s->getDest();
@@ -10049,7 +10073,9 @@ void RequestsHandler::endClientCalls(const std::string& extension, const std::st
 			// Numbers live in the clients (released after this loop), so views are stable.
 			if (ssrc) src = ssrc->getNumber();
 			if (sdest) dest = sdest->getNumber();
-			if (ringingCallee) dest = extension;
+			// #1101: nobody answered the inbound call, so its CDR names no callee, as on tick()'s
+			// no-answer path, not whichever ringing handset happened to leave last.
+			if (ringingCallee && !lastForkLeft) dest = extension;
 			found = true;
 			break;
 		}
