@@ -24,7 +24,7 @@ namespace
 	{
 		std::uint8_t version = 0;
 		std::uint8_t count = 0;
-		Phones phones;
+		Phones phones{};
 	};
 	static_assert(sizeof(Phone) == (kMaxExtBytes + 1) + (kMaxNameBytes + 1) + 3, "Phone is stored as it is");
 	static_assert(alignof(Record) == 1 && kMaxPhones <= 255, "Record is stored as it is");
