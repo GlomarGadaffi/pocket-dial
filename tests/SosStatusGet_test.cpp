@@ -1073,11 +1073,19 @@ static OrphanRead pick(const char* leg, const char* partyDn = "911", const char*
 // stranger decision), the candidate check through the ring, and the sweep through runOrphanSweep.
 struct SweepWorld
 {
+	struct Slot
+	{
+		std::string participantId;   // our own leg; "" = free
+		std::string farPartId;       // recorded at Answered
+	};
+	Slot slots[2];
 	static constexpr uint64_t kPostSeq = 40;
 	static constexpr uint64_t kArmSeq  = 60;
 	PendingSeenIds<8, 32>    ring;
 	std::string              dest = "911";   // the number the armed 911 dialed
 	std::vector<OrphanRead>  lists;          // what the n-th list read returns (the last repeats)
+	std::vector<std::vector<ListedLeg>> records;   // when set, the n-th read's raw list instead (the last repeats)
+	UncontrolledOrphanWatch  watch;
 	std::vector<int>         pendingAtRead;  // _outboundPending at the n-th call to pendingCount (the last repeats)
 	UnslottedRecord          unslotted;                  // a 911 that succeeded with no own leg
 	bool                     restartRequested = false;   // a restart is wanted (a WS drop with a stale token)
@@ -1086,10 +1094,42 @@ struct SweepWorld
 	int64_t                  t = 0;
 	std::vector<std::string> events;
 
+	// resolveOutboundLeg()'s walk over one raw list, as the sweep's read makes it.
+	OrphanRead walk(const std::vector<ListedLeg>& list)
+	{
+		watch.newList();
+		OrphanRead rd;
+		for (ListedLeg l : list)
+		{
+			l.seen = ring.seenIn(l.id, kPostSeq, kArmSeq);
+			ListedLeg noted   = l;   // noteUncontrolledLeg() also counts a slot's far leg
+			noted.slotClaimed = l.slotClaimed || removeTargetSlot(slots, l.id) >= 0;
+			watch.note(noted);
+			if (classifyListLeg(l.dc, !l.id.empty(), l.slotClaimed, l.oursAlready) != ListLegVerdict::Candidate) continue;
+			if (++rd.candidates > 1) continue;
+			rd.leg      = std::string(l.id);
+			rd.partyDn  = std::string(l.partyDn);
+			rd.partyCid = std::string(l.partyCid);
+		}
+		return rd;
+	}
+
 	OrphanSweepResult run()
 	{
 		if (lists.empty()) lists.push_back(OrphanRead{});
 		if (pendingAtRead.empty()) pendingAtRead.push_back(0);
+		OrphanArmSlot slot;
+		slot.arm(1, kPostSeq, kArmSeq, dest);
+		OrphanArmSlot::Snapshot arm;
+		EXPECT_TRUE(slot.take(arm));
+		watch.begin(arm);
+		OrphanSweepResult r = sweep();
+		r.end = watch.endFor(r.end);
+		return r;
+	}
+
+	OrphanSweepResult sweep()
+	{
 		return runOrphanSweep(
 			0,
 			[&] {
@@ -1100,6 +1140,8 @@ struct SweepWorld
 						const std::size_t i = std::min(static_cast<std::size_t>(readNo), lists.size() - 1);
 						++readNo;
 						if (unslottedDuringRead) unslotted.note();
+						if (!records.empty())
+							return walk(records[std::min(static_cast<std::size_t>(readNo - 1), records.size() - 1)]);
 						return lists[i];
 					},
 					[&] { return pendingAtRead[std::min(static_cast<std::size_t>(attempt), pendingAtRead.size() - 1)]; },
@@ -1425,6 +1467,109 @@ TEST(SosOrphanSweep, ASweepReadDecidesNothingWhileAMakeCallIsInFlightOrFailsToAl
 	EXPECT_TRUE(rd.stranger) << "a pick the window never saw";
 }
 
+// #1102. The one bench capture of our own outbound leg reads direct_control = false, with the dialed number in party_dn
+// and party_caller_id. A list entry of that shape, for a leg to `party`.
+static ListedLeg listed(const char* id, const char* party = "911", DirectControlField dc = DirectControlField::False)
+{
+	ListedLeg l;
+	l.dc       = dc;
+	l.id       = id;
+	l.partyDn  = party;
+	l.partyCid = party;
+	return l;
+}
+
+TEST(SosOrphanSweep, AnOrphanWithoutDirectControlIsReportedAsOneAndNotDropped)
+{
+	for (const DirectControlField dc : { DirectControlField::False, DirectControlField::Absent, DirectControlField::NotBool })
+	{
+		SweepWorld w;
+		w.ring.note("517", SweepWorld::kPostSeq + 3, 1);
+		w.records = { { listed("517", "911", dc) } };
+		const OrphanSweepResult r = w.run();
+		EXPECT_EQ(r.end, OrphanSweepEnd::NotControllable) << "not 'no leg listed': the 911's leg is on 3CX";
+		EXPECT_STREQ(w.watch.leg(), "517");
+		EXPECT_EQ(r.reads, 10) << "the reads and the bound are unchanged";
+		EXPECT_EQ(w.count("drop:"), 0) << "another 911's far leg has the same field (audit #76)";
+		EXPECT_EQ(w.count("hold:"), 0);
+	}
+
+	// A controllable orphan listed beside it is dropped as before.
+	SweepWorld both;
+	both.ring.note("517", SweepWorld::kPostSeq + 3, 1);
+	both.ring.note("518", SweepWorld::kPostSeq + 4, 1);
+	both.records = { { listed("517"), listed("518", "911", DirectControlField::True) } };
+	EXPECT_EQ(both.run().end, OrphanSweepEnd::Dropped);
+	EXPECT_EQ(both.count("drop:518"), 1);
+	EXPECT_EQ(both.count("drop:517"), 0);
+}
+
+TEST(SosOrphanSweep, ALegThatCannotBeTheRefused911sIsNotReportedAsIt)
+{
+	ListedLeg slotted = listed("517");
+	slotted.slotClaimed = true;   // another handset's live call
+	ListedLeg ours = listed("517");
+	ours.oursAlready = true;      // an earlier call's leg, still listed
+	const ListedLeg cases[] = { slotted, ours, listed("517", "5551234"), listed("517", ""), listed("999"), listed("") };
+	for (const ListedLeg& l : cases)
+	{
+		SweepWorld w;
+		w.ring.note("517", SweepWorld::kPostSeq + 3, 1);   // 999 was never seen: a callback
+		w.records = { { l } };
+		EXPECT_EQ(w.run().end, OrphanSweepEnd::GaveUp) << l.id << " party " << l.partyDn;
+		EXPECT_STREQ(w.watch.leg(), "");
+	}
+}
+
+// Handset B's 911 is answered while handset A's refused one is still pending, so B's far leg is first upserted in A's
+// window. An operator told to look at that leg could end B's call.
+TEST(SosOrphanSweep, TheFarLegOfAnotherHandsetsLive911IsNotReported)
+{
+	SweepWorld live;
+	live.slots[0] = { "600", "517" };
+	live.ring.note("517", SweepWorld::kPostSeq + 3, 1);
+	live.records = { { listed("517") } };
+	EXPECT_EQ(live.run().end, OrphanSweepEnd::GaveUp);
+	EXPECT_STREQ(live.watch.leg(), "");
+	EXPECT_EQ(live.count("drop:"), 0);
+
+	SweepWorld both;   // A's own orphan is listed after it, and is the one named
+	both.slots[0] = { "600", "517" };
+	both.ring.note("517", SweepWorld::kPostSeq + 3, 1);
+	both.ring.note("518", SweepWorld::kPostSeq + 4, 1);
+	both.records = { { listed("517"), listed("518") } };
+	EXPECT_EQ(both.run().end, OrphanSweepEnd::NotControllable);
+	EXPECT_STREQ(both.watch.leg(), "518");
+
+	SweepWorld freed;   // a free slot's stale far id claims nothing
+	freed.slots[0] = { "", "517" };
+	freed.ring.note("517", SweepWorld::kPostSeq + 3, 1);
+	freed.records = { { listed("517") } };
+	EXPECT_EQ(freed.run().end, OrphanSweepEnd::NotControllable);
+	EXPECT_STREQ(freed.watch.leg(), "517");
+}
+
+TEST(SosOrphanSweep, TheReportFollowsTheLatestListAndChangesNoOtherEnd)
+{
+	SweepWorld gone;   // 3CX ended the leg itself between two reads
+	gone.ring.note("517", SweepWorld::kPostSeq + 3, 1);
+	gone.records = { { listed("517") }, {} };
+	EXPECT_EQ(gone.run().end, OrphanSweepEnd::GaveUp) << "nothing is left on 3CX to report";
+
+	SweepWorld w;
+	w.ring.note("517", SweepWorld::kPostSeq + 3, 1);
+	w.records = { { listed("517") } };
+	ASSERT_EQ(w.run().end, OrphanSweepEnd::NotControllable);
+	for (const OrphanSweepEnd end : { OrphanSweepEnd::Dropped, OrphanSweepEnd::DropFailed, OrphanSweepEnd::Ambiguous,
+	                                  OrphanSweepEnd::Stopped, OrphanSweepEnd::TooLate, OrphanSweepEnd::NoCandidate,
+	                                  OrphanSweepEnd::UnslottedLiveEmergency })
+	{
+		EXPECT_EQ(w.watch.endFor(end), end);
+	}
+	w.watch.begin(OrphanArmSlot::Snapshot{});
+	EXPECT_EQ(w.watch.endFor(OrphanSweepEnd::GaveUp), OrphanSweepEnd::GaveUp) << "the next sweep starts clean";
+}
+
 TEST(SosOrphanSweepWitness, EachEndIsCountedAndItsLineIsCappedAndCarriesNoNumber)
 {
 	pdwitness::clear();
@@ -1437,6 +1582,7 @@ TEST(SosOrphanSweepWitness, EachEndIsCountedAndItsLineIsCappedAndCarriesNoNumber
 	EXPECT_TRUE(w.noteEnd(OrphanSweepEnd::TooLate));
 	EXPECT_TRUE(w.noteEnd(OrphanSweepEnd::NoCandidate));
 	EXPECT_TRUE(w.noteEnd(OrphanSweepEnd::UnslottedLiveEmergency));
+	EXPECT_TRUE(w.noteEnd(OrphanSweepEnd::NotControllable));
 	EXPECT_TRUE(w.noteNoWorker());
 
 	EXPECT_EQ(w.count(OrphanSweepEnd::GaveUp), 12u) << "the cap limits the log, not the count";
@@ -1445,6 +1591,7 @@ TEST(SosOrphanSweepWitness, EachEndIsCountedAndItsLineIsCappedAndCarriesNoNumber
 	EXPECT_EQ(w.count(OrphanSweepEnd::Ambiguous), 1u);
 	EXPECT_EQ(w.count(OrphanSweepEnd::Stopped), 1u);
 	EXPECT_EQ(w.count(OrphanSweepEnd::TooLate), 1u);
+	EXPECT_EQ(w.count(OrphanSweepEnd::NotControllable), 1u);
 	EXPECT_EQ(w.noWorker(), 1u);
 
 	EXPECT_EQ(pdwitness::count("911 orphan sweep: no leg listed within the bound, none dropped (#977)"),
@@ -1456,15 +1603,16 @@ TEST(SosOrphanSweepWitness, EachEndIsCountedAndItsLineIsCappedAndCarriesNoNumber
 	EXPECT_EQ(pdwitness::count("911 orphan sweep: tel_sweep reached it after the bound, nothing read (#977)"), 1u);
 	EXPECT_EQ(pdwitness::count("911 orphan sweep: no leg was upserted in the window, nothing to find, no read (#977)"), 1u);
 	EXPECT_EQ(pdwitness::count("911 orphan sweep: another 911 succeeded with no own leg after this one, its leg may be that live call, none dropped (#977)"), 1u);
+	EXPECT_EQ(pdwitness::count("911 orphan sweep: a leg that may be the one left on 3CX is listed but not under our direct control, none dropped (#1102)"), 1u);
 	EXPECT_EQ(pdwitness::count("911 orphan sweep: no tel_sweep task, not armed (#977)"), 1u);
 
 	const std::vector<std::string> lines = pdwitness::lines();
-	EXPECT_EQ(lines.size(), std::size_t{ OrphanSweepWitness::kLinesPerEnd } + 8u);
+	EXPECT_EQ(lines.size(), std::size_t{ OrphanSweepWitness::kLinesPerEnd } + 9u);
 	for (const std::string& line : lines)
 	{
 		// Only the issue tag, the emergency lane's name and the PBX's name have digits in them.
 		std::string rest = line;
-		for (const char* word : { "#977", "911", "3CX" })
+		for (const char* word : { "#977", "#1102", "911", "3CX" })
 		{
 			for (std::size_t at; (at = rest.find(word)) != std::string::npos;) rest.erase(at, std::strlen(word));
 		}

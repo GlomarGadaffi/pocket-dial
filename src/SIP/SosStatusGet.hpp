@@ -383,6 +383,11 @@ inline UnreadOutcome unreadOutcome(bool legFound)
 //   One candidate is dropped. Two or more are not: a list pick can be an unrelated inbound leg, a PSAP
 //   callback among them, and dropping that is worse than leaving a leg up. Nothing in the list tells the
 //   two apart (classifyListLeg), so the sweep does not guess.
+//
+//   A leg 3CX lists without direct_control true is never a candidate (audit #76), and the one bench capture of
+//   our own outbound leg reads direct_control = false. So the orphan itself may be such a leg. It is not dropped:
+//   the far leg of another handset's live 911 has the same field, and a drop there would end that call. It is
+//   reported instead (UncontrolledOrphanWatch), so it is not left on 3CX with a log that says none was listed.
 
 inline constexpr int64_t kOrphanSweepWindowUs = kUnreadAdoptWindowUs;
 inline constexpr int     kOrphanSweepPollMs   = kUnreadAdoptPollMs;
@@ -483,7 +488,7 @@ private:
 	std::size_t _next = 0;
 };
 
-enum class OrphanSweepEnd : uint8_t { Dropped, DropFailed, GaveUp, Ambiguous, Stopped, TooLate, NoCandidate, UnslottedLiveEmergency };
+enum class OrphanSweepEnd : uint8_t { Dropped, DropFailed, GaveUp, Ambiguous, Stopped, TooLate, NoCandidate, UnslottedLiveEmergency, NotControllable };
 
 // One sweep read: the leg resolveOutboundLeg() picked ("" when the read failed or listed none) and how many
 // candidates the list held.
@@ -703,6 +708,61 @@ private:
 	Snapshot _s;
 };
 
+// One participant as the sweep's list read saw it. seen is PendingSeenIds::seenIn over (postSeq, armSeq].
+struct ListedLeg
+{
+	DirectControlField dc = DirectControlField::Absent;
+	std::string_view   id;
+	std::string_view   partyDn;
+	std::string_view   partyCid;
+	bool               slotClaimed = false;   // a slot's own leg, or for UncontrolledOrphanWatch its recorded far leg too
+	bool               oursAlready = false;
+	bool               seen        = false;
+};
+
+// #1102: the orphan as a leg the sweep may not act on. It remembers the first leg in the latest list read that
+// may be this 911/933's (first upserted in its window, its remote party the number dialed, no slot's own or far leg,
+// not an earlier call's) but is not under our direct control. A match is not proof: the far leg of another handset's
+// 911 that no slot has recorded yet looks the same. So the report never says to end the leg without a check against
+// the live calls. It decides no drop; it only turns "gave up, no leg" into NotControllable. Used by tel_sweep alone, so it is not synchronised. Fixed storage.
+class UncontrolledOrphanWatch
+{
+public:
+	void begin(const OrphanArmSlot::Snapshot& arm)
+	{
+		_arm    = arm;
+		_leg[0] = '\0';
+	}
+
+	const OrphanArmSlot::Snapshot& arm() const { return _arm; }
+
+	// A list was read and parsed: what an earlier one held no longer counts. A failed read does not call this.
+	void newList() { _leg[0] = '\0'; }
+
+	void note(const ListedLeg& l)
+	{
+		if (_leg[0] != '\0' || l.id.empty() || !l.seen) return;
+		if (classifyListLeg(l.dc, true, false, false) != ListLegVerdict::NotControllable) return;
+		if (l.slotClaimed || l.oursAlready) return;
+		if (!partyIsDestination(_arm.dest, l.partyDn, l.partyCid)) return;
+		const std::size_t n = l.id.size() < kParticipantIdBytes ? l.id.size() : kParticipantIdBytes;
+		std::memcpy(_leg, l.id.data(), n);
+		_leg[n] = '\0';
+	}
+
+	const char* leg() const { return _leg; }
+
+	// How the sweep ended, given what was noted. Every other end already says why nothing was dropped.
+	OrphanSweepEnd endFor(OrphanSweepEnd end) const
+	{
+		return (end == OrphanSweepEnd::GaveUp && _leg[0] != '\0') ? OrphanSweepEnd::NotControllable : end;
+	}
+
+private:
+	OrphanArmSlot::Snapshot _arm;
+	char                    _leg[kParticipantIdBytes + 1] = {};
+};
+
 // One sweep read, with the decisions the ESP arm used to make inline. readList() does the I/O and returns the pick
 // and its candidate count (an empty leg when the read failed or listed none); it may throw std::bad_alloc, which
 // is a failed read. pendingCount() is the client's pending makeCall count, pendingSinceUs() when the oldest began.
@@ -738,7 +798,7 @@ class OrphanSweepWitness
 {
 public:
 	static constexpr uint32_t kLinesPerEnd = 8;
-	static constexpr std::size_t kEnds     = 8;
+	static constexpr std::size_t kEnds     = 9;
 
 	// True when this one wrote a line.
 	bool noteEnd(OrphanSweepEnd end)
@@ -770,6 +830,9 @@ public:
 				break;
 			case OrphanSweepEnd::NoCandidate:
 				PD_WITNESS_W("anchor", "911 orphan sweep: no leg was upserted in the window, nothing to find, no read (#977)");
+				break;
+			case OrphanSweepEnd::NotControllable:
+				PD_WITNESS_W("anchor", "911 orphan sweep: a leg that may be the one left on 3CX is listed but not under our direct control, none dropped (#1102)");
 				break;
 		}
 		return true;

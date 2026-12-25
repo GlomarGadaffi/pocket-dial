@@ -1983,6 +1983,30 @@ static std::string legIdOf(cJSON* elem)
 	return "";
 }
 
+// #1102: one entry of the sweep's list read that is not under our direct control: may it be the leg the armed 911/933
+// left on 3CX? Not when a slot holds it, as its own leg or as the far leg recorded at Answered: that is a live call. Only noted, for the sweep's report. Runs after the read, on tel_sweep. noinline keeps its strings off
+// resolveOutboundLeg's frame, which is under the TLS connect the stack gate sizes tel_sweep by.
+__attribute__((noinline))
+void TelephonyAnchorClient::noteUncontrolledLeg(const cJSON* elem, telephony::DirectControlField dc)
+{
+	const std::string id = legIdOf(const_cast<cJSON*>(elem));
+	const cJSON* dn  = cJSON_GetObjectItem(elem, "party_dn");
+	const cJSON* cid = cJSON_GetObjectItem(elem, "party_caller_id");
+	telephony::ListedLeg leg;
+	leg.dc = dc;
+	leg.id = id;
+	if (cJSON_IsString(dn) && dn->valuestring) leg.partyDn = dn->valuestring;
+	if (cJSON_IsString(cid) && cid->valuestring) leg.partyCid = cid->valuestring;
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		const auto& arm = _uncontrolledOrphan.arm();
+		leg.slotClaimed = telephony::removeTargetSlot(_calls, id) >= 0;   // own leg or far leg
+		leg.oursAlready = _droppedLegs.contains(id) || _ownLegs.holds(id, esp_timer_get_time(), _wsSeq);
+		leg.seen        = _pendingSeen.seenIn(id, arm.postSeq, arm.armSeq);
+	}
+	_uncontrolledOrphan.note(leg);
+}
+
 // Resolve the leg WE control for an outbound makecall. This is the only id Telephony lets us
 // stream/drop — a specific-id GET/drop on a leg we don't control returns 403 (issue #40).
 //   1) result.id from the device-makecall response (the initiator's OWN leg on our DN). The
@@ -2057,6 +2081,7 @@ std::string TelephonyAnchorClient::resolveOutboundLeg(const std::string& makecal
 	if (!root) return "";
 	CJsonDeleter deleter{root};
 	if (!cJSON_IsArray(root)) return "";
+	if (fresh) _uncontrolledOrphan.newList();   // #1102: fresh is the sweep's read
 
 	std::string firstControllable;   // any direct_control:true leg (own-leg fallback)
 	std::string ownPartyDnLeg;       // the first of them whose party_dn is our source DN (see the capture note above)
@@ -2080,6 +2105,7 @@ std::string TelephonyAnchorClient::resolveOutboundLeg(const std::string& makecal
 			    : !cJSON_IsBool(dc) ? telephony::DirectControlField::NotBool
 			    : cJSON_IsTrue(dc) ? telephony::DirectControlField::True
 			    : telephony::DirectControlField::False;
+		if (fresh && dcField != telephony::DirectControlField::True) noteUncontrolledLeg(elem, dcField);   // #1102
 		const std::string id = dcField == telephony::DirectControlField::True ? legIdOf(elem) : std::string();
 		// #100: skip a leg already claimed by another concurrent call's slot. Without this, two
 		// simultaneous originations (whose makecall responses lacked a distinct result.id) both
@@ -2496,6 +2522,7 @@ void TelephonyAnchorClient::orphanSweepBody()
 		std::lock_guard<std::mutex> lock(_mutex);
 		if (!_orphanArm.take(arm)) return;
 	}
+	_uncontrolledOrphan.begin(arm);   // #1102
 	const uint64_t postSeq = arm.postSeq;
 	const uint64_t armSeq = arm.armSeq;
 	const int64_t armedUs = arm.armedUs;
@@ -2583,6 +2610,7 @@ void TelephonyAnchorClient::orphanSweepBody()
 		ESP_LOGE(TAG, "orphan sweep: out of memory, ended (#977)");
 	}
 
+	r.end = _uncontrolledOrphan.endFor(r.end);   // #1102: a leg was listed after all, one we may not drop
 	_orphanWitness.noteEnd(r.end);
 	if (r.end == telephony::OrphanSweepEnd::Dropped)
 	{
@@ -2592,6 +2620,11 @@ void TelephonyAnchorClient::orphanSweepBody()
 	{
 		ESP_LOGE(TAG, "orphan sweep: ended after %d read(s) without dropping (drop failed or more than one candidate), "
 			"leg '%s': a call may still be on 3CX (#977)", r.reads, r.leg.c_str());
+	}
+	else if (r.end == telephony::OrphanSweepEnd::NotControllable)
+	{
+		ESP_LOGE(TAG, "orphan sweep: ended after %d read(s), not dropped: leg %s, not under our direct control, may be the one "
+			"the refused 911/933 left on 3CX, or a live 911: check it against the live calls before ending it (#1102)", r.reads, _uncontrolledOrphan.leg());
 	}
 	else
 	{
