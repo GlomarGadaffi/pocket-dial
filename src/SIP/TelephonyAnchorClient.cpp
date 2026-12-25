@@ -353,6 +353,8 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 		}
 	}
 
+	const std::uint32_t wsRetriesEnded = _wsClose.retriesEnded();   // #1035: compared once the leg has a slot
+
 	// #100: mark an outbound makecall in flight BEFORE the POST and keep it marked until our own
 	// leg is keyed onto a slot below (RAII clears it on every return path). The WS classifier reads
 	// this to treat an early unmatched upset as our far leg, not a new inbound (the per-slot
@@ -471,7 +473,9 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 			postedUrl = deviceUrl(freshId);
 			success = httpPostBody(postedUrl, "application/json", postData, respBody, &status, &requestSent);
 		}
-		if (!success)
+		// #349: a retry whose response went unread may have placed the call, so another POST could
+		// place it twice: the list reads below settle it. A 911/933 still tries every endpoint.
+		if (!success && (sosLane || !telephony::makecallResponseUnread(success, requestSent, status)))
 		{
 			ESP_LOGW(TAG, "makeCall: falling back to legacy makecall endpoint");
 			status = 0; respBody.clear(); requestSent = false;
@@ -541,15 +545,15 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 	{
 		ownLeg = resolveOutboundLeg(respBody, destination, nullptr, &ownLegSource);
 	}
-	else if (requestSent && !telephony::httpResponseParsed(status))
+	else if (telephony::makecallResponseUnread(success, requestSent, status))
 	{
 		// #349: THE REQUEST WAS SENT AND 3CX NEVER ANSWERED. That is unknown state,
 		// not a declined call, and 3CX may already have set the call up from the
 		// write it received — on .244 it did, creating participant 7 while this
 		// function was deciding it had failed.
 		//
-		// "No response parsed" is the precise signal, not just "!success" — see
-		// telephony::httpResponseParsed() for why the boundary sits where it does.
+		// telephony::makecallResponseUnread() is the precise signal, not just "!success":
+		// no status line, or a 2xx whose body (and so result.id) could not be read.
 		// A real error status (500/403) IS an answer — 3CX declined, and adopting a
 		// leg on that would be wrong — so those still fail closed here.
 		//
@@ -664,7 +668,7 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 			// _mutex: startRxIfNeeded() takes it, and so does the teardown that frees the slot.
 			// _outboundPending is still held, so an upsert for this leg meanwhile is ignored,
 			// not read as a new inbound call; the re-check below replaces it.
-			const bool emergency = pbx::classifyEmergencyDial(destination).isEmergency;
+			const bool emergency = sosDial;
 			const int64_t waitStartUs = esp_timer_get_time();
 			int64_t waitedUs = 0;
 			while (pd::emergencySlotRetryContinues(emergency, primed, waitedUs))
@@ -694,15 +698,20 @@ bool TelephonyAnchorClient::makeCall(const std::string& destination, std::string
 				if (emergency)
 				{
 					// #821: a 911/933 leg with no slot after the wait never comes up, and a
-					// ringing 911 is never reaped (#712). Drop it while _outboundPending
-					// still hides its upserts, and fail the call: the engine answers the
-					// caller 503 and tells the notify list NOT ROUTED.
-					dropCall(ownLeg);
+					// ringing 911 is never reaped (#712). Have it dropped, noted as ours while
+					// _outboundPending still hides its upserts, and fail the call: the engine
+					// answers the caller 503 and tells the notify list NOT ROUTED.
+					// #949: the drop's I/O is tel_sweep's, so the refusal does not wait for it.
+					dropUnslottedSosLeg(ownLeg, postSeq);
 					if (ownLegOut) ownLegOut->clear();
 					return false;
 				}
 			}
-			if (primed && (waitedUs > 0 || adopted))
+			// #1035: the socket came back after a server close while this leg had no slot, so
+			// recheckUnansweredCalls() could not see it. Read after the slot is marked outbound:
+			// a reconnect later than this read finds the slot.
+			const bool wsCameBack = _wsClose.retriesEnded() != wsRetriesEnded;
+			if (primed && (waitedUs > 0 || adopted || wsCameBack))
 			{
 				// #743: an upsert for this leg that landed during the wait was ignored, and
 				// Telephony does not repeat a Connected one. Re-check the leg once, with the
@@ -864,24 +873,103 @@ bool TelephonyAnchorClient::dropCall(const std::string& participantId)
 // attempts, about 5 to 7 s on a stall) and answerCall() waits on that mutex, so a PSAP callback would queue behind a
 // sweep's drop. This POSTs on a fresh client, as makeCall() does, and takes no mutex across the I/O. The leg has no
 // call slot (a slotted leg is not a candidate), so there are no media streams to stop.
-bool TelephonyAnchorClient::dropOrphanLeg(const std::string& leg)
+bool TelephonyAnchorClient::dropOrphanLeg(const std::string& leg, int64_t budgetUs, int* statusOut)
 {
+	if (statusOut) *statusOut = 0;   // no response
 	std::string baseUrl, sourceDn;
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
 		if (!_connected.load(std::memory_order_acquire)) return false;
 		baseUrl = _baseUrl;
 		sourceDn = _sourceDn;
-		_droppedLegs.add(leg);
+		if (!_droppedLegs.contains(leg)) _droppedLegs.add(leg);   // a retry (#949) takes one entry, not two
 	}
 	const std::string dropUrl = baseUrl + "/callcontrol/" + sourceDn + "/participants/" + leg + "/drop";
 	std::string resp;
 	int status = 0;
-	// One overall deadline for the drop: a restart wanted meanwhile waits at most about this (kOrphanOpBudgetUs).
-	const int64_t deadlineUs = esp_timer_get_time() + telephony::kOrphanOpBudgetUs;
+	// One overall deadline for the drop: tel_sweep is held at most about this long.
+	const int64_t deadlineUs = esp_timer_get_time() + budgetUs;
 	const bool ok = httpPostBody(dropUrl, "application/json", "{}", resp, &status, nullptr, deadlineUs);
-	if (!ok) ESP_LOGE(TAG, "orphan sweep: drop request failed for participant %s (status=%d) (#977)", leg.c_str(), status);
+	if (statusOut) *statusOut = status;
+	if (!ok) ESP_LOGE(TAG, "orphan drop: request failed for participant %s (status=%d) (#977)", leg.c_str(), status);
 	return ok;
+}
+
+// #949 (Rule 5): see the header. The local part is dropCall()'s: tombstone the leg (#554 (b)) and stop what a refused
+// rx start may have left keyed. The leg is noted as ours first, a list pick included, as the sweep does: makeCall()
+// returns before the drop goes out, and _outboundPending no longer hides the leg's repeat upserts then.
+void TelephonyAnchorClient::dropUnslottedSosLeg(const std::string& leg, uint64_t postSeq)
+{
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		_droppedLegs.add(leg);
+		_ownLegs.noteNamed(leg, esp_timer_get_time(), postSeq);
+	}
+	stopMediaStreams(leg);
+	bool queued = false;
+	if (_sweepHandle.load(std::memory_order_acquire))
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		queued = _unslottedDrops.add(leg, esp_timer_get_time());
+	}
+	if (queued)
+	{
+		(void)wakeSweep();   // tick() wakes it again while a leg is recorded
+		ESP_LOGW(TAG, "911/933 leg %s got no call slot: its drop is queued (#949)", leg.c_str());
+		return;
+	}
+	// No tel_sweep since boot, or no room to record it: drop it here, late, rather than leave it at the PSAP.
+	ESP_LOGE(TAG, "911/933 leg %s got no call slot and its drop cannot be queued: dropping it now (#949)", leg.c_str());
+	// Named by its class, so the call is direct and the stack gate can follow it.
+	(void)TelephonyAnchorClient::dropCall(leg);   // logs its own result
+}
+
+// #949: one drop attempt for one leg dropUnslottedSosLeg() recorded, on tel_sweep. The decisions are
+// telephony::runUnslottedDrop's (host-tested). noinline: its locals stay off the frame orphanSweepBody() runs under.
+__attribute__((noinline)) void TelephonyAnchorClient::unslottedDropBody()
+{
+	if (_unslottedDrops.pending() == 0) return;
+	const telephony::UnslottedDropResult r = telephony::runUnslottedDrop(
+		_unslottedDrops, _mutex, [] { return esp_timer_get_time(); },
+		[this](const char* leg) {
+			(void)_ownLegs.refresh(leg, esp_timer_get_time());   // #379: still ours while it is recorded
+			return _ownLegs.removedSinceNamed(leg);
+		},
+		[this](const char* leg) {
+			int status = 0;
+			try
+			{
+				(void)dropOrphanLeg(leg, telephony::kUnslottedDropBudgetUs, &status);   // the status decides
+			}
+			catch (const std::bad_alloc&)
+			{
+				status = 0;   // no answer: the leg stays recorded
+			}
+			return status;
+		});
+	switch (r.end)
+	{
+		case telephony::UnslottedDropEnd::Idle:
+			return;
+		case telephony::UnslottedDropEnd::Dropped:
+			ESP_LOGI(TAG, "dropped 911/933 leg %s that got no call slot, attempt %d (#949)", r.item.leg, r.item.attempts);
+			break;
+		case telephony::UnslottedDropEnd::Refused:
+			ESP_LOGW(TAG, "911/933 leg %s that got no call slot: 3CX has nothing to drop (status=%d) (#949)", r.item.leg, r.status);
+			break;
+		case telephony::UnslottedDropEnd::Removed:
+			ESP_LOGI(TAG, "911/933 leg %s that got no call slot: 3CX removed it (#949)", r.item.leg);
+			break;
+		case telephony::UnslottedDropEnd::GaveUp:
+			ESP_LOGE(TAG, "911/933 leg %s that got no call slot: no answer to %d drop attempts, it may still be up on 3CX (#949)",
+			         r.item.leg, r.item.attempts);
+			break;
+		case telephony::UnslottedDropEnd::Retry:
+			ESP_LOGW(TAG, "911/933 leg %s that got no call slot: drop attempt %d failed (status=%d), will retry (#949)",
+			         r.item.leg, r.item.attempts, r.status);
+			return;   // tick() wakes the next attempt
+	}
+	if (_unslottedDrops.pending() > 0) (void)wakeSweep();   // another leg: do not wait for the tick
 }
 
 bool TelephonyAnchorClient::answerCall(const std::string& participantId)
@@ -1323,7 +1411,15 @@ bool TelephonyAnchorClient::fetchToken(telephony::TokenLane lane, bool waitForAr
 						const char* wsHeaders = telephony::wsAuthHeaderInPlace(lease.data(), lease.capacity(), tokenStr);
 						if (wsHeaders)
 						{
-							esp_websocket_client_set_headers(ws, wsHeaders);
+							// #1035: refused while the socket is retrying after a server close, and every
+							// retry then sends the header the client already had. If 3CX has revoked that
+							// token, no retry connects until the anchor restarts: say so.
+							const esp_err_t hdrErr = esp_websocket_client_set_headers(ws, wsHeaders);
+							if (hdrErr != ESP_OK)
+							{
+								ESP_LOGW(TAG, "WebSocket Authorization header not refreshed (%s): a reconnect "
+									"sends the previous token (#1035)", esp_err_to_name(hdrErr));
+							}
 						}
 						else
 						{
@@ -1513,6 +1609,9 @@ bool TelephonyAnchorClient::connectWs()
 	wsCfg.pingpong_timeout_sec = 20;
 	wsCfg.keep_alive_enable    = true;
 	wsCfg.reconnect_timeout_ms = 5000;
+	// #1035: without this a server close frame ends the WS task for good: the auto-reconnect covers only
+	// transport errors. With it the client retries after reconnect_timeout_ms, as it does after a drop.
+	wsCfg.enable_close_reconnect = true;
 	wsCfg.network_timeout_ms   = 10000;
 
 	// #1162: both 4096 B buffers come from PSRAM, not internal DRAM (see psram::MallocScope).
@@ -1539,6 +1638,7 @@ bool TelephonyAnchorClient::connectWs()
 		_wsClient = wsClient;
 	}
 
+	(void)_wsClose.noteUp();   // #1035: a new client starts with no close behind it
 	err = esp_websocket_client_start(wsClient);
 	if (err != ESP_OK)
 	{
@@ -1899,8 +1999,9 @@ std::string TelephonyAnchorClient::reconcileParticipantId()
 // Status of one specific leg, read from the participant LIST (GET /callcontrol/{dn}/participants
 // then find id). This is the controllable-scope read Telephony honours, unlike GET .../participants/{id}
 // which 403s for a leg this DN does not directly control (issue #40). "" if the leg isn't listed.
-std::string TelephonyAnchorClient::getLegStatus(const std::string& legId, bool sosLane)
+std::string TelephonyAnchorClient::getLegStatus(const std::string& legId, bool sosLane, telephony::LegRead* readOut)
 {
+	if (readOut) *readOut = telephony::LegRead::Failed;
 	if (legId.empty()) return "";
 	std::string url;
 	{
@@ -1929,11 +2030,13 @@ std::string TelephonyAnchorClient::getLegStatus(const std::string& legId, bool s
 		else if (cJSON_IsNumber(id))               snprintf(idbuf, sizeof(idbuf), "%d", id->valueint);
 		if (legId == idbuf)
 		{
+			if (readOut) *readOut = telephony::LegRead::Listed;
 			cJSON* st = cJSON_GetObjectItem(elem, "status");
 			if (cJSON_IsString(st) && st->valuestring) return std::string(st->valuestring);
 			return "";
 		}
 	}
+	if (readOut) *readOut = telephony::LegRead::Absent;
 	return "";   // leg not on the DN (gone, or an id we don't own)
 }
 
@@ -1981,6 +2084,30 @@ static std::string legIdOf(cJSON* elem)
 	if (cJSON_IsString(id) && id->valuestring && id->valuestring[0]) return std::string(id->valuestring);
 	if (cJSON_IsNumber(id)) { char b[24]; snprintf(b, sizeof(b), "%d", id->valueint); return std::string(b); }
 	return "";
+}
+
+// #1102: one entry of the sweep's list read that is not under our direct control: may it be the leg the armed 911/933
+// left on 3CX? Not when a slot holds it, as its own leg or as the far leg recorded at Answered: that is a live call. Only noted, for the sweep's report. Runs after the read, on tel_sweep. noinline keeps its strings off
+// resolveOutboundLeg's frame, which is under the TLS connect the stack gate sizes tel_sweep by.
+__attribute__((noinline))
+void TelephonyAnchorClient::noteUncontrolledLeg(const cJSON* elem, telephony::DirectControlField dc)
+{
+	const std::string id = legIdOf(const_cast<cJSON*>(elem));
+	const cJSON* dn  = cJSON_GetObjectItem(elem, "party_dn");
+	const cJSON* cid = cJSON_GetObjectItem(elem, "party_caller_id");
+	telephony::ListedLeg leg;
+	leg.dc = dc;
+	leg.id = id;
+	if (cJSON_IsString(dn) && dn->valuestring) leg.partyDn = dn->valuestring;
+	if (cJSON_IsString(cid) && cid->valuestring) leg.partyCid = cid->valuestring;
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		const auto& arm = _uncontrolledOrphan.arm();
+		leg.slotClaimed = telephony::removeTargetSlot(_calls, id) >= 0;   // own leg or far leg
+		leg.oursAlready = _droppedLegs.contains(id) || _ownLegs.holds(id, esp_timer_get_time(), _wsSeq);
+		leg.seen        = _pendingSeen.seenIn(id, arm.postSeq, arm.armSeq);
+	}
+	_uncontrolledOrphan.note(leg);
 }
 
 // Resolve the leg WE control for an outbound makecall. This is the only id Telephony lets us
@@ -2057,6 +2184,7 @@ std::string TelephonyAnchorClient::resolveOutboundLeg(const std::string& makecal
 	if (!root) return "";
 	CJsonDeleter deleter{root};
 	if (!cJSON_IsArray(root)) return "";
+	if (fresh) _uncontrolledOrphan.newList();   // #1102: fresh is the sweep's read
 
 	std::string firstControllable;   // any direct_control:true leg (own-leg fallback)
 	std::string ownPartyDnLeg;       // the first of them whose party_dn is our source DN (see the capture note above)
@@ -2080,6 +2208,7 @@ std::string TelephonyAnchorClient::resolveOutboundLeg(const std::string& makecal
 			    : !cJSON_IsBool(dc) ? telephony::DirectControlField::NotBool
 			    : cJSON_IsTrue(dc) ? telephony::DirectControlField::True
 			    : telephony::DirectControlField::False;
+		if (fresh && dcField != telephony::DirectControlField::True) noteUncontrolledLeg(elem, dcField);   // #1102
 		const std::string id = dcField == telephony::DirectControlField::True ? legIdOf(elem) : std::string();
 		// #100: skip a leg already claimed by another concurrent call's slot. Without this, two
 		// simultaneous originations (whose makecall responses lacked a distinct result.id) both
@@ -2256,6 +2385,9 @@ void TelephonyAnchorClient::tick()
 		}
 	}
 
+	// #949: a 911/933 leg is still waiting for its drop: one attempt per wake. An atomic read when there is none.
+	if (_unslottedDrops.pending() > 0) (void)wakeSweep();
+
 	// ── #107: idle TLS re-warm heartbeat ─────────────────────────────────────────
 	// Keep the persistent POST media TLS session warm DURING IDLE so even the first call
 	// after a long quiet stretch resumes (~1 RTT) instead of paying the S3's ~1s software-
@@ -2400,6 +2532,7 @@ void TelephonyAnchorClient::sweepTaskTrampoline(void* arg)
 	{
 		xTaskNotifyWait(0, UINT32_MAX, nullptr, portMAX_DELAY);
 		self->orphanSweepBody();
+		self->unslottedDropBody();   // #949: one leg per pass, so an armed sweep waits for one attempt at most
 	}
 }
 
@@ -2496,6 +2629,7 @@ void TelephonyAnchorClient::orphanSweepBody()
 		std::lock_guard<std::mutex> lock(_mutex);
 		if (!_orphanArm.take(arm)) return;
 	}
+	_uncontrolledOrphan.begin(arm);   // #1102
 	const uint64_t postSeq = arm.postSeq;
 	const uint64_t armSeq = arm.armSeq;
 	const int64_t armedUs = arm.armedUs;
@@ -2583,6 +2717,7 @@ void TelephonyAnchorClient::orphanSweepBody()
 		ESP_LOGE(TAG, "orphan sweep: out of memory, ended (#977)");
 	}
 
+	r.end = _uncontrolledOrphan.endFor(r.end);   // #1102: a leg was listed after all, one we may not drop
 	_orphanWitness.noteEnd(r.end);
 	if (r.end == telephony::OrphanSweepEnd::Dropped)
 	{
@@ -2592,6 +2727,11 @@ void TelephonyAnchorClient::orphanSweepBody()
 	{
 		ESP_LOGE(TAG, "orphan sweep: ended after %d read(s) without dropping (drop failed or more than one candidate), "
 			"leg '%s': a call may still be on 3CX (#977)", r.reads, r.leg.c_str());
+	}
+	else if (r.end == telephony::OrphanSweepEnd::NotControllable)
+	{
+		ESP_LOGE(TAG, "orphan sweep: ended after %d read(s), not dropped: leg %s, not under our direct control, may be the one "
+			"the refused 911/933 left on 3CX, or a live 911: check it against the live calls before ending it (#1102)", r.reads, _uncontrolledOrphan.leg());
 	}
 	else
 	{
@@ -3324,6 +3464,40 @@ bool TelephonyAnchorClient::enqueueWsWork(WsWorkItem* item)
 	return true;
 }
 
+void TelephonyAnchorClient::recheckUnansweredCalls()
+{
+	std::string legs[POCKETDIAL_MAX_ANCHOR_CALLS];
+	std::size_t claimed = 0;
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		claimed = telephony::claimUnansweredOutbound(_calls, legs);
+	}
+	for (std::size_t i = 0; i < claimed; ++i)
+	{
+		// placement new(nothrow) returns an initialized pointer; cppcheck misparses it.
+		// cppcheck-suppress legacyUninitvar
+		auto* item = new (std::nothrow) WsWorkItem{};
+		if (item)
+		{
+			item->kind       = WsWork::Upset;
+			item->controlLeg = legs[i];
+			item->partId     = legs[i];
+		}
+		if (enqueueWsWork(item))   // frees the item when it is not queued
+		{
+			ESP_LOGI(TAG, "Control channel is back: re-checking unanswered leg %s (#1035)", legs[i].c_str());
+			continue;
+		}
+		ESP_LOGE(TAG, "Control channel is back: re-check of unanswered leg %s not queued (#1035)", legs[i].c_str());
+		std::lock_guard<std::mutex> lock(_mutex);
+		if (CallSlot* s = slotForLocked(legs[i]))
+		{
+			s->upsetInFlight.store(false, std::memory_order_release);
+			s->upsetPending.store(false, std::memory_order_release);
+		}
+	}
+}
+
 void TelephonyAnchorClient::wsWorkerTrampoline(void* arg)
 {
 	auto* self = static_cast<TelephonyAnchorClient*>(arg);
@@ -3352,6 +3526,38 @@ void TelephonyAnchorClient::runWsWorker()
 	}
 }
 
+// #949: the number of a call that was announced without one. The engine keeps it for the call record and *69:
+// a PSAP callback nobody answered must leave a number to ring back.
+__attribute__((noinline))
+void TelephonyAnchorClient::reportCallerAfterRing(const std::string& leg, const std::string& caller, const EventCallback& evCb)
+{
+	if (caller.empty())
+	{
+		ESP_LOGW(TAG, "Inbound %s: no caller number to be had after the ring (#949)", leg.c_str());
+		return;
+	}
+	if (evCb)
+	{
+		CallEvent ev{CallEvent::CallerLearned, leg, "", caller};
+		evCb(ev);
+	}
+}
+
+// A ringing 911/933 leg 3CX had listed is off its list for good and its Remove never came (the control socket was
+// down, #1035). Do what the Remove would have: free the slot and tell the engine, which answers the caller 503 and
+// reports NOT ROUTED (#880), so the caller can dial again instead of hearing ringback for a dead call.
+__attribute__((noinline))
+void TelephonyAnchorClient::endVanishedLeg(const std::string& leg, const EventCallback& evCb)
+{
+	ESP_LOGE(TAG, "911/933 leg %s is no longer listed by 3CX and its Remove never came: ending the call (#1035)", leg.c_str());
+	stopMediaStreams(leg);
+	if (evCb)
+	{
+		CallEvent ev{CallEvent::Dropped, leg, "", ""};
+		evCb(ev);
+	}
+}
+
 // The blocking body, lifted verbatim from the old inline handler so behaviour is unchanged —
 // only the EXECUTION CONTEXT moved off the WS event task (#43).
 void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
@@ -3373,10 +3579,15 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 		// tearingDown gate); freeSlotLocked also clears its inboundSignaledPartId so a recycled partId
 		// can re-announce next time.
 		std::string dropLeg;
+		unsigned farUnknown = 0;       // #1101: active slots this unmatched Remove could belong to
+		uint32_t farUnknownTotal = 0;
 		{
 			std::lock_guard<std::mutex> lock(_mutex);
 			const int i = telephony::removeTargetSlot(_calls, w.partId);
 			if (i >= 0) dropLeg = _calls[i].participantId;
+			else farUnknown = telephony::slotsWithoutFarLeg(_calls);
+			if (farUnknown > 0) ++_removesFarUnknown;
+			farUnknownTotal = _removesFarUnknown;
 		}
 		if (!dropLeg.empty())
 		{
@@ -3396,7 +3607,11 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			// over. Report it anyway: RequestsHandler's Dropped handler matches on
 			// the session's participant id, so an already-ended call (or a far-leg
 			// id) matches nothing and this is a no-op; a live one gets its BYE.
-			ESP_LOGW(TAG, "WS Remove for %s matched no slot -- reporting Dropped anyway", w.partId.c_str());
+			// #1101: a far-end hangup naming only a far leg we never recorded also lands
+			// here, and that call stays up. The counts make it visible in the log.
+			ESP_LOGW(TAG, "WS Remove for %s matched no slot -- reporting Dropped anyway "
+				"(active calls with no far leg recorded: %u, such Removes since boot: %u)",
+				w.partId.c_str(), farUnknown, static_cast<unsigned>(farUnknownTotal));
 			if (evCb)
 			{
 				CallEvent ev{CallEvent::Dropped, w.partId, "", ""};
@@ -3424,6 +3639,7 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 	// call, while still catching a Dialing->Connected transition that arrives mid-check (a blanket
 	// drop-the-repeat gate would silently lose that transition instead).
 	std::string controlLeg = w.controlLeg;
+	telephony::LegAbsence absence;   // #1035: of this 911/933 leg, over the passes below
 	for (;;)
 	{
 		bool outbound = false;
@@ -3444,6 +3660,7 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			// (MediaBridge), so Telephony just sees an idle stream meanwhile. answerCall() opens media when a
 			// local handset answers, so there is exactly one inbound media starter and no race here.
 			bool announce = false;
+			bool callerOwed = false;   // #949: announced without a number, look it up after the ring
 			bool ownLeg = false;
 			WitnessTick ownTick;
 			int ownNin = 0;
@@ -3473,8 +3690,14 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 				// Caller ID: the WS event's attached_data is often null on a route point, so fall
 				// back to the participant resource (party_caller_id/name) for a real number/name
 				// instead of the generic "PSTN" label. Blocking GET — fine on this worker task.
-				std::string caller = w.callerId;
-				if (caller.empty()) caller = getParticipantCaller(controlLeg);
+				// #949 (Rule 5): not while a PSAP callback may arrive. The ring waits on that GET, and
+				// on _statusMutex behind any other one, for a label only.
+				const bool mayBeCallback = _emergencyDial.open(std::chrono::steady_clock::now());
+				const std::string caller = telephony::inboundCallerForRing(w.callerId, mayBeCallback,
+					[&] { return getParticipantCaller(controlLeg); });
+				callerOwed = caller.empty() && mayBeCallback;
+				if (callerOwed)
+					ESP_LOGI(TAG, "Inbound %s: ringing before the caller lookup, 911/933 dialed recently (#949)", controlLeg.c_str());
 				ESP_LOGI(TAG, "Inbound call on DN %s: participant %s caller '%s'",
 				         _sourceDn.c_str(), controlLeg.c_str(), caller.c_str());
 				if (evCb)
@@ -3495,6 +3718,9 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			{
 				startMediaStreams(controlLeg);
 			}
+			// #949: the lookup the ring did not wait for. It holds this worker no longer than the one
+			// above does, and is called from here so its TLS runs no deeper on the stack than that one.
+			if (callerOwed) reportCallerAfterRing(controlLeg, getParticipantCaller(controlLeg), evCb);
 		}
 		else
 		{
@@ -3506,12 +3732,14 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 			// transition.
 			bool fullyUp = false;
 			bool emergency = false;   // #949: this slot is a 911/933 (makeCall stored its number)
+			bool listedBefore = false;   // 3CX has listed this leg as dialing
 			{
 				std::lock_guard<std::mutex> lock(_mutex);
 				CallSlot* s = slotForLocked(controlLeg);
 				fullyUp = s && s->postLive.load(std::memory_order_acquire) &&
 				          s->outboundAnswered.load(std::memory_order_acquire);
 				emergency = s && s->emergency.load(std::memory_order_acquire) != 0;
+				listedBefore = s && s->ringing.load(std::memory_order_acquire);
 			}
 
 			if (!fullyUp)
@@ -3520,9 +3748,12 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 				// getParticipantStatus(id) which 403s for a non-controlled leg (issue #40).
 				// #949 (Rule 5): a 911/933 slot reads on the sos lane (never _statusMutex), a few
 				// short re-asks if its claim is held; "" there is UNKNOWN, see outboundStep().
+				telephony::LegRead lastRead = telephony::LegRead::Failed;
 				std::string statusStr = telephony::readOutboundLegStatus(emergency,
-					[&](bool sosLane) { return getLegStatus(controlLeg, sosLane); }, sosPause);
-				const telephony::OutboundStep step = telephony::outboundStep(statusStr, emergency);
+					[&](bool sosLane) { return getLegStatus(controlLeg, sosLane, &lastRead); }, sosPause, &lastRead);
+				absence.note(lastRead, esp_timer_get_time());
+				const telephony::OutboundStep step =
+					telephony::outboundStep(statusStr, emergency, absence.gone(listedBefore));
 				ESP_LOGI(TAG, "Upset %s -> control leg %s status '%s'", w.partId.c_str(), controlLeg.c_str(), statusStr.c_str());
 
 				// Helper to read THIS slot's postLive (slot pointer stays valid — fixed array — but
@@ -3572,13 +3803,20 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 						stopMediaStreams(controlLeg);
 					}
 				}
+				else if (step == telephony::OutboundStep::Gone)
+				{
+					endVanishedLeg(controlLeg, evCb);
+				}
 				else if (step == telephony::OutboundStep::Unknown)
 				{
 					// #949: no answer to "is the 911 leg Connected?" (claim held or GET failed). Not
 					// answered, and not dialing either: no ringing mark, no pre-warm. Ask again soon,
-					// through the single-flight loop, until the slot is answered or freed.
+					// through the single-flight loop, until the slot is answered or freed. A leg that
+					// was listed and now is not has not answered: less often, the lane is every 911/933's.
+					const bool vanished = listedBefore && lastRead == telephony::LegRead::Absent;
+					const int reaskMs = vanished ? telephony::kLegAbsentReaskMs : telephony::kEmergencyReaskMs;
 					ESP_LOGW(TAG, "Upset %s -> emergency leg %s status unknown, re-asking in %d ms (#949)",
-					         w.partId.c_str(), controlLeg.c_str(), telephony::kEmergencyReaskMs);
+					         w.partId.c_str(), controlLeg.c_str(), reaskMs);
 					if (_running.load(std::memory_order_acquire))
 					{
 						{
@@ -3586,7 +3824,7 @@ void TelephonyAnchorClient::processWsWork(const WsWorkItem& w)
 							CallSlot* us = slotForLocked(controlLeg);
 							if (us) us->upsetPending.store(true, std::memory_order_release);
 						}
-						vTaskDelay(pdMS_TO_TICKS(telephony::kEmergencyReaskMs));
+						vTaskDelay(pdMS_TO_TICKS(reaskMs));
 					}
 				}
 				else
@@ -3700,11 +3938,29 @@ void TelephonyAnchorClient::handleWsEvent(int32_t eventId, void* eventData)
 	switch (eventId)
 	{
 		case WEBSOCKET_EVENT_CONNECTED:
-			ESP_LOGI(TAG, "Control channel: Websocket connected");
+		{
+			const bool afterClose = _wsClose.noteUp();   // #1035: not in the log call, which may compile out
+			ESP_LOGI(TAG, "Control channel: Websocket connected%s", afterClose ? " again after a server close" : "");
 			_connected.store(true, std::memory_order_release);
+			if (afterClose) recheckUnansweredCalls();
+			break;
+		}
+
+		// #1035: the server ended the socket with a close frame. The client retries by itself
+		// (enable_close_reconnect in connectWs()). _connected stays true so a 911/933 is still placed, and an
+		// answered call keeps its media (both HTTP). Until the socket is back no answer, remote hang-up or
+		// inbound call is seen: see telephony::ControlWsClose.
+		case WEBSOCKET_EVENT_CLOSED:
+			ESP_LOGW(TAG, "Control channel: Websocket closed by the server, reconnecting");
+			_wsClose.noteClosed();
 			break;
 
 		case WEBSOCKET_EVENT_DISCONNECTED:
+			if (!_wsClose.isLoss())   // #1035
+			{
+				ESP_LOGW(TAG, "Control channel: reconnect after a server close failed, retrying");
+				break;
+			}
 			ESP_LOGW(TAG, "Control channel: Websocket disconnected");
 			_connected.store(false, std::memory_order_release);
 			{
@@ -3723,7 +3979,7 @@ void TelephonyAnchorClient::handleWsEvent(int32_t eventId, void* eventData)
 		// (DISCONNECTED fires once; ERROR fires every 5 s after, forever, once the token
 		// is stale). Same check as DISCONNECTED, for the same reason.
 		case WEBSOCKET_EVENT_ERROR:
-			requestRestartIfTokenStale();   // #336
+			if (_wsClose.isLoss()) requestRestartIfTokenStale();   // #336, #1035
 			break;
 
 		case WEBSOCKET_EVENT_DATA:

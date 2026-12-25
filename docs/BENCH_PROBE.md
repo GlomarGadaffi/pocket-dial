@@ -436,7 +436,7 @@ the moment the **total** last set a new high. Everything is bytes except `conns`
 
 | Consumer | What is counted, and where |
 |---|---|
-| `taskStack` | `HttpServer::kHttpConnStackBytes` (4096) for every connection thread from just before `std::thread` is created until its lambda ends (`acceptLoop()`). |
+| `taskStack` | `HttpServer::kHttpConnStackBytes` (4608) for every connection thread from just before `std::thread` is created until its lambda ends (`acceptLoop()`). |
 | `reqBuf` | The 4096 B read buffer of `handleClient()`, while that request is in flight, if it is in internal RAM. A connection slot's buffer in PSRAM (#410: the normal case on a PSRAM board) counts 0; a slot that spilled into internal RAM, or the per-request heap buffer a slot without one falls back to, counts 4096. |
 | `reqRaw` | The `std::string raw` copy of the request, by capacity, after each `append` (a small string lives inside the object and counts 0). |
 | `reqParsed` | The heap capacity of the parsed `HttpRequest` strings. `body` is a second copy of the request body. |
@@ -468,7 +468,7 @@ is a gauge of the values sampled (n of them), not a hold that was added up. They
 | Member | What it reads | Device or host |
 |---|---|---|
 | `heap.free`, `heap.largest` | `heap_caps_get_free_size()` and `heap_caps_get_largest_free_block()`, both `MALLOC_CAP_INTERNAL \| MALLOC_CAP_8BIT`, sampled by the accept thread 50 times a second, when a connection thread has been created, when one ends and at every `/api/status` read (beside the route's other heap figures). `largest.min` is the fragmentation floor that the point reading `largestFreeBlockInternal` cannot show. `free.min` is never below `minFreeHeapInternal`, which IDF tracks continuously. | device; host `n` is 0 |
-| `connCreate` | Internal bytes the heap lost across creating one connection thread: free before minus free after `std::thread`, in the accept thread. That is the stack **plus** the TCB, the pthread and `std::thread` state: `taskStack` counts only `kHttpConnStackBytes`. Allocations other tasks make in that instant are included, so `min` is the best estimate; `min - 4096` is what `taskStack` misses per connection. | device |
+| `connCreate` | Internal bytes the heap lost across creating one connection thread: free before minus free after `std::thread`, in the accept thread. That is the stack **plus** the TCB, the pthread and `std::thread` state: `taskStack` counts only `kHttpConnStackBytes`. Allocations other tasks make in that instant are included, so `min` is the best estimate; `min - 4608` is what `taskStack` misses per connection. | device |
 | `tasks` | `uxTaskGetNumberOfTasks()`, sampled with the heap. | device |
 | `tcp.pcbs`, `tcp.httpPcbs` | Active TCP control blocks, all and on the HTTP port. | device |
 | `tcp.queuedBytes`, `tcp.httpQueuedBytes` | The bytes written to sockets and not yet acknowledged: the sum over pcbs of `TCP_SND_BUF - snd_buf`, all and on the HTTP port. A send **copies** the response into heap pbufs and keeps them until the peer acknowledges, whatever the source buffer's region. Read on the lwIP thread (`tcpip_api_call`) by the accept thread, 50 times a second. Needs no lwIP statistics. | device |
@@ -481,7 +481,7 @@ Notes on reading them:
   the true peak of the queues. A page load keeps the queues full for far longer than that; a short
   burst can be missed.
 - The samples are taken on the **accept thread** (8 KB stack), never on a connection thread: some routes
-  are down to about 470 B of the `http_conn` thread's 4096 B stack (#405) and the lwIP call needs more
+  are down to about 470 B of the `http_conn` thread's stack (#405, measured at 4096 B) and the lwIP call needs more
   than that. The accept loop's `select()` wait is 20 ms instead of 250 ms in this image to give the
   sampling rate; a status read shows what was sampled at most 20 ms before.
 - Not in `memp`: `PBUF_RAM`, i.e. every TCP send segment, which `MEM_LIBC_MALLOC` takes straight from
@@ -515,8 +515,8 @@ instants:
      them held it.
    - `total.hwm` well short: the difference is in the list below, and `spawnFailures` says whether
      the floor was hit.
-5. Per consumer: `taskStack.hwm / 4096` is the peak connection threads, and each live connection
-   costs at least `4096` (the stack), plus `4096` for a read buffer that is in internal RAM
+5. Per consumer: `taskStack.hwm / 4608` is the peak connection threads, and each live connection
+   costs at least `4608` (the stack), plus `4096` for a read buffer that is in internal RAM
    (`reqBuf` row), before any request text. With read buffers in internal RAM and the old cap of 4
    (before #981), that was 4 x `4096 + 4096` = 32768 B, more than the 31567 B low-water mark at the
    first read in #947. At the cap of 3 it is 3 x 8192 = 24576 B. That is arithmetic from the code, a
@@ -537,7 +537,7 @@ header room and `tcp_seg` around it: about 1.06 B of heap per queued byte, 6.1 K
 The dashboard document is sent in place from flash but still goes through that queue at the pace
 the peer acknowledges, so the dashboard load can hold three full queues at once for the whole load:
 3 x 6.1 = about 18 KB at the peak. At the old cap of 4 the same arithmetic gave 4 x 6.1 = about 24 KB,
-close to the unaccounted share. Each connection also costs what `connCreate` reads beyond its 4096 B stack
+close to the unaccounted share. Each connection also costs what `connCreate` reads beyond its 4608 B stack
 (the TCB and pthread state) and about 0.7 KB of
 `tcp_pcb`, `netconn`, mailbox and semaphore (the `memp` rows size the pools).
 
@@ -557,7 +557,7 @@ connections per source address (`kMaxConcurrentConnections` and `kMaxConnections
 ### What it cannot see
 
 - The task control block, the `esp_pthread` entry and the `std::thread` state of every connection,
-  one by one. Together they are `connCreate.min - 4096` per connection.
+  one by one. Together they are `connCreate.min - 4608` per connection.
 - Stacks and TCBs of finished threads. A FreeRTOS task frees them when the idle task reaps it,
   after `taskStack.now` has already dropped, so under load internal DRAM can stay low while the
   counters read zero.

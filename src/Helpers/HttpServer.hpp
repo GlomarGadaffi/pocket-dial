@@ -69,10 +69,14 @@ public:
 	// and streams the multi-MB OTA/MoH uploads in chunks rather than buffering.
 	// stackHwm_http_conn on /api/status reports the measured high-water mark so
 	// this number stays evidence-backed rather than an estimate.
-	static constexpr unsigned kHttpConnStackBytes = 4096;
+	//
+	// It said 4096 was too little: POST /api/phones/remove on a phone in a parked call left
+	// 232 bytes on .244 (2026-12-25), under the 512 the stack gate asks for. 4608 still
+	// leaves 3 KB of that 7924 B block, and costs 512 B more for each of the few connections.
+	static constexpr unsigned kHttpConnStackBytes = 4608;
 	// Issue #405: the route that produced the stackHwm_http_conn minimum is
 	// reported beside it as httpConnWorstRoute. Each connection thread keeps its
-	// label in a buffer this big on its own stack (about 40 of the 4096 bytes).
+	// label in a buffer this big on its own stack (about 40 of its bytes).
 	static constexpr size_t kRouteLabelBytes = 40;
 	// Writes a route CLASS ("GET /api/status", "POST /api/coredump", "provisioning",
 	// "other") into out[cap], NUL-terminated and truncated to fit. Never the raw
@@ -92,7 +96,7 @@ public:
 	// interface down for the duration, which on a PBX means live call
 	// signalling and audio.
 	//
-	// 3, down from 4 (#410, #328). A live connection holds a 4096 B stack, a TCB
+	// 3, down from 4 (#410, #328). A live connection holds a 4608 B stack, a TCB
 	// and a TCP send queue of up to 5760 B (a send copies into heap pbufs) in
 	// internal DRAM, and with four the .244 bench (the DRAM accounting image) read
 	// minFreeHeapInternal at 4.5 KB under the dashboard load. The 4th concurrent
@@ -226,6 +230,8 @@ public:
 	// smaller buffer capacity (<= kStatusBufBytes) so the refusal path is testable.
 	void sendApiStatusForTest(int sock, bool authenticated) { sendApiStatus(sock, authenticated); }
 	void setStatusCapForTest(size_t cap) { _statusCap = cap; }
+	// #1033: mark every response buffer in use, or free, so a test can drive the 503.
+	void setStatusBufsBusyForTest(bool busy) { for (auto& b : _statusBufBusy) b.store(busy, std::memory_order_release); }
 	// #410 done-when 4 (route allocation gate): run one whole request ON THE
 	// CALLING THREAD, and call `mark` once the request is read and parsed, just
 	// before the route table. The gate counts route (dispatch + response)
@@ -404,6 +410,23 @@ private:
 	// #410/#630: take a free /api/status output buffer (sets `busy`, which the
 	// caller must clear once the send has finished), or nullptr if none is free.
 	char* leaseStatusBuf(std::atomic<bool>*& busy);
+	// #1033: one such buffer, held until this goes out of scope (after the send).
+	struct StatusLease
+	{
+		StatusLease() = default;
+		StatusLease(const StatusLease&) = delete;
+		StatusLease& operator=(const StatusLease&) = delete;
+		~StatusLease() { if (busy != nullptr) busy->store(false, std::memory_order_release); }
+		std::atomic<bool>* busy = nullptr;
+		char* buf = nullptr;
+	};
+	// Take a buffer for a response. False when none is free: the request has then been
+	// answered with a counted 503, and the caller returns. A route that changes something
+	// and echoes the result leases BEFORE the change, so a 503 always means "not done".
+	bool leaseOrRefuse(int sock, StatusLease& lease);
+	size_t statusCap() const { return _statusCap < kStatusBufBytes ? _statusCap : kStatusBufBytes; }
+	// Send a JSON body written into a lease, or a counted 500 when it did not fit.
+	void sendLeasedJson(int sock, bool full, std::string_view body);
 	// SoftAP security (docs/THREAT_MODEL.md §6 / FEATURE_ROADMAP P0): report and
 	// toggle WPA2 on the standalone AP, and show/rotate its passphrase. Turning
 	// it on is a breaking change for already-associated phones, so it is an
@@ -419,6 +442,9 @@ private:
 	void sendApiRegistrar(int sock);
 	void sendApiRegistrarSet(int sock, const std::string& body);
 	void sendApiRegistrarDevice(int sock, const std::string& body);
+	void sendApiRegistrarForgetLearned(int sock);
+	// The body every registrar response shares, written into `lease`.
+	void sendRegistrarState(int sock, RequestsHandler& handler, const StatusLease& lease);
 	// Issue #826: SIP PnP mode (off/discover/provision) and the phones heard.
 	void sendApiPnp(int sock);
 	void sendApiPnpSet(int sock, const std::string& body);

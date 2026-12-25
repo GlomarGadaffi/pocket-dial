@@ -47,9 +47,10 @@
 // SUBSCRIBE/NOTIFY with the RFC 4235 "dialog" event package). Each slot is a small
 // fixed record in a std::array — no heap. A SUBSCRIBE arriving with every slot in
 // use is answered 503 Service Unavailable (graceful degradation, never a crash).
-// Must stay ≤ POCKETDIAL_MSG_POOL: a single state change can fan one NOTIFY out to
-// every subscriber, and bounding subscriptions by the message-pool depth keeps that
-// burst allocation-free (it also caps the worst-case NOTIFY burst on the wire).
+// Must stay ≤ POCKETDIAL_MSG_POOL (a static_assert below enforces it): a single
+// state change can fan one NOTIFY out to every subscriber, and bounding
+// subscriptions by the message-pool depth keeps that burst allocation-free (it
+// also caps the worst-case NOTIFY burst on the wire).
 // Defined BEFORE POCKETDIAL_MSG_POOL because the pool depth is sized from it.
 #ifndef POCKETDIAL_MAX_SUBSCRIPTIONS
 #define POCKETDIAL_MAX_SUBSCRIPTIONS 16
@@ -80,6 +81,25 @@
 #ifndef POCKETDIAL_MSG_POOL
 #define POCKETDIAL_MSG_POOL (POCKETDIAL_MAX_CLIENTS + POCKETDIAL_MAX_SUBSCRIPTIONS + 4)
 #endif
+
+// #1151: pool slots a BLF/MWI NOTIFY burst may never take, whatever the pool depth
+// (the one NOTIFY that answers a SUBSCRIBE is not a burst and draws as usual). A
+// call pins its INVITE's slot for as long as it is up, so on a small pool a NOTIFY
+// burst on top of that could take every slot left, and the next INVITE off the
+// wire -- a 911 among them -- would be dropped until the phone retransmits. Three
+// is that INVITE, its 180 and its 200. A NOTIFY that would dip into them waits for
+// a later pass (BlfSubscriptions::refresh). Not four: with SIP_CONSTRAINED's 8
+// slots and all 4 sessions up, a reserve of four would freeze every lamp.
+#ifndef POCKETDIAL_MSG_POOL_RESERVE
+#define POCKETDIAL_MSG_POOL_RESERVE 3
+#endif
+
+static_assert(POCKETDIAL_MAX_SUBSCRIPTIONS <= POCKETDIAL_MSG_POOL,
+    "POCKETDIAL_MAX_SUBSCRIPTIONS must not exceed POCKETDIAL_MSG_POOL: one state change"
+    " NOTIFYs every subscriber (#1151)");
+static_assert(POCKETDIAL_MSG_POOL_RESERVE >= 3 &&
+    POCKETDIAL_MSG_POOL_RESERVE + POCKETDIAL_MAX_SESSIONS < POCKETDIAL_MSG_POOL,
+    "POCKETDIAL_MSG_POOL must hold every session's INVITE, the reserve and one NOTIFY (#1151)");
 
 // #838: header-line buffer bytes one pooled SipMessage keeps between messages
 // (SipLimits::kMaxKeptLineBytes). It bounds the line buffers only: the two

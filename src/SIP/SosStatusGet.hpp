@@ -383,6 +383,11 @@ inline UnreadOutcome unreadOutcome(bool legFound)
 //   One candidate is dropped. Two or more are not: a list pick can be an unrelated inbound leg, a PSAP
 //   callback among them, and dropping that is worse than leaving a leg up. Nothing in the list tells the
 //   two apart (classifyListLeg), so the sweep does not guess.
+//
+//   A leg 3CX lists without direct_control true is never a candidate (audit #76), and the one bench capture of
+//   our own outbound leg reads direct_control = false. So the orphan itself may be such a leg. It is not dropped:
+//   the far leg of another handset's live 911 has the same field, and a drop there would end that call. It is
+//   reported instead (UncontrolledOrphanWatch), so it is not left on 3CX with a log that says none was listed.
 
 inline constexpr int64_t kOrphanSweepWindowUs = kUnreadAdoptWindowUs;
 inline constexpr int     kOrphanSweepPollMs   = kUnreadAdoptPollMs;
@@ -483,7 +488,7 @@ private:
 	std::size_t _next = 0;
 };
 
-enum class OrphanSweepEnd : uint8_t { Dropped, DropFailed, GaveUp, Ambiguous, Stopped, TooLate, NoCandidate, UnslottedLiveEmergency };
+enum class OrphanSweepEnd : uint8_t { Dropped, DropFailed, GaveUp, Ambiguous, Stopped, TooLate, NoCandidate, UnslottedLiveEmergency, NotControllable };
 
 // One sweep read: the leg resolveOutboundLeg() picked ("" when the read failed or listed none) and how many
 // candidates the list held.
@@ -703,6 +708,61 @@ private:
 	Snapshot _s;
 };
 
+// One participant as the sweep's list read saw it. seen is PendingSeenIds::seenIn over (postSeq, armSeq].
+struct ListedLeg
+{
+	DirectControlField dc = DirectControlField::Absent;
+	std::string_view   id;
+	std::string_view   partyDn;
+	std::string_view   partyCid;
+	bool               slotClaimed = false;   // a slot's own leg, or for UncontrolledOrphanWatch its recorded far leg too
+	bool               oursAlready = false;
+	bool               seen        = false;
+};
+
+// #1102: the orphan as a leg the sweep may not act on. It remembers the first leg in the latest list read that
+// may be this 911/933's (first upserted in its window, its remote party the number dialed, no slot's own or far leg,
+// not an earlier call's) but is not under our direct control. A match is not proof: the far leg of another handset's
+// 911 that no slot has recorded yet looks the same. So the report never says to end the leg without a check against
+// the live calls. It decides no drop; it only turns "gave up, no leg" into NotControllable. Used by tel_sweep alone, so it is not synchronised. Fixed storage.
+class UncontrolledOrphanWatch
+{
+public:
+	void begin(const OrphanArmSlot::Snapshot& arm)
+	{
+		_arm    = arm;
+		_leg[0] = '\0';
+	}
+
+	const OrphanArmSlot::Snapshot& arm() const { return _arm; }
+
+	// A list was read and parsed: what an earlier one held no longer counts. A failed read does not call this.
+	void newList() { _leg[0] = '\0'; }
+
+	void note(const ListedLeg& l)
+	{
+		if (_leg[0] != '\0' || l.id.empty() || !l.seen) return;
+		if (classifyListLeg(l.dc, true, false, false) != ListLegVerdict::NotControllable) return;
+		if (l.slotClaimed || l.oursAlready) return;
+		if (!partyIsDestination(_arm.dest, l.partyDn, l.partyCid)) return;
+		const std::size_t n = l.id.size() < kParticipantIdBytes ? l.id.size() : kParticipantIdBytes;
+		std::memcpy(_leg, l.id.data(), n);
+		_leg[n] = '\0';
+	}
+
+	const char* leg() const { return _leg; }
+
+	// How the sweep ended, given what was noted. Every other end already says why nothing was dropped.
+	OrphanSweepEnd endFor(OrphanSweepEnd end) const
+	{
+		return (end == OrphanSweepEnd::GaveUp && _leg[0] != '\0') ? OrphanSweepEnd::NotControllable : end;
+	}
+
+private:
+	OrphanArmSlot::Snapshot _arm;
+	char                    _leg[kParticipantIdBytes + 1] = {};
+};
+
 // One sweep read, with the decisions the ESP arm used to make inline. readList() does the I/O and returns the pick
 // and its candidate count (an empty leg when the read failed or listed none); it may throw std::bad_alloc, which
 // is a failed read. pendingCount() is the client's pending makeCall count, pendingSinceUs() when the oldest began.
@@ -738,7 +798,7 @@ class OrphanSweepWitness
 {
 public:
 	static constexpr uint32_t kLinesPerEnd = 8;
-	static constexpr std::size_t kEnds     = 8;
+	static constexpr std::size_t kEnds     = 9;
 
 	// True when this one wrote a line.
 	bool noteEnd(OrphanSweepEnd end)
@@ -770,6 +830,9 @@ public:
 				break;
 			case OrphanSweepEnd::NoCandidate:
 				PD_WITNESS_W("anchor", "911 orphan sweep: no leg was upserted in the window, nothing to find, no read (#977)");
+				break;
+			case OrphanSweepEnd::NotControllable:
+				PD_WITNESS_W("anchor", "911 orphan sweep: a leg that may be the one left on 3CX is listed but not under our direct control, none dropped (#1102)");
 				break;
 		}
 		return true;
@@ -806,27 +869,62 @@ private:
 inline constexpr int kEmergencyStatusReads = 3;
 inline constexpr int kEmergencyReaskMs = 100;
 
-// read(bool sosLane) returns the leg's status, "" on any failure; pause() sleeps one tick.
+// What one participant-list read said about a leg. Only a clean 200 list can say Absent; a read that
+// did not happen, was refused or did not parse is Failed, which is no evidence about the call.
+enum class LegRead : uint8_t { Failed, Absent, Listed };
+
+// read(bool sosLane) returns the leg's status, "" on any failure; pause() sleeps one tick. last, if
+// given, is what the latest read said: a clean "not listed" is an answer, so it is not re-asked.
 template <class ReadFn, class PauseFn>
-std::string readOutboundLegStatus(bool emergency, ReadFn&& read, PauseFn&& pause)
+std::string readOutboundLegStatus(bool emergency, ReadFn&& read, PauseFn&& pause, const LegRead* last = nullptr)
 {
 	if (!emergency) return read(false);   // unchanged: one read on the shared lane
 	std::string st;
 	for (int i = 0; i < kEmergencyStatusReads; ++i)
 	{
 		st = read(true);
-		if (!st.empty()) break;
+		if (!st.empty() || (last && *last == LegRead::Absent)) break;
 		if (i + 1 < kEmergencyStatusReads) pause();
 	}
 	return st;
 }
 
-enum class OutboundStep : uint8_t { Answered, Dialing, Unknown };
+// How long a 911/933 leg that 3CX had listed must stay off clean lists before it counts as gone, and
+// the wait between those reads. A leg's Remove can be lost while the control socket is down (#1035);
+// without this the worker asks for it, on the lane every 911/933 shares, until the reconcile watchdog
+// frees the slot, and the caller is never told. Several seconds, so one odd list ends no 911.
+inline constexpr int64_t kLegGoneConfirmUs = 5LL * 1000000;
+inline constexpr int kLegAbsentReaskMs = 500;
 
-inline OutboundStep outboundStep(const std::string& status, bool emergency)
+// The clean "not listed" reads of one leg since it was last listed. Used by one worker, no lock.
+class LegAbsence
+{
+public:
+	void note(LegRead r, int64_t nowUs)
+	{
+		if (r == LegRead::Failed) return;   // no evidence either way
+		if (r == LegRead::Listed) { _absent = false; return; }
+		if (!_absent) { _absent = true; _firstUs = nowUs; }
+		_lastUs = nowUs;
+	}
+
+	// listedBefore: 3CX has listed the leg as dialing. One it never listed may only be late in the
+	// list, so it is left to the reconcile watchdog.
+	bool gone(bool listedBefore) const { return listedBefore && _absent && _lastUs - _firstUs >= kLegGoneConfirmUs; }
+
+private:
+	bool    _absent = false;
+	int64_t _firstUs = 0;
+	int64_t _lastUs = 0;
+};
+
+enum class OutboundStep : uint8_t { Answered, Dialing, Unknown, Gone };
+
+// gone (LegAbsence::gone) is for a 911/933 only: the engine's no-answer timer ends an ordinary call.
+inline OutboundStep outboundStep(const std::string& status, bool emergency, bool gone = false)
 {
 	if (status == "Connected") return OutboundStep::Answered;
-	if (status.empty() && emergency) return OutboundStep::Unknown;
+	if (status.empty() && emergency) return gone ? OutboundStep::Gone : OutboundStep::Unknown;
 	return OutboundStep::Dialing;
 }
 

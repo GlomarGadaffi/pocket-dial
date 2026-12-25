@@ -36,6 +36,9 @@
 //     tick task takes it inside RequestsHandler::_mutex (beginDtmfPinVerify,
 //     finishDtmfPinVerify), and the hash is 2.9 s on the S3. Web-side hashes run
 //     one at a time on a second mutex that the SIP side never takes.
+//   * Nor is it held across a credential's NVS write or erase (#986), for the same
+//     reason: the setters and clearCredential() are serialised by a third mutex,
+//     write first, then apply the new credential in memory.
 
 #include <string>
 #include <string_view>

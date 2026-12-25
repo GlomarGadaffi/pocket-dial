@@ -883,7 +883,7 @@ class Gate(unittest.TestCase):
         # (4768 B + 512 > 4096 B in the first run). Nothing in the table loosens it away.
         table = self.checked_in()
         row = [t for t in table["tasks"] if t["name"] == "http_conn"]
-        self.assertEqual([(t["bytes"], t["file"]) for t in row], [(4096, "src/Helpers/HttpServer.cpp")])
+        self.assertEqual([(t["bytes"], t["file"]) for t in row], [(4608, "src/Helpers/HttpServer.cpp")])
         self.assertEqual((table["margin_bytes"], table["frame_ceiling_bytes"]), (512, 1024))
 
     def test_indirect_call_sites_are_reported_per_task_not_silently_zero(self):
@@ -1233,8 +1233,8 @@ class Gate(unittest.TestCase):
                 ("sip_server_task", "main/esp_main.cpp"): 9616,
                 ("sip_server_task", "main/esp_main_display.cpp"): 9632,
                 ("tel_ctl", "main/esp_main_display.cpp"): 12832,
-                ("tel_ctl", "main/esp_main_eth_lan8720.cpp@constrained"): 12112,
-                ("sip_server", "main/esp_main_eth_lan8720.cpp@constrained"): 9264}
+                ("tel_ctl", "main/esp_main_eth_lan8720.cpp@constrained"): 11888,
+                ("sip_server", "main/esp_main_eth_lan8720.cpp@constrained"): 9056}
         for (name, image), cap in want.items():
             with self.subTest(name=name, image=image):
                 rows = kf[name] if isinstance(kf[name], list) else [kf[name]]
@@ -1484,6 +1484,27 @@ class Gate(unittest.TestCase):
             rows = json.load(f)["indirect_allowlist"]
         bare = sorted(k for k, v in rows.items() if not re.search(r"\.\w{1,4}:\d+", v["reason"]))
         self.assertEqual(bare, [], "indirect_allowlist reasons with no file:line")
+
+    def test_checked_in_notifier_rows_charge_the_heavier_call_when_fanout_is_inlined(self):
+        # #1150: notify and notifyDegraded log and then call fanOut, which enqueues. Inlined, both
+        # indirect calls sit in the caller, so its row must charge whichever target is heavier.
+        with open(os.path.join(os.path.dirname(GATE), "task_stacks.json"), encoding="utf-8") as f:
+            rows = json.load(f)["indirect_allowlist"]
+        for fn in ("notify", "notifyDegraded"):
+            key = rf"\bEmergencyNotifier::{fn}\("
+            for enqueue, log in ((800, 50), (50, 800)):
+                with self.subTest(fn=fn, enqueue=enqueue, log=log):
+                    self.put(os.path.join(self.ci, "x.ci"), CI
+                             + node("fn", f"bool EmergencyNotifier::{fn}(int)", 100) + edge("small_task", "fn")
+                             + node("ind", "Indirect Call Placeholder", 0) + edge("fn", "ind", "X.cpp:10:5")
+                             + node("enq", "virtual void RequestsHandler::enqueue(int)", enqueue)
+                             + node("log", "virtual void RequestsHandler::log(int)", log))
+                    self.table["library_defaults"] = {"^Indirect Call Placeholder$": 0}
+                    self.table["indirect_allowlist"] = {key: rows[key]}
+                    self.table["tasks"][0].update(indirect="bounded", bytes=4096)
+                    rc, out = self.run_gate()
+                    self.assertEqual(rc, 0, out)
+                    self.assertRegex(out, r"small: 1100 B")      # 200 + 100 + the heavier 800
 
     def test_a_task_not_marked_bounded_stays_report_only(self):
         self.indirect_fixture(flag=False)

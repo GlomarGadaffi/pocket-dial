@@ -407,6 +407,105 @@ TEST(TelephonyLogic, TokenExpiringSoonTrueWhenLifetimeUnknown)
 	EXPECT_TRUE(tokenIsExpiringSoon(/*now=*/1000, /*obtained=*/500, /*lifetime=*/0, kMargin));
 }
 
+// ── ControlWsClose (issue #1035) ─────────────────────────────────────────────
+// What a control WebSocket event means once the server has ended the socket with a close frame. The
+// wiring into handleWsEvent() is pinned by tests/tools/test_anchor_ws_server_close.py.
+
+TEST(ControlWsClose, ADropOfAConnectedSocketIsALoss)
+{
+	telephony::ControlWsClose ws;
+	EXPECT_TRUE(ws.isLoss()) << "the first connect of a new client that fails";
+	EXPECT_FALSE(ws.noteUp()) << "a first connect does not end a retry";
+	EXPECT_TRUE(ws.isLoss());
+}
+
+TEST(ControlWsClose, EveryFailedRetryAfterAServerCloseIsNotALoss)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	ws.noteClosed();
+	int losses = 0;
+	for (int retry = 0; retry < 100; ++retry) losses += ws.isLoss() ? 1 : 0;
+	EXPECT_EQ(losses, 0) << "a failed retry must not refuse a 911/933 or stop a live one's media";
+}
+
+TEST(ControlWsClose, AReconnectEndsTheRetryOnceAndTheNextDropIsALoss)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	ws.noteClosed();
+	EXPECT_TRUE(ws.noteUp());
+	EXPECT_TRUE(ws.isLoss());
+	EXPECT_FALSE(ws.noteUp()) << "the retry ended with the first connect after the close";
+}
+
+TEST(ControlWsClose, OnlyAReconnectAfterACloseCountsAsAnEndedRetry)
+{
+	telephony::ControlWsClose ws;
+	ws.noteUp();
+	EXPECT_EQ(ws.retriesEnded(), 0u) << "a first connect missed no answer";
+	ws.noteClosed();
+	EXPECT_EQ(ws.retriesEnded(), 0u) << "still down";
+	ws.noteUp();
+	ws.noteUp();
+	EXPECT_EQ(ws.retriesEnded(), 1u);
+}
+
+// What the anchor re-checks once the socket is back. The members are CallSlot's.
+struct RecheckSlot
+{
+	std::string       participantId;
+	std::atomic<bool> outboundActive{false};
+	std::atomic<bool> outboundAnswered{false};
+	std::atomic<bool> upsetInFlight{false};
+	std::atomic<bool> upsetPending{false};
+};
+
+TEST(ClaimUnansweredOutbound, OnlyAnUnansweredOutboundCallIsClaimed)
+{
+	RecheckSlot slots[4];                 // slots[0] is free
+	slots[1].participantId = "1290";      // inbound: a PSAP callback
+	slots[2].participantId = "1275";      // answered
+	slots[2].outboundActive = true;
+	slots[2].outboundAnswered = true;
+	slots[3].participantId = "1301";      // a 911 still ringing when the socket closed
+	slots[3].outboundActive = true;
+	std::string legs[4];
+	ASSERT_EQ(telephony::claimUnansweredOutbound(slots, legs), 1u);
+	EXPECT_EQ(legs[0], "1301");
+	EXPECT_TRUE(slots[3].upsetInFlight);
+	EXPECT_FALSE(slots[3].upsetPending);
+	for (int i = 0; i < 3; ++i) EXPECT_FALSE(slots[i].upsetInFlight) << "slot " << i;
+}
+
+TEST(ClaimUnansweredOutbound, ACallAWorkerIsCheckingIsFlaggedNotQueuedTwice)
+{
+	RecheckSlot slots[2];
+	for (auto& s : slots) s.outboundActive = true;
+	slots[0].participantId = "1301";
+	slots[0].upsetInFlight = true;
+	slots[1].participantId = "1302";
+	std::string legs[2];
+	ASSERT_EQ(telephony::claimUnansweredOutbound(slots, legs), 1u);
+	EXPECT_EQ(legs[0], "1302");
+	EXPECT_TRUE(slots[0].upsetPending) << "the worker must check once more: the answer may be newer than its read";
+	EXPECT_FALSE(slots[1].upsetPending);
+}
+
+TEST(ClaimUnansweredOutbound, EveryUnansweredCallIsClaimedWhenAllSlotsAreInUse)
+{
+	RecheckSlot slots[3];
+	const char* ids[3] = {"1", "2", "3"};
+	for (int i = 0; i < 3; ++i)
+	{
+		slots[i].participantId = ids[i];
+		slots[i].outboundActive = true;
+	}
+	std::string legs[3];
+	ASSERT_EQ(telephony::claimUnansweredOutbound(slots, legs), 3u);
+	for (int i = 0; i < 3; ++i) EXPECT_EQ(legs[i], ids[i]);
+}
+
 // ── httpResponseParsed (issues #349 / #350) ─────────────────────────────────
 // The arithmetic (status > 0) needs no test. What these pin is WHY the boundary
 // sits at zero, so that a later "tidy-up" to >= 0 -- because zero looks like it
@@ -813,6 +912,27 @@ TEST(MakecallLegRemovedAfterCheck, TheLegsEntryOutlivesTheRingAndAllocatesNothin
 // found no leg, makeCall() gave up, and 3CX's leg 509 rang the far end, was
 // answered, and came back as a phantom inbound call.
 
+TEST(UnreadMakecall, ASentRequestWithNoStatusReadIsUnread)
+{
+	EXPECT_TRUE(makecallResponseUnread(/*postOk=*/false, /*requestSent=*/true, -1));
+	EXPECT_TRUE(makecallResponseUnread(false, true, 0));
+}
+
+TEST(UnreadMakecall, ASuccessStatusWhoseBodyReadFailedIsUnread)
+{
+	// 3CX said yes, then the read of the body carrying result.id failed: the call is up.
+	EXPECT_TRUE(makecallResponseUnread(false, true, 200)) << "a call 3CX accepted was failed as declined";
+	EXPECT_TRUE(makecallResponseUnread(false, true, 299));
+}
+
+TEST(UnreadMakecall, ARefusalAnUnsentRequestOrAReadResponseIsNotUnread)
+{
+	for (const int status : {199, 300, 401, 403, 404, 500, 503})
+		EXPECT_FALSE(makecallResponseUnread(false, true, status)) << status;
+	EXPECT_FALSE(makecallResponseUnread(false, /*requestSent=*/false, -1)) << "nothing reached 3CX";
+	EXPECT_FALSE(makecallResponseUnread(/*postOk=*/true, true, 200)) << "the response names the leg";
+}
+
 TEST(UnreadMakecall, ALegTheListShowsIsAdopted)
 {
 	EXPECT_EQ(unreadMakecallStep(/*legListed=*/true, 0), UnreadMakecallStep::Adopt);
@@ -1053,6 +1173,21 @@ TEST(RemoveTarget, ARemoveThatNamesASlotStillEndsThatSlotOnly)
 	EXPECT_EQ(removeTargetSlot(slots, ""), -1) << "an empty id names nobody, not a slot with no far id";
 }
 
+// #1101: the count the unmatched-Remove warning carries. Active slots with no far leg only;
+// a free slot never counts, and the call is still not dropped.
+TEST(RemoveTarget, ActiveSlotsWithNoFarLegAreCountedForTheWarning)
+{
+	RemoveSlot slots[4];
+	EXPECT_EQ(slotsWithoutFarLeg(slots), 0u) << "no call is up";
+	slots[0] = {"1275", "1280", 0, false};   // far leg recorded: its Remove would match
+	slots[1] = {"", "1281", 0, false};       // free, stale far id
+	EXPECT_EQ(slotsWithoutFarLeg(slots), 0u);
+	slots[2] = {"1290", "", 911, false};
+	slots[3] = {"1291", "", 0, true};
+	EXPECT_EQ(slotsWithoutFarLeg(slots), 2u);
+	EXPECT_EQ(removeTargetSlot(slots, kUnknownRemove), -1) << "counting must not end a call";
+}
+
 TEST(RemoveTarget, TheDecisionAllocatesNothing)
 {
 	RemoveSlot slots[4];
@@ -1069,6 +1204,32 @@ TEST(RemoveTarget, TheDecisionAllocatesNothing)
 	EXPECT_EQ(a, 0);
 	EXPECT_EQ(b, -1);
 	EXPECT_EQ(allocs, 0u) << "the WS worker's Remove decision runs after init: no heap";
+}
+
+// #949 item 2: the handsets ring only after the label is settled, so the lookup (a GET behind the
+// shared status lock) must not run at all while the call may be a PSAP calling back.
+TEST(InboundCallerForRing, NoLookupWhileAPsapCallbackMayArrive)
+{
+	int lookups = 0;
+	const std::string label = telephony::inboundCallerForRing("", true, [&] { ++lookups; return std::string("5551234"); });
+	EXPECT_EQ(lookups, 0) << "a possible PSAP callback waited for a display name";
+	EXPECT_EQ(label, "") << "announced with what the event carried; the engine shows PSTN";
+}
+
+TEST(InboundCallerForRing, ControlOutsideTheWindowTheLookupStillNamesTheCaller)
+{
+	int lookups = 0;
+	EXPECT_EQ(telephony::inboundCallerForRing("", false, [&] { ++lookups; return std::string("5551234"); }), "5551234");
+	EXPECT_EQ(lookups, 1);
+}
+
+TEST(InboundCallerForRing, ALabelTheEventCarriedIsUsedAsIsInOrOutOfTheWindow)
+{
+	int lookups = 0;
+	auto lookup = [&] { ++lookups; return std::string("other"); };
+	EXPECT_EQ(telephony::inboundCallerForRing("5559999", true, lookup), "5559999");
+	EXPECT_EQ(telephony::inboundCallerForRing("5559999", false, lookup), "5559999");
+	EXPECT_EQ(lookups, 0);
 }
 
 }  // namespace

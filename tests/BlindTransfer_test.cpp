@@ -1540,6 +1540,7 @@ TEST(BlindTransfer, AnEmergencyCallsProvisionalsStillReachTheCallerDuringAnUnrel
 	const sockaddr_in calleeAddr = addrFor("192.168.33.20");
 	const sockaddr_in xferorAddr = addrFor("192.168.33.40");
 	const sockaddr_in xfereeAddr = addrFor("192.168.33.50");
+	const sockaddr_in targetAddr = addrFor("192.168.33.30");
 	handler.handle(makeRegister("100", "192.168.33.10", "reg-100e"));
 	handler.handle(makeRegister("106", "192.168.33.20", "reg-106e"));
 	handler.handle(makeRegister("108", "192.168.33.40", "reg-108e"));
@@ -1550,7 +1551,16 @@ TEST(BlindTransfer, AnEmergencyCallsProvisionalsStillReachTheCallerDuringAnUnrel
 	connectCall(handler, sent, "xfer-unrelated-1124",
 		"108", xferorAddr, "xtag", sdpBodyFor("10.4.4.4", 40004),
 		"109", xfereeAddr, "ytag", sdpBodyFor("10.5.5.5", 50005));
+	const size_t beforeRefer = sent.size();
 	handler.handle(makeRefer("xfer-unrelated-1124", "108", xferorAddr, "xtag", "109", "ytag", "107"));
+	// #1150: the transfer really started, or the rest of this test proves nothing.
+	size_t invitesToTarget = 0;
+	for (size_t i = beforeRefer; i < sent.size(); ++i)
+	{
+		if (sent[i].first.sin_addr.s_addr == targetAddr.sin_addr.s_addr &&
+			sent[i].second->toString().rfind("INVITE sip:107@", 0) == 0) ++invitesToTarget;
+	}
+	ASSERT_EQ(invitesToTarget, 1u) << "the unrelated transfer must be in flight";
 
 	// The emergency-flagged call, still ringing.
 	const std::string sdp = sdpBodyFor("10.1.1.1", 10001);

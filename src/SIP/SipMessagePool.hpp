@@ -58,6 +58,12 @@ namespace sipmsgpool
 	// behalf of SipServer::onNewMessage) keeps them intact after this returns.
 	std::shared_ptr<SipMessage> getMessageFromPool(std::string_view message, sockaddr_in src);
 
+	// #1151: as above for a message its sender can put off (a BLF/MWI NOTIFY, sent
+	// again on a later pass). Refused while POCKETDIAL_MSG_POOL_RESERVE slots or
+	// fewer are free, so a burst of these never takes the slots the next INVITE and
+	// its answers need. Leaving the reserve alone does not count as a refusal.
+	std::shared_ptr<SipMessage> getDeferrableMessageFromPool(std::string_view message, sockaddr_in src);
+
 	// #838: as above for a datagram off the socket (SipMessageFactory): the slot
 	// is filled with SipMessage::resetFromWire(), which keeps at most
 	// SipLimits::kMaxHeaderLines header lines. Everything the PBX builds and

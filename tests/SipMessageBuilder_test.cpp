@@ -553,3 +553,115 @@ TEST(SipMessageBuilder, ByeKeepsDisplayNameSpacesAndUtf8)
 	EXPECT_NE(raw.find("\r\nTo: \"Jos\xc3\xa9\tM\xc3\xbcller\" <sip:100@server>;tag=ft1\r\nCall-ID: "),
 		std::string_view::npos) << raw;
 }
+
+// ── #1101: cancel(), what RequestsHandler::buildInboundCancelTo() sends ──────────
+
+namespace
+{
+
+sipb::CancelParams validCancel()
+{
+	sipb::CancelParams p{};
+	p.targetUser = "106";
+	p.destIp = "192.168.41.20";
+	p.destPort = 5062;
+	p.localIp = "192.168.41.1";
+	p.localPort = 5060;
+	p.branch = "z9hG4bKabc123";
+	p.fromTag = "tag1";
+	p.displayName = "Jos\xc3\xa9 5551234567";
+	p.callId = "Call-ID: c1@192.168.41.1";
+	return p;
+}
+
+const char* const kCancelWithoutDisplay =
+	"CANCEL sip:106@192.168.41.20:5062 SIP/2.0\r\n"
+	"Via: SIP/2.0/UDP 192.168.41.1:5060;branch=z9hG4bKabc123\r\n"
+	"From: <sip:106@192.168.41.1:5060>;tag=tag1\r\n"
+	"To: <sip:106@192.168.41.1>\r\n"
+	"Call-ID: c1@192.168.41.1\r\n"
+	"CSeq: 1 CANCEL\r\n"
+	"Max-Forwards: 70\r\n"
+	"Content-Length: 0\r\n"
+	"\r\n";
+
+} // namespace
+
+TEST(SipMessageBuilder, CancelIsTheForkInvitesTransactionByteForByte)
+{
+	const sipb::CancelParams p = validCancel();
+	sipb::CancelWire wire;
+	AllocGuard guard;
+	const sipb::Err err = sipb::cancel(wire, p);
+	const size_t allocs = guard.delta();
+
+	ASSERT_EQ(err, sipb::Err::Ok);
+	EXPECT_EQ(allocs, 0u);
+	EXPECT_EQ(std::string_view(wire.bytes, wire.len),
+		"CANCEL sip:106@192.168.41.20:5062 SIP/2.0\r\n"
+		"Via: SIP/2.0/UDP 192.168.41.1:5060;branch=z9hG4bKabc123\r\n"
+		"From: \"Jos\xc3\xa9 5551234567\" <sip:106@192.168.41.1:5060>;tag=tag1\r\n"
+		"To: <sip:106@192.168.41.1>\r\n"
+		"Call-ID: c1@192.168.41.1\r\n"
+		"CSeq: 1 CANCEL\r\n"
+		"Max-Forwards: 70\r\n"
+		"Content-Length: 0\r\n"
+		"\r\n");
+}
+
+// The caller label comes from the far network. Whatever it holds, the phone must still be
+// told to stop ringing: the label is left out, the CANCEL is not.
+TEST(SipMessageBuilder, CancelIsStillBuiltWhenTheCallerLabelCannotBeCarried)
+{
+	const std::string tooLong(sipb::kMaxCancelBytes, 'x');
+	for (const std::string& label : { std::string(), tooLong, std::string("a\"b"),
+	                                  std::string("a\r\nX: y"), std::string("a\x01") })
+	{
+		sipb::CancelParams p = validCancel();
+		p.displayName = label;
+		sipb::CancelWire wire;
+		ASSERT_EQ(sipb::cancel(wire, p), sipb::Err::Ok);
+		EXPECT_EQ(std::string_view(wire.bytes, wire.len), kCancelWithoutDisplay);
+	}
+}
+
+// The worst case kMaxCancelBytes is sized from, as its comment lists it, and the refusals.
+TEST(SipMessageBuilder, CancelWorstCaseIs623BytesAndABadFieldIsRefused)
+{
+	const std::string ext(64, '1');
+	const std::string branch(SipLimits::kMaxBranch, 'b');
+	const std::string callId(125, 'c');
+	sipb::CancelParams p = validCancel();
+	p.targetUser = ext;
+	p.destIp = "255.255.255.255";
+	p.destPort = 65535;
+	p.localIp = "255.255.255.255";
+	p.localPort = 65535;
+	p.branch = branch;
+	p.fromTag = "123456789";
+	p.displayName = {};
+	p.callId = callId;
+	sipb::CancelWire wire;
+	ASSERT_EQ(sipb::cancel(wire, p), sipb::Err::Ok);
+	EXPECT_EQ(wire.len, 623u);
+
+	const std::string huge(sipb::kMaxCancelBytes, '1');
+	p.targetUser = huge;
+	EXPECT_EQ(sipb::cancel(wire, p), sipb::Err::Truncated);
+	EXPECT_EQ(wire.len, 0u);
+
+	using Field = std::string_view sipb::CancelParams::*;
+	for (const Field f : { &sipb::CancelParams::targetUser, &sipb::CancelParams::destIp,
+	                       &sipb::CancelParams::localIp, &sipb::CancelParams::branch,
+	                       &sipb::CancelParams::fromTag, &sipb::CancelParams::callId })
+	{
+		for (const char* bad : { "", "a\r\nX: y" })
+		{
+			sipb::CancelParams q = validCancel();
+			q.*f = bad;
+			wire.len = 123;
+			EXPECT_EQ(sipb::cancel(wire, q), sipb::Err::BadField);
+			EXPECT_EQ(wire.len, 0u);
+		}
+	}
+}

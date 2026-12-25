@@ -119,6 +119,8 @@ add_executable(sip_parser_tests
     HttpDramAccount_test.cpp
     # Issue #410 done-when 4: the per-route allocation gate.
     HttpRouteAlloc_test.cpp
+    # Issue #1033: a registrar change that finds no free response buffer does nothing.
+    HttpLeaseRefusal_test.cpp
     # Issue #1048: the shared request path works on views over the read buffer
     # (padded/mixed-case headers, cookie order, refusals, byte-exact /api/cdr).
     HttpRequestViews_test.cpp
@@ -437,6 +439,7 @@ add_executable(sip_parser_tests
     # bounded claim (src/SIP/SosStatusGet.hpp), the code the anchor client's sos lane calls.
     SosStatusGet_test.cpp
     # #949 item 1: the worker's outbound status read: sos lane for an emergency slot, "" is UNKNOWN there.
+    # Item 3: the queued drop of a 911 leg that got no call slot.
     OutboundLegStatus_test.cpp
     # #862: the token-body arena and its bounded field scanner (the #948 contract).
     TokenBodyArena_test.cpp
@@ -604,6 +607,7 @@ add_executable(sip_parser_tests
     CdrPersistBlob_test.cpp
     # Issue #463 (#284 batch B): the idle tick, OPTIONS ping and header rewrites.
     IdleTickAlloc_test.cpp
+    CallIdList_test.cpp
     # Issue #1048: the orphan-bridge sweep copies no string per bridge per tick.
     OrphanSweepAlloc_test.cpp
     # Issue #1162: the malloc threshold scope behind the anchor clients' PSRAM buffers.

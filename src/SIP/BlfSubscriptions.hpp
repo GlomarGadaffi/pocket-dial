@@ -104,9 +104,11 @@ private:
 
 	// Build one NOTIFY for a subscription slot carrying a dialog-info+xml body.
 	// `terminated` selects Subscription-State: terminated;reason=<termReason>.
+	// `deferrable` (#1151): leave the pool's reserved slots alone. Only for a caller
+	// that sends the NOTIFY on a later pass when this returns nullptr.
 	std::shared_ptr<SipMessage> buildDialogNotify(DialogSubscription& sub,
 		const std::string& state, const std::string& direction, const std::string& dialogId,
-		bool terminated, const char* termReason);
+		bool terminated, const char* termReason, bool deferrable);
 
 	// Current state token of one slot: dialog state, or "new/old" for MWI.
 	std::string computeToken(const DialogSubscription& sub,

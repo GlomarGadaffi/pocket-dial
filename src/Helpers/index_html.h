@@ -702,7 +702,16 @@ R"html6(<h2>Who answers outside calls</h2>
 static const char PD_HTML_7[] =
 R"html7(
 </div>
-<details>
+<div id="sip-trunk-slot">
+)html7";
+
+#if defined(ESP_PLATFORM) && !defined(POCKETDIAL_HAS_TRUNK)
+#error "POCKETDIAL_HAS_TRUNK must be defined (include its header) before index_html.h"
+#endif
+
+#if (defined(POCKETDIAL_HAS_TRUNK) && (POCKETDIAL_HAS_TRUNK) != 0) || !defined(ESP_PLATFORM)
+static const char PD_HTML_10[] =
+R"html10(<details>
 <summary>For installers: SIP trunk</summary>
 <div class="box">
 <p>A SIP trunk is another way to connect a provider. It never carries 911 or 933.</p>
@@ -711,13 +720,18 @@ R"html7(
 <div class="msg" id="tn-trunk-msg"></div>
 <div class="btns"><a class="btn" href="/setup/trunk">Set up a SIP trunk</a></div>
 </div>
-</details>
+</details>)html10";
+#endif
+
+static const char PD_HTML_11[] =
+R"html11(
+</div>
 </section>
-)html7";
+)html11";
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_10[] =
-R"html10(<section id="sec-routing" hidden tabindex="-1" aria-label="Dialing out" data-under="settings">
+static const char PD_HTML_12[] =
+R"html12(<section id="sec-routing" hidden tabindex="-1" aria-label="Dialing out" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1>Dialing out</h1>
 <p class="m">Rules that say which numbers go to the outside line. The first rule that fits is used. 911 and 933 always come first and need no rule.</p>
@@ -754,16 +768,16 @@ R"html10(<section id="sec-routing" hidden tabindex="-1" aria-label="Dialing out"
 <div class="msg" id="rt-sbc-msg"></div>
 </div>
 </details>
-</section>)html10";
+</section>)html12";
 #endif
 
-static const char PD_HTML_11[] =
-R"html11(
-)html11";
+static const char PD_HTML_13[] =
+R"html13(
+)html13";
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_12[] =
-R"html12(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Ringing together" data-under="settings">
+static const char PD_HTML_14[] =
+R"html14(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Ringing together" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1>Ring phones together</h1>
 <p class="m">Dial one number and several phones ring.</p>
@@ -780,7 +794,7 @@ R"html12(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Ringin
 <div class="msg" id="ch-grp-msg"></div>
 </div>
 <div id="paging-slot">
-)html12";
+)html14";
 #endif
 
 #if defined(ESP_PLATFORM) && !defined(POCKETDIAL_MULTICAST_PAGING)
@@ -788,8 +802,8 @@ R"html12(<section id="sec-call-handling" hidden tabindex="-1" aria-label="Ringin
 #endif
 
 #if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
-static const char PD_HTML_13[] =
-R"html13(<details>
+static const char PD_HTML_15[] =
+R"html15(<details>
 <summary>Paging over the network (997)</summary>
 <div class="box">
 <p>For desk phones and speakers that listen to a multicast address. Dial 997 to talk to all of them.</p>
@@ -801,23 +815,23 @@ R"html13(<details>
 <div class="msg" id="ch-mc-state">Not read yet.</div>
 <div class="msg" id="ch-mc-msg"></div>
 </div>
-</details>)html13";
+</details>)html15";
 #endif
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_14[] =
-R"html14(
+static const char PD_HTML_16[] =
+R"html16(
 </div>
-</section>)html14";
+</section>)html16";
 #endif
 
-static const char PD_HTML_15[] =
-R"html15(
-)html15";
+static const char PD_HTML_17[] =
+R"html17(
+)html17";
 
 #if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
-static const char PD_HTML_16[] =
-R"html16(<section id="sec-audio" hidden tabindex="-1" aria-label="Hold music" data-under="settings">
+static const char PD_HTML_18[] =
+R"html18(<section id="sec-audio" hidden tabindex="-1" aria-label="Hold music" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1>Hold music</h1>
 <p class="m">What people hear while their call is on the shelf (700 to 709).</p>
@@ -855,11 +869,11 @@ R"html16(<section id="sec-audio" hidden tabindex="-1" aria-label="Hold music" da
 <div class="msg" id="mtx-msg"></div>
 </div>
 </details>
-</section>)html16";
+</section>)html18";
 #endif
 
-static const char PD_HTML_17[] =
-R"html17(
+static const char PD_HTML_19[] =
+R"html19(
 <section id="sec-security" hidden tabindex="-1" aria-label="Password" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1>Password</h1>
@@ -893,7 +907,11 @@ R"html17(
 <p class="m" id="sec-role"></p>
 </div>
 </section>
-<section id="sec-wireless" hidden tabindex="-1" aria-label="Wi-Fi" data-under="settings">
+)html19";
+
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+static const char PD_HTML_20[] =
+R"html20(<section id="sec-wireless" hidden tabindex="-1" aria-label="Wi-Fi" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1>Wi-Fi</h1>
 <div id="ap-security-section">
@@ -909,11 +927,12 @@ R"html17(
 </div>
 </div>
 <div id="wifi-slot">
-)html17";
+)html20";
+#endif
 
 #if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
-static const char PD_HTML_18[] =
-R"html18(<h2>Join your Wi-Fi</h2>
+static const char PD_HTML_21[] =
+R"html21(<h2>Join your Wi-Fi</h2>
 <div class="box">
 <p>Put the box on the Wi-Fi you already have.</p>
 <button class="btn" id="mnt-scan-btn">Look for networks</button>
@@ -931,13 +950,18 @@ R"html18(<h2>Join your Wi-Fi</h2>
 <div class="btns"><button class="btn" id="mnt-ap-btn" data-needs="login">Use its own Wi-Fi</button><button class="btn" id="mnt-cfg-btn" data-needs="login">Not yet, I’m still setting up</button></div>
 <p class="hint">If the box can’t find your Wi-Fi it switches by itself after a while. “Not yet” holds that off.</p>
 <div class="msg" id="mnt-net-msg"></div>
-</div>)html18";
+</div>)html21";
 #endif
 
-static const char PD_HTML_19[] =
-R"html19(
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+static const char PD_HTML_22[] =
+R"html22(
 </div>
-</section>
+</section>)html22";
+#endif
+
+static const char PD_HTML_23[] =
+R"html23(
 <section id="sec-updates" hidden tabindex="-1" aria-label="Updates" data-under="settings">
 <button class="back" data-go="settings">Settings</button>
 <h1>Updates</h1>
@@ -1233,11 +1257,11 @@ e.className="msg"+(cls?" "+cls:"");
 }
 function setSt(el,txt,cls){if(!el)return;el.className="st"+(cls?" "+cls:"");el.textContent=txt.replace(/^[▲◆■·] /,"");}
 var ui={};
-)html19";
+ui.toast=(text,kind)=>{
+)html23";
 
-static const char PD_HTML_20[] =
-R"html20(ui.toast=(text,kind)=>{
-var err=kind==="err",host=$(err?"toast-alert":"toast-status"),p=mk("button");
+static const char PD_HTML_24[] =
+R"html24(var err=kind==="err",host=$(err?"toast-alert":"toast-status"),p=mk("button");
 p.type="button";
 p.className="toast"+(err?" err":"");
 p.textContent=text;
@@ -1491,7 +1515,7 @@ return;
  }
 setText(t,d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def);
 }
-/* #167: wifiCapable is read from sig.status (applyApCapable in 82-wireless.js). Absent means capable. */
+/* #167: wifiCapable is read from sig.status (82-wireless.js, 27-settings.js). Absent means capable. */
 function fetchCdr(){
 if(document.hidden)return Promise.resolve();
 if(!canWrite()){sig.cdr.set(CDR_OUT);return Promise.resolve();}
@@ -1651,11 +1675,11 @@ save.disabled=true;
 setMsg("setup-msg","Saving…","");
 (adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","This box may already have a password. Reload this page and log in.")).then(ok=>{
 if(!ok)return null;
-)html20";
+return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
+)html24";
 
-static const char PD_HTML_21[] =
-R"html21(return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
-if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
+static const char PD_HTML_25[] =
+R"html25(if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
 $("setup-pass").value=$("setup-pin").value="";
 $("login-user").value=user;
 setMsg("setup-msg","","");
@@ -1737,21 +1761,21 @@ if(adminState.remain===0)fetchAdminStatus();
  }
 },1000);
 document.documentElement.setAttribute("data-booted","1");
-)html21";
+)html25";
 
 #if defined(POCKETDIAL_PROFILE_SBC)
-static const char PD_HTML_22[] =
-R"html22(document.body.classList.add("sbc");
+static const char PD_HTML_26[] =
+R"html26(document.body.classList.add("sbc");
 document.querySelector("nav b").textContent="Pocket-Dial SBC";
 document.querySelector('.line[data-sec="trunks-numbers"] strong').textContent="3CX";
 document.querySelector('.line[data-sec="trunks-numbers"] small').textContent="The phone system this box connects to";
 document.querySelector("#sec-trunks-numbers h1").textContent="3CX";
 document.querySelector('.line[data-sec="emergency"] small').textContent="911 goes out through 3CX once it is connected";
-)html22";
+)html26";
 #endif
 
-static const char PD_HTML_23[] =
-R"html23(var QR_N=37;
+static const char PD_HTML_27[] =
+R"html27(var QR_N=37;
 var QR_MASKS=[(x,y)=>(x+y)%2,(x,y)=>y%2,(x,y)=>x%3,(x,y)=>(x+y)%3,(x,y)=>((x/3|0)+(y/2|0))%2,(x,y)=>x*y%2+x*y%3,(x,y)=>(x*y%2+x*y%3)%2,(x,y)=>((x+y)%2+x*y%3)%2];
 function qrCodewords(text){
 var b=[].slice.call(new TextEncoder().encode(text)),n=b.length;
@@ -2100,10 +2124,10 @@ if(!nameFits(name)){setMsg("add-msg","That name is too long.","");$("add-name").
 if(!/^\d{2,6}$/.test(ext)){setMsg("add-msg","The number has to be 2 to 6 digits.","");return;}
 if(phoneIndex()[ext]&&phoneIndex()[ext].saved){setMsg("add-msg","Another phone already has number "+ext+".","");return;}
 add.name=name;
-)html23";
+)html27";
 
-static const char PD_HTML_24[] =
-R"html24($("add-next").disabled=true;
+static const char PD_HTML_28[] =
+R"html28($("add-next").disabled=true;
 post("/api/phones",{extension:ext,name:name,color:add.color}).then(()=>fetchPhones()).then(()=>addCode()).catch(fm("add-msg","")).then(()=>{$("add-next").disabled=false;});
 }
 function addServer(){
@@ -2426,10 +2450,10 @@ nav.show("add/"+encodeURIComponent(ext),true);
 }).catch(fm("one-pw-msg","Not saved. "));
 });
 $("one-pw-off").addEventListener("click",e=>{ui.arm(e.target,"Turn the password off",()=>{
-)html24";
+)html28";
 
-static const char PD_HTML_25[] =
-R"html25(post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
+static const char PD_HTML_29[] =
+R"html29(post("/api/phones/password",oneBody({password:""})).then(()=>fetchPhones()).then(()=>{setMsg("one-pw-msg","","");one.key="";onePaint();$("one-pw").focus();ui.toast("The password is off.","ok");}).catch(fm("one-pw-msg","Not changed. "));
 });});
 $("one-remove").addEventListener("click",e=>{ui.arm(e.target,"Remove this phone",()=>{
 var name=$("one-name").textContent,ext=one.ext;
@@ -2547,7 +2571,7 @@ setVal("set-rules",canWrite()?rules?rules+(rules===1?" rule":" rules"):"None":""
 setVal("set-groups",canWrite()&&groups?groups+(groups===1?" group":" groups"):"");
 setVal("set-version",String(d.version||"").split("-")[0]);
 setVal("set-health",bad.length?"Needs a look":"All good",bad.length?"bad":"");
-$("set-wifi-line").hidden=d.wifiCapable===false;
+if($("set-wifi-line"))$("set-wifi-line").hidden=d.wifiCapable===false;
 setVal("set-wifi",setExtra.ap===undefined?"":setExtra.ap?"Locked":"Open",setExtra.ap===false?"bad":"");
 setVal("set-join",setExtra.mode==="learn"?"New phones welcome":setExtra.mode==="secure"?"Only with a password":"");
 }
@@ -2808,10 +2832,10 @@ var on=d.attached!==false;
 var open=on&&!!d.open;
 setSt($("zt-state"),!on?"The phone part isn’t running":(open?"Open":"Closed"));
 devSet("zt-range",(open&&d.lo!==undefined)?(d.lo+" to "+d.hi):null);
-)html25";
+)html29";
 
-static const char PD_HTML_26[] =
-R"html26(devSet("zt-secs",open?d.secondsLeft:null);
+static const char PD_HTML_30[] =
+R"html30(devSet("zt-secs",open?d.secondsLeft:null);
 devSet("zt-unclaimed",on?d.unclaimed:null);
 devSet("zt-free",on?d.free:null);
 devSet("zt-refusals",on?d.refusals:null);
@@ -2892,7 +2916,7 @@ if(!ok)tnApplyGate();
 return ok;
 }
 function tnClearViews(){
-["tn-tapi-body","tn-trunk-kv","tn-tapi-secret-state"].forEach(id=>$(id).textContent="");
+["tn-tapi-body","tn-tapi-secret-state"].forEach(id=>$(id).textContent="");
 $("tn-tapi-active").textContent="—";
 $("tn-accept-banner").style.display="none";
 $("tn-tapi-edit-title").textContent="Provider details";
@@ -2907,9 +2931,9 @@ setMsg("tn-test-result","","");
 function tnLoad(){
 tnApplyGate();
 if(typeof tnDidLoad==="function")tnDidLoad();
+if(typeof tnTrunkLoad==="function")tnTrunkLoad();
 if(!canWrite())return tnClearViews();
 tnFetchSlots(false);
-tnFetchTrunk();
 }
 function tnFetchSlots(keepForm){
 return tnGet("/api/telephony-config",tnSlotMsg,d=>{
@@ -3052,30 +3076,15 @@ if(!tnGuard()||!tnSlots.length)return;
 var i=tnSelected;
 ui.arm($("tn-tapi-clear"),"Clear",()=>tnThen(del("/api/telephony-config/"+i,""),tnSlotMsg,"Place "+(i+1)+" cleared.",()=>tnFetchSlots(false)));
 }
-function tnFetchTrunk(){
-return tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
-}
-function tnKvRow(dl,label,valueEl){
-var row=tnEl("div",0,"kvrow");
-row.append(tnEl("dt",label),tnEl("dd",valueEl));
-dl.append(row);
-}
-function tnRenderTrunk(t){
-var dl=$("tn-trunk-kv");
-dl.textContent="";
-tnKvRow(dl,"Enabled",t.enabled?tnStatusEl("ok","·","On"):tnStatusEl("standby","·","Off"));
-[["Host",t.host],["Port",t.port?""+t.port:""],["Proxy",t.proxyHost?t.proxyHost+(t.proxyPort?":"+t.proxyPort:""):""],["From user",t.fromUser],["Caller ID",t.callerId],["Username",t.authUser]].forEach(p=>tnKvRow(dl,p[0],tnText(p[1]||"Not set")));
-tnKvRow(dl,"Password",t.hasPassword?tnStatusEl("ok","·","Stored"):tnStatusEl("standby","·","Not set"));
-}
 store.effect(()=>{
 sig.admin.get();
 if(sig.nav.get()==="trunks-numbers")tnLoad();
 });
-)html26";
+)html30";
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_27[] =
-R"html27(var tnDidMsg="tn-did-msg";
+static const char PD_HTML_31[] =
+R"html31(var tnDidMsg="tn-did-msg";
 var tnDidWriteIds=["tn-did-new","tn-did-ext","tn-did-add"];
 var tnReserved={"777":1,"999":1,"555":1,"888":1,"440":1,"796":1,"997":1,"pbx":1,"moh":1,"server":1};
 function tnDidLoad(){
@@ -3112,12 +3121,33 @@ function tnRemoveDid(did,btn){
 if(!tnGuard())return;
 ui.arm(btn,"Remove",()=>tnThen(del("/api/did-mapping",new URLSearchParams({did:did}).toString()),tnDidMsg,"Removed.",tnFetchDids));
 }
-)html27";
+)html31";
+#endif
+
+#if (defined(POCKETDIAL_HAS_TRUNK) && (POCKETDIAL_HAS_TRUNK) != 0) || !defined(ESP_PLATFORM)
+static const char PD_HTML_32[] =
+R"html32(function tnTrunkLoad(){
+if(!canWrite()){$("tn-trunk-kv").textContent="";return;}
+tnGet("/api/trunk","tn-trunk-msg",tnRenderTrunk);
+}
+function tnKvRow(dl,label,valueEl){
+var row=tnEl("div",0,"kvrow");
+row.append(tnEl("dt",label),tnEl("dd",valueEl));
+dl.append(row);
+}
+function tnRenderTrunk(t){
+var dl=$("tn-trunk-kv");
+dl.textContent="";
+tnKvRow(dl,"Enabled",t.enabled?tnStatusEl("ok","·","On"):tnStatusEl("standby","·","Off"));
+[["Host",t.host],["Port",t.port?""+t.port:""],["Proxy",t.proxyHost?t.proxyHost+(t.proxyPort?":"+t.proxyPort:""):""],["From user",t.fromUser],["Caller ID",t.callerId],["Username",t.authUser]].forEach(p=>tnKvRow(dl,p[0],tnText(p[1]||"Not set")));
+tnKvRow(dl,"Password",t.hasPassword?tnStatusEl("ok","·","Stored"):tnStatusEl("standby","·","Not set"));
+}
+)html32";
 #endif
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_28[] =
-R"html28(var RT_ACTION_LABEL={trunk:"Outside line",group:"Ring a group",page:"Page a zone",park:"Hold shelf"};
+static const char PD_HTML_33[] =
+R"html33(var RT_ACTION_LABEL={trunk:"Outside line",group:"Ring a group",page:"Page a zone",park:"Hold shelf"};
 var RT_TARGET_LABEL={trunk:"Then add in front (can be blank)",group:"The group’s number",page:"Zone, 980 to 989",park:"Shelf, 700 to 709"};
 var rtLoaded=false;
 var rtSbcReady=false;
@@ -3363,12 +3393,12 @@ rtActionChanged();
 rtGate();
 }
 try{rtBind();}catch(e){setMsg("rt-gate-msg","This page failed to start: "+e.message,"err");}
-)html28";
+)html33";
 #endif
 
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
-static const char PD_HTML_29[] =
-R"html29(var chPaint={groups:"",pick:""};
+static const char PD_HTML_34[] =
+R"html34(var chPaint={groups:"",pick:""};
 function chSecHidden(){
 var s=$("sec-call-handling");
 return !s||s.hidden;
@@ -3452,12 +3482,12 @@ sig.admin.get();
 var d=sig.status.get();
 if(sig.nav.get()==="call-handling")renderCallHandling(d);
 });
-)html29";
+)html34";
 #endif
 
 #if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
-static const char PD_HTML_30[] =
-R"html30(var chMc={loaded:false,ok:false};
+static const char PD_HTML_35[] =
+R"html35(var chMc={loaded:false,ok:false};
 function chPagingTick(authed){
 if(!adminState.loggedIn)chMc.loaded=false;
 if(authed&&!chMc.loaded)chLoadMulticast();
@@ -3502,12 +3532,12 @@ chLoadMulticast();
 })
 .catch(fm("ch-mc-msg",""));
 }
-)html30";
+)html35";
 #endif
 
 #if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
-static const char PD_HTML_31[] =
-R"html31(var mohUploading=false;
+static const char PD_HTML_36[] =
+R"html36(var mohUploading=false;
 var MOH_MAX_BYTES=8*1024*1024;
 function audioOwner(){
 return canWrite()&&isOwner();
@@ -3634,11 +3664,11 @@ store.effect(()=>{
 sig.admin.get();
 audioRenderMoh(sig.moh.get());
 });
-)html31";
+)html36";
 #endif
 
-static const char PD_HTML_32[] =
-R"html32(function securityShown(){
+static const char PD_HTML_37[] =
+R"html37(function securityShown(){
 securityRender();
 }
 function securityRender(){
@@ -3693,7 +3723,11 @@ store.effect(()=>{
 sig.admin.get();
 if(sig.nav.get()==="security")securityShown();
 });
-var secApSecure=false;
+)html37";
+
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+static const char PD_HTML_38[] =
+R"html38(var secApSecure=false;
 function renderApSecurity(d){
 if(typeof d.secure!=="undefined"){
 secApSecure=!!d.secure;
@@ -3760,7 +3794,11 @@ store.effect(()=>{
 var d=sig.status.get();
 if(d)applyApCapable(d);
 });
-function mntNeed(id,owner){
+)html38";
+#endif
+
+static const char PD_HTML_39[] =
+R"html39(function mntNeed(id,owner){
 setMsg(id,adminState.needsSetup?"Choose a password first.":owner?"Only the owner can do this. Log in as the owner.":"Log in to change this.","");
 }
 function mntBlocked(id,owner){
@@ -3906,11 +3944,11 @@ mntFail("mnt-imp-msg","Could not bring it back",e);
 }
 $("mnt-exp-btn").addEventListener("click",mntExport);
 $("mnt-imp-btn").addEventListener("click",mntImport);
-)html32";
+)html39";
 
 #if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
-static const char PD_HTML_33[] =
-R"html33(var mntWifiSelected="";
+static const char PD_HTML_40[] =
+R"html40(var mntWifiSelected="";
 function mntBars(rssi){
 if(!isFinite(rssi))return "";
 return rssi>-60?"Strong":rssi>-75?"OK":"Weak";
@@ -3990,11 +4028,11 @@ function mntWifiBind(){
 ].forEach(p=>{$("mnt-"+p[0]).addEventListener("click",p[1]);});
 }
 mntWifiBind();
-)html33";
+)html40";
 #endif
 
-static const char PD_HTML_34[] =
-R"html34(var mntEmailLoaded=false;
+static const char PD_HTML_41[] =
+R"html41(var mntEmailLoaded=false;
 function mntStored(id,on){
 setSt($(id),on?"One is saved.":"None saved.");
 }
@@ -4185,7 +4223,7 @@ factoryReset();
 </script>
 </body>
 </html>
-)html34";
+)html41";
 
 // Issue #164 (ITSP SIP trunk): the standalone /setup/trunk admin page.
 // Its OWN top-level document (own <html>/<head>/<body>), served by
@@ -4373,57 +4411,74 @@ static const HtmlPart CGA_INDEX_HTML_PARTS[] = {
 	{ PD_HTML_6, sizeof(PD_HTML_6) - 1 },
 #endif
 	{ PD_HTML_7, sizeof(PD_HTML_7) - 1 },
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+#if (defined(POCKETDIAL_HAS_TRUNK) && (POCKETDIAL_HAS_TRUNK) != 0) || !defined(ESP_PLATFORM)
 	{ PD_HTML_10, sizeof(PD_HTML_10) - 1 },
 #endif
 	{ PD_HTML_11, sizeof(PD_HTML_11) - 1 },
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_12, sizeof(PD_HTML_12) - 1 },
 #endif
-#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
 	{ PD_HTML_13, sizeof(PD_HTML_13) - 1 },
-#endif
 #if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_14, sizeof(PD_HTML_14) - 1 },
 #endif
+#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
 	{ PD_HTML_15, sizeof(PD_HTML_15) - 1 },
-#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
+#endif
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_16, sizeof(PD_HTML_16) - 1 },
 #endif
 	{ PD_HTML_17, sizeof(PD_HTML_17) - 1 },
-#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
 	{ PD_HTML_18, sizeof(PD_HTML_18) - 1 },
 #endif
 	{ PD_HTML_19, sizeof(PD_HTML_19) - 1 },
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
 	{ PD_HTML_20, sizeof(PD_HTML_20) - 1 },
+#endif
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
 	{ PD_HTML_21, sizeof(PD_HTML_21) - 1 },
-#if defined(POCKETDIAL_PROFILE_SBC)
+#endif
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
 	{ PD_HTML_22, sizeof(PD_HTML_22) - 1 },
 #endif
 	{ PD_HTML_23, sizeof(PD_HTML_23) - 1 },
 	{ PD_HTML_24, sizeof(PD_HTML_24) - 1 },
 	{ PD_HTML_25, sizeof(PD_HTML_25) - 1 },
+#if defined(POCKETDIAL_PROFILE_SBC)
 	{ PD_HTML_26, sizeof(PD_HTML_26) - 1 },
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
+#endif
 	{ PD_HTML_27, sizeof(PD_HTML_27) - 1 },
-#endif
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_28, sizeof(PD_HTML_28) - 1 },
-#endif
-#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_29, sizeof(PD_HTML_29) - 1 },
-#endif
-#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
 	{ PD_HTML_30, sizeof(PD_HTML_30) - 1 },
-#endif
-#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_31, sizeof(PD_HTML_31) - 1 },
 #endif
+#if (defined(POCKETDIAL_HAS_TRUNK) && (POCKETDIAL_HAS_TRUNK) != 0) || !defined(ESP_PLATFORM)
 	{ PD_HTML_32, sizeof(PD_HTML_32) - 1 },
-#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+#endif
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_33, sizeof(PD_HTML_33) - 1 },
 #endif
+#if !defined(POCKETDIAL_PROFILE_SBC) || !defined(ESP_PLATFORM)
 	{ PD_HTML_34, sizeof(PD_HTML_34) - 1 },
+#endif
+#if ((defined(POCKETDIAL_MULTICAST_PAGING) && (POCKETDIAL_MULTICAST_PAGING) != 0) && !defined(POCKETDIAL_PROFILE_SBC)) || !defined(ESP_PLATFORM)
+	{ PD_HTML_35, sizeof(PD_HTML_35) - 1 },
+#endif
+#if (!defined(POCKETDIAL_PROFILE_SBC) && !defined(POCKETDIAL_NO_SOUND_PAGE)) || !defined(ESP_PLATFORM)
+	{ PD_HTML_36, sizeof(PD_HTML_36) - 1 },
+#endif
+	{ PD_HTML_37, sizeof(PD_HTML_37) - 1 },
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+	{ PD_HTML_38, sizeof(PD_HTML_38) - 1 },
+#endif
+	{ PD_HTML_39, sizeof(PD_HTML_39) - 1 },
+#if defined(POCKETDIAL_HAS_WIFI) || !defined(ESP_PLATFORM)
+	{ PD_HTML_40, sizeof(PD_HTML_40) - 1 },
+#endif
+	{ PD_HTML_41, sizeof(PD_HTML_41) - 1 },
 };
 static constexpr size_t CGA_INDEX_HTML_PART_COUNT =
 	sizeof(CGA_INDEX_HTML_PARTS) / sizeof(CGA_INDEX_HTML_PARTS[0]);

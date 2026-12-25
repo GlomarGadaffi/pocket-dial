@@ -1,0 +1,2 @@
+# EmergencyRoute_test.cpp: EmergencyCallback 1; SessionReset_test.cpp: 1. The ESP-only wiring is pinned by tests/tools/test_anchor_sibling_locks.py: 0 to the gtest floor.
+2

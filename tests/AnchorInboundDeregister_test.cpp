@@ -16,12 +16,12 @@
 
 #include <chrono>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "LoopbackAnchorClient.hpp"
 #include "PoolConfig.hpp"
 #include "RequestsHandler.hpp"
+#include "support/AllocCounter.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
 #include <WinSock2.h>
@@ -133,8 +133,9 @@ namespace
 		{
 			if (lease) handler.expireLeaseAndSweepForTest(ext);
 			else handler.handle(registerOf(ext, ip, 0));
+			// The Loopback anchor is synchronous (anchorIsSynchronous()): a drop is made inline,
+			// so dropCallCount() is final when these return. No worker to wait for (#1101).
 			handler.tick();
-			std::this_thread::sleep_for(std::chrono::milliseconds(200));   // the anchor drop runs on a worker
 		}
 
 		size_t cancelsTo(const char* ip) const
@@ -241,6 +242,49 @@ TEST(AnchorInboundDeregister, TheDeferredReleaseHappensOnceTheCallbackIsAnswered
 	}
 }
 
+// The same handset removed on the phones page (or force-disconnected): refused, changing
+// nothing, and its answer still takes the callback.
+TEST(AnchorInboundDeregister, APhoneRingingForAPsapCallbackCannotBeRemoved)
+{
+	for (const bool two : { true, false })
+	{
+		SCOPED_TRACE(two);
+		RingAll r;
+		ASSERT_NO_FATAL_FAILURE(r.ring(/*psap=*/true, two));
+
+		EXPECT_EQ(r.handler.removePhone("106"), RequestsHandler::PhoneEdit::OnEmergencyCall);
+		EXPECT_FALSE(r.handler.forceDisconnect("106"));
+		r.handler.forceNextTickForTest();
+		r.handler.tick();
+		EXPECT_EQ(r.cancelsTo(kHs1Ip), 0u);
+		EXPECT_EQ(r.loop->dropCallCount(), r.dropsBefore);
+		EXPECT_TRUE(r.bound("106"));
+
+		r.answer("106", kHs1Ip, r.fork106);
+		EXPECT_EQ(r.session->getState(), Session::State::Connected) << "whoever picked up hears nothing";
+		ASSERT_TRUE(r.session->getDest());
+		EXPECT_EQ(r.session->getDest()->getNumber(), "106");
+	}
+}
+
+// Ringing for an ordinary call, it is removed: it stops ringing, the others ring on.
+TEST(AnchorInboundDeregister, ARemovedPhoneStopsRingingForAnOrdinaryCall)
+{
+	RingAll r;
+	ASSERT_NO_FATAL_FAILURE(r.ring(/*psap=*/false, /*two=*/true));
+
+	EXPECT_EQ(r.handler.removePhone("106"), RequestsHandler::PhoneEdit::Done);
+	r.handler.forceNextTickForTest();
+	r.handler.tick();
+
+	EXPECT_EQ(r.cancelsTo(kHs1Ip), 1u) << "the removed phone rings on";
+	EXPECT_EQ(r.cancelsTo(kHs2Ip), 0u);
+	ASSERT_EQ(r.session->getPendingTargets().size(), 1u) << "a removed phone is still a pending target";
+	r.answer("107", kHs2Ip, r.fork107);
+	ASSERT_EQ(r.session->getState(), Session::State::Connected);
+	EXPECT_EQ(r.session->getDest()->getNumber(), "107");
+}
+
 // The deferred handset that answers after it re-registers binds to the call.
 TEST(AnchorInboundDeregister, ADeferredHandsetThatAnswersBindsToTheCallback)
 {
@@ -298,5 +342,36 @@ TEST(AnchorInboundDeregister, AnOrdinaryInboundCallEndsWhenItsLastRingingHandset
 		EXPECT_FALSE(r.handler.getSession(r.callIdLine).has_value()) << "nobody is left to answer";
 		EXPECT_EQ(r.loop->dropCallCount(), r.dropsBefore + 1) << "the carrier leg is dropped exactly once";
 		EXPECT_FALSE(r.bound("106"));
+
+		// #1101: nobody answered, so the CDR names no callee, as on the no-answer path.
+		const auto cdr = r.handler.cdrSnapshotForTest();
+		ASSERT_EQ(cdr.size(), 1u);
+		EXPECT_EQ(cdr[0].caller, "5551234567");
+		EXPECT_EQ(cdr[0].callee, "") << "the handset that left last is recorded as the callee";
 	}
+}
+
+// #1101: the fork's CANCEL is built on the REGISTER path too, so it may not touch the heap.
+// It must still name the INVITE's own transaction and dialog.
+TEST(AnchorInboundDeregister, TheForkCancelMatchesItsInviteAndAllocatesNothing)
+{
+	RingAll r;
+	ASSERT_NO_FATAL_FAILURE(r.ring(false, true));
+	// The first build sizes the pooled message's buffers; dropping it frees the same slot.
+	ASSERT_TRUE(r.handler.buildInboundCancelForTest(r.callIdLine, "106"));
+
+	AllocGuard guard;
+	const auto cancel = r.handler.buildInboundCancelForTest(r.callIdLine, "106");
+	const size_t allocs = guard.delta();
+
+	ASSERT_TRUE(cancel);
+	EXPECT_EQ(allocs, 0u) << "the CANCEL builder used the heap";
+	const std::string raw = cancel->toString();
+	EXPECT_EQ(raw.substr(0, raw.find("\r\n")), "CANCEL sip:106@192.168.41.20:5060 SIP/2.0");
+	for (const char* name : { "Via:", "From:", "To:", "Call-ID:" })
+	{
+		ASSERT_FALSE(headerLine(r.fork106, name).empty()) << name;
+		EXPECT_EQ(headerLine(raw, name), headerLine(r.fork106, name));
+	}
+	EXPECT_EQ(headerLine(raw, "CSeq:"), "CSeq: 1 CANCEL");
 }

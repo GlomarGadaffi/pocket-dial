@@ -2,6 +2,7 @@
 #define LOOPBACK_ANCHOR_CLIENT_HPP
 
 #include "AnchorClient.hpp"
+#include "EmergencyCall.hpp"   // #949: pbx::EmergencyDialMark
 #include <mutex>
 #include <thread>
 #include <atomic>
@@ -87,6 +88,14 @@ public:
 		std::lock_guard<std::mutex> lock(_mutex);
 		return _releasedLegs;
 	}
+	// Test hook (#949): the times the engine reported a 911/933 dial.
+	void noteEmergencyDialed(std::chrono::steady_clock::time_point now) override
+	{
+		_emergencyDial.note(now);
+		_emergencyDialNotes.fetch_add(1);
+	}
+	const pbx::EmergencyDialMark& emergencyDialMarkForTest() const { return _emergencyDial; }
+	unsigned emergencyDialNotesForTest() const { return _emergencyDialNotes.load(); }
 	void setDropHookForTest(std::function<void()> hook)
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
@@ -160,6 +169,8 @@ private:
 	std::function<bool(const std::string&)> _removedHookForTest;
 	std::atomic<unsigned> _maxConcurrentForTest{0};
 	std::vector<std::string> _releasedLegs;
+	pbx::EmergencyDialMark _emergencyDial;   // #949
+	std::atomic<unsigned> _emergencyDialNotes{0};
 	std::function<void()> _dropHookForTest;
 	std::atomic<unsigned> _answersWaited{0};
 	std::atomic<bool> _ctrlBusyForTest{false};

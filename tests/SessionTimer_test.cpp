@@ -287,6 +287,42 @@ TEST(SessionTimer, NoSessionExpiresHeaderArmsNothing)
 	EXPECT_FALSE(session->isRefresher());
 }
 
+// #1148: the emergency skip in the sweep is for a spliced pair only. A plain emergency
+// call (one session, no peer) whose timer ran out is reaped as before: one BYE per phone.
+TEST(SessionTimer, AnExpiredPlainEmergencyCallIsStillReaped)
+{
+	std::vector<std::pair<sockaddr_in, std::shared_ptr<SipMessage>>> sent;
+	RequestsHandler handler(kServerIp, 5060,
+		[&sent](const sockaddr_in& addr, std::shared_ptr<SipMessage> msg) {
+			sent.emplace_back(addr, std::move(msg));
+		});
+	registerBothLegs(handler);
+	auto session = runCallAnsweredWith(handler, "timer-911",
+		"Session-Expires: 1800;refresher=uas\r\n");
+	ASSERT_TRUE(session != nullptr);
+	ASSERT_EQ(session->getState(), Session::State::Connected);
+	ASSERT_TRUE(session->getPeerCallID().empty());
+	session->setEmergency(true);
+	session->armSessionTimer(1800, false, std::chrono::steady_clock::now() - std::chrono::hours(2));
+
+	sent.clear();
+	handler.forceNextTickForTest();
+	handler.tick();
+
+	size_t toCaller = 0, toCallee = 0, total = 0;
+	for (const auto& [addr, msg] : sent)
+	{
+		if (!msg || msg->toString().rfind("BYE ", 0) != 0) continue;
+		++total;
+		if (addr.sin_addr.s_addr == inet_addr("192.168.40.10")) ++toCaller;
+		if (addr.sin_addr.s_addr == inet_addr("192.168.40.20")) ++toCallee;
+	}
+	EXPECT_EQ(toCaller, 1u);
+	EXPECT_EQ(toCallee, 1u);
+	EXPECT_EQ(total, 2u);
+	EXPECT_FALSE(handler.getSession("Call-ID: timer-911").has_value());
+}
+
 // ── Issue #199 root cause 2: capability advertisement on OPTIONS ─────────────
 
 TEST(SessionTimer, OptionsAdvertisesTheMethodsAndOptionTagsThisPbxReallyHandles)
@@ -1073,6 +1109,46 @@ TEST(SessionTimer, ARequiredTimerIsEchoedOnTheVoicemailDepositAnswer)
 	const std::string ok = okTo(r.sent, kCaller, "1 INVITE");
 	expectTimerEchoed(ok, "voicemail deposit answer");
 	EXPECT_NE(ok.find("v=0"), std::string::npos) << ok;   // answered by the PBX
+}
+
+// #1090: the same on the grant=true answers (555, its re-INVITE, a local UPDATE).
+// `Require: timer` says the phone supports it, so a missing Supported line no
+// longer costs it the timer: it is named refresher, as any supporting phone is.
+TEST(SessionTimer, ARequiredTimerWithNoSupportedLineIsGrantedOnTheAnswersThePbxCanRefresh)
+{
+	constexpr const char* kRequireOnly = "Session-Expires: 1800\r\nRequire: timer\r\n";
+	Rig r;
+	r.handler.handle(timerRequest("INVITE", "100", kCaller, "555", "rq-555-nosup", kRequireOnly));
+	const std::string ok = okTo(r.sent, kCaller, "1 INVITE");
+	expectPhoneRefreshes(ok, "555 answer");
+	EXPECT_EQ(linesNamed(ok, "Require"), 1) << ok;
+	EXPECT_NE(headerValue(ok, "Contact").find("sip:555@"), std::string::npos) << ok;
+
+	r.handler.handle(timerRequest("INVITE", "100", kCaller, "555", "rq-555-nosup", kRequireOnly, toTagOf(ok), 2));
+	expectPhoneRefreshes(okTo(r.sent, kCaller, "2 INVITE"), "555 re-INVITE answer");
+	r.handler.handle(timerRequest("UPDATE", "100", kCaller, "555", "rq-555-nosup", kRequireOnly, toTagOf(ok), 3));
+	expectPhoneRefreshes(okTo(r.sent, kCaller, "3 UPDATE"), "refresh UPDATE answer");
+}
+
+// #1090: one that names the PBX as refresher cannot be answered refresher=uac
+// (RFC 4028 §9), and is still owed its timer: its own lines come back untouched.
+TEST(SessionTimer, ARequiredTimerNamingThePbxAsRefresherIsEchoedOnTheGrantingAnswers)
+{
+	constexpr const char* kRequireUas =
+		"Supported: timer\r\nRequire: timer\r\nSession-Expires: 1800;refresher=uas\r\n";
+	auto expectEchoed = [](const std::string& ok, const char* what) {
+		ASSERT_FALSE(ok.empty()) << what << ": the PBX sent no 200 OK";
+		EXPECT_EQ(headerValue(ok, "Session-Expires"), "1800;refresher=uas") << what << "\n" << ok;
+		EXPECT_EQ(linesNamed(ok, "Session-Expires"), 1) << what << "\n" << ok;
+		EXPECT_EQ(headerValue(ok, "Require"), "timer") << what << "\n" << ok;
+		EXPECT_EQ(linesNamed(ok, "Require"), 1) << what << "\n" << ok;
+	};
+	Rig r;
+	r.handler.handle(timerRequest("INVITE", "100", kCaller, "555", "rq-555-uas", kRequireUas));
+	const std::string ok = okTo(r.sent, kCaller, "1 INVITE");
+	expectEchoed(ok, "555 answer");
+	r.handler.handle(timerRequest("UPDATE", "100", kCaller, "555", "rq-555-uas", kRequireUas, toTagOf(ok), 2));
+	expectEchoed(okTo(r.sent, kCaller, "2 UPDATE"), "refresh UPDATE answer");
 }
 
 // Every grant=false site, async anchor included, runs this one function.

@@ -1013,6 +1013,46 @@ TEST(CallPickup, AnExpiredEmergencyLegTimerLeavesItsNonEmergencyPeerUp)
 	EXPECT_TRUE(r.handler.getSession(sessionKey("pickup-1")).has_value());
 }
 
+// #1148: the refusal above is said out loud, once per Call-ID per interval and not once
+// per sweep, and only when a timer has really run out.
+TEST(CallPickup, AnEmergencyPairKeptPastItsTimerIsLoggedOnceNotEverySweep)
+{
+	PickupRig r;
+	auto callback = r.handler.getSession(sessionKey("call-1"));
+	auto picker   = r.handler.getSession(sessionKey("pickup-1"));
+	ASSERT_TRUE(callback.has_value());
+	ASSERT_TRUE(picker.has_value());
+	callback.value()->setEmergency(true);
+
+	const std::string line =
+		"[session timer] expired, not reaped (emergency pair kept up): " + sessionKey("pickup-1");
+	auto linesAfterSweeps = [&](int sweeps) {
+		testing::internal::CaptureStderr();
+		for (int i = 0; i < sweeps; ++i)
+		{
+			r.handler.forceNextTickForTest();
+			r.handler.tick();
+		}
+		const std::string err = testing::internal::GetCapturedStderr();
+		size_t n = 0;
+		for (size_t at = err.find(line); at != std::string::npos; at = err.find(line, at + line.size())) ++n;
+		return n;
+	};
+
+	r.sent.clear();
+	picker.value()->armSessionTimer(1800, false, std::chrono::steady_clock::now());
+	EXPECT_EQ(linesAfterSweeps(1), 0u) << "the timer still runs: nothing was refused";
+
+	picker.value()->armSessionTimer(1800, false, std::chrono::steady_clock::now() - std::chrono::hours(2));
+	EXPECT_EQ(linesAfterSweeps(3), 1u) << "three sweeps inside one interval";
+
+	for (const char* ip : { "192.168.9.10", "192.168.9.30" })
+		for (const char* id : { "call-1", "pickup-1" })
+			EXPECT_EQ(byesOn(r.sent, ip, id), 0u) << ip << " " << id;
+	EXPECT_TRUE(r.handler.getSession(sessionKey("call-1")).has_value());
+	EXPECT_TRUE(r.handler.getSession(sessionKey("pickup-1")).has_value());
+}
+
 // An answered call is one session (no peer): the pair rule must not touch it.
 TEST(CallPickup, KillingAnOrdinaryAnsweredCallStillByesBothPhonesOnTheCallsOwnDialog)
 {

@@ -354,6 +354,64 @@ inline bool tokenIsExpiringSoon(int64_t nowUs, int64_t obtainedUs, int64_t lifet
 	return age >= (lifetimeUs - marginUs);
 }
 
+// #1035: the control WebSocket after the server ended it with a close frame. The client library reports that
+// as CLOSED, not DISCONNECTED, and (with enable_close_reconnect) retries. Until a retry connects the anchor is
+// DEGRADED, not healthy: a call can still be placed and dropped, and an answered one keeps its media, over HTTP.
+// But this socket is what tells the anchor that a call was answered (which opens the caller's audio), that the
+// far end hung up, and that a call came in, a PSAP callback included. None of those arrive until it is back.
+// The close itself, and every failed retry after it (an ERROR, then a DISCONNECTED), still must not refuse a new
+// 911/933, stop the media of a live one, or request the anchor restart, which does both: a 911 that reaches the
+// PSAP, and is re-checked on the reconnect, is better than one refused. A drop of a connected socket is still a
+// loss. Written by the WebSocket task, and by connectWs() before that task exists.
+class ControlWsClose
+{
+public:
+	// A server close frame ended the socket.
+	void noteClosed() { _retrying.store(true, std::memory_order_release); }
+
+	// The socket is up, or a new client is about to start: true if it ended a retry after a close.
+	bool noteUp()
+	{
+		if (!_retrying.exchange(false, std::memory_order_acq_rel)) return false;
+		_retriesEnded.fetch_add(1, std::memory_order_acq_rel);
+		return true;
+	}
+
+	// How many retries have ended. makeCall() compares two reads: a change means the socket came back while its
+	// leg had no slot yet, so the re-check on the reconnect could not see that leg.
+	std::uint32_t retriesEnded() const { return _retriesEnded.load(std::memory_order_acquire); }
+
+	// Does this DISCONNECTED or ERROR report the loss of the control channel (true), or only a failed retry
+	// after a server close (false)?
+	bool isLoss() const { return !_retrying.load(std::memory_order_acquire); }
+
+private:
+	std::atomic<bool>          _retrying{false};
+	std::atomic<std::uint32_t> _retriesEnded{0};
+};
+
+// #1035: the outbound calls to re-check when the control WebSocket is back. Telephony does not repeat a Connected
+// upsert, so an answer it sent while the socket was down is lost, and with it the caller's audio. Takes the
+// single-flight claim of every outbound slot not yet answered and copies its leg into legs; returns how many.
+// The caller queues one re-check per leg, and releases the claim of one it cannot queue. A slot whose claim a
+// worker already holds is flagged upsetPending instead: that worker checks once more. The caller holds the lock
+// that guards the slots. Slot is the client's CallSlot, or any type with the same five members.
+template <class Slot, std::size_t N>
+inline std::size_t claimUnansweredOutbound(Slot (&slots)[N], std::string (&legs)[N])
+{
+	std::size_t claimed = 0;
+	for (Slot& s : slots)
+	{
+		if (s.participantId.empty() || !s.outboundActive.load(std::memory_order_acquire)) continue;
+		if (s.outboundAnswered.load(std::memory_order_acquire)) continue;
+		if (s.upsetInFlight.exchange(true, std::memory_order_acq_rel))
+			s.upsetPending.store(true, std::memory_order_release);
+		else
+			legs[claimed++] = s.participantId;
+	}
+	return claimed;
+}
+
 // Issues #349/#350: did the transport actually deliver a parsed HTTP response?
 //
 // This is the distinction both of those bugs turned on, and getting it wrong cost
@@ -375,6 +433,16 @@ inline bool tokenIsExpiringSoon(int64_t nowUs, int64_t obtainedUs, int64_t lifet
 inline bool httpResponseParsed(int status)
 {
 	return status > 0;
+}
+
+// #349: may 3CX have placed the call of a makecall POST that httpPostBody() reported as
+// failed? Two ways: no status line was read, or a 2xx was read and the body after it was not
+// (httpPostBody() fails a 2xx only for that). The 2xx is 3CX's yes; only the leg's id is lost.
+// Any other status is 3CX's no, and a POST that never went out placed nothing.
+inline bool makecallResponseUnread(bool postOk, bool requestSent, int status)
+{
+	if (postOk || !requestSent) return false;
+	return !httpResponseParsed(status) || (status >= 200 && status < 300);
 }
 
 // Issue #902: a 403 on the media GET stream is an authorisation answer, not a
@@ -600,6 +668,20 @@ inline int removeTargetSlot(const Slot (&slots)[N], std::string_view partId)
 		if (!slots[i].participantId.empty() && slots[i].farPartId == partId) return static_cast<int>(i);
 	}
 	return -1;
+}
+
+// #1101: how many active slots have no recorded far leg. A Remove that names only such a
+// call's far leg matches no slot, and the call stays up on dead air. Never a decision: the
+// echo of our own drop, or a call still dialing, looks the same. It only marks the warning.
+template <class Slot, std::size_t N>
+inline unsigned slotsWithoutFarLeg(const Slot (&slots)[N])
+{
+	unsigned n = 0;
+	for (std::size_t i = 0; i < N; ++i)
+	{
+		if (!slots[i].participantId.empty() && slots[i].farPartId.empty()) ++n;
+	}
+	return n;
 }
 
 // Where makeCall() got its own leg's id (resolveOutboundLeg).
@@ -1603,6 +1685,18 @@ inline bool jsonStringField(char* json, std::size_t len, std::string_view key, s
 		if (i >= len || json[i] != ',') return false;
 		++i;
 	}
+}
+
+// The caller label an inbound call is announced with (#949, Rule 5). The handsets ring only
+// after this returns. lookup() is a status GET that waits for the shared status lock behind
+// any other GET and then runs its own, all for a display name. While a PSAP callback may
+// arrive (callbackWindowOpen) it is not run at all: the label is what the event carried, and
+// an empty one shows as "PSTN"; the client looks it up after the ring. Whether a call is a callback never depends on the label.
+template <class LookupFn>
+std::string inboundCallerForRing(const std::string& carried, bool callbackWindowOpen, LookupFn&& lookup)
+{
+	if (!carried.empty() || callbackWindowOpen) return carried;
+	return lookup();
 }
 
 }  // namespace telephony

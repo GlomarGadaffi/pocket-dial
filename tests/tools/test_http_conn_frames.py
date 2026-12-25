@@ -211,12 +211,12 @@ class HttpConnFrames(unittest.TestCase):
         self.assertNotIn("jsonEscapeAppend", body)
         self.assertLess(len(body), 4000)
 
-    def test_stack_constant_unchanged(self):
+    def test_stack_constant_is_the_measured_one(self):
         with open(HPP, encoding="utf-8") as f:
             hpp = f.read()
         m = re.search(r"kHttpConnStackBytes\s*=\s*(\d+)\s*;", hpp)
         self.assertTrue(m)
-        self.assertEqual(int(m.group(1)), 4096)
+        self.assertEqual(int(m.group(1)), 4608)
 
 
     def test_json_escape_hooks_share_the_declaration_guard(self):

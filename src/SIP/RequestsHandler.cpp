@@ -689,6 +689,10 @@ RequestsHandler::RequestsHandler(std::string serverIp, int serverPort,
 				{
 					anchorMediaNeverOpenedLocked(ev.participantId);
 				}
+				else if (ev.type == AnchorClient::CallEvent::CallerLearned)
+				{
+					anchorCallerLearnedLocked(ev.participantId, ev.callerId);
+				}
 			});
 		}
 
@@ -919,6 +923,11 @@ std::shared_ptr<SipMessage> RequestsHandler::getMessageFromPool(std::string_view
 std::shared_ptr<SipMessage> RequestsHandler::getMessageFromPool(const SipMessage& source)
 {
 	return sipmsgpool::getMessageFromPool(source);
+}
+
+std::shared_ptr<SipMessage> RequestsHandler::deferrableMessageFromPool(std::string_view raw, sockaddr_in src)
+{
+	return sipmsgpool::getDeferrableMessageFromPool(raw, src);
 }
 
 std::shared_ptr<SipMessage> RequestsHandler::getMessageFromWire(std::string_view message, sockaddr_in src)
@@ -4523,6 +4532,18 @@ bool RequestsHandler::dispatchVoicemailMenuCommand(int slot, const std::string& 
 	return hangUp;
 }
 
+void RequestsHandler::noteForTeardown(const std::string& callID, const char* sweep)
+{
+	if (_teardown.push(callID)) return;
+	// Not reachable: the list is as long as the session pool (see SweepList).
+	// Said at 1, 2, 4, 8, ... because the same call would be refused again on every tick.
+	const uint32_t n = _sweepKeysRefused.fetch_add(1, std::memory_order_relaxed) + 1;
+	if ((n & (n - 1)) == 0)
+	{
+		queueLog(std::string("[") + sweep + "] could not note a call for teardown, left up: " + callID, true);
+	}
+}
+
 void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point now)
 {
 	// Orphan-job sweep (Fable-Low review, Break 2): a caller hanging up
@@ -4549,7 +4570,7 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 		}
 	}
 
-	std::vector<std::string> toExpire;
+	_teardown.clear();
 	for (const auto& [callID, session] : _sessions)
 	{
 		if (!session->isVoicemail()) continue;
@@ -4589,7 +4610,7 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 				// Deferred, same as the wall-clock expiry check below --
 				// see dispatchVoicemailMenuCommand()'s doc comment for why
 				// this must never call endCall() from inside this loop.
-				toExpire.push_back(callID);
+				noteForTeardown(callID, "voicemail");
 				continue;
 			}
 
@@ -4606,9 +4627,15 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 			// startPlaying() time) rather than re-deriving from the session
 			// -- session->getSrc() is the CALLER, not the mailbox owner.
 			const std::string extension = _vmLegs[slot].extension();
-			const std::string callId = _vmLegs[slot].callId();
-			_vmLegs[slot].startRecording(_vmRecordBufs[slot], POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES,
-				POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES, extension, callId);
+			if (!_vmLegs[slot].startRecording(_vmRecordBufs[slot], POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES,
+				POCKETDIAL_VOICEMAIL_MAX_MESSAGE_BYTES, extension, callID))
+			{
+				// #1112: the leg would stay PlaybackDone and be retried on every tick, the
+				// caller talking to nobody, until the deadline. End the call instead.
+				queueLog("Voicemail: recording could not start for " + extension + ", ending the call", true);
+				noteForTeardown(callID, "voicemail");
+				continue;
+			}
 		}
 
 		// Wall-clock safety net: a caller whose audio silently stops
@@ -4616,11 +4643,11 @@ void RequestsHandler::sweepVoicemailLegs(std::chrono::steady_clock::time_point n
 		// hits onCallerRtp()'s byte-cap and never sends a BYE either.
 		if (session->isVoicemailDeadlineExpired(now))
 		{
-			toExpire.push_back(callID);
+			noteForTeardown(callID, "voicemail");
 		}
 	}
 
-	for (const auto& callID : toExpire)
+	for (const auto& callID : _teardown)
 	{
 		auto it = _sessions.find(callID);
 		if (it == _sessions.end()) continue;
@@ -5298,7 +5325,9 @@ void RequestsHandler::routeEmergencyCall(std::shared_ptr<SipMessage> data,
 			if (!unverifiedSrc.empty()) s->second->setUnverifiedSource(data->getSource());   // #1127
 		}
 		// #659: opens this extension's PSAP callback window.
-		_emergencyCallbacks.note(caller->getNumber(), std::chrono::steady_clock::now());
+		const auto dialedAt = std::chrono::steady_clock::now();
+		_emergencyCallbacks.note(caller->getNumber(), dialedAt);
+		_anchorClient->noteEmergencyDialed(dialedAt);   // #949: one atomic store
 	};
 	bool placed = false;
 	bool codecRejected = noRelayableCodec;   // #1107: nothing to route; the 503 below names the codec
@@ -6150,6 +6179,32 @@ void RequestsHandler::anchorMediaNeverOpenedLocked(const std::string& participan
 	asyncDropCall(participantId);
 }
 
+namespace
+{
+	// A caller label fit for a quoted display-name and the call record: no '"', CR or LF.
+	std::string callerLabelOf(std::string label)
+	{
+		label.erase(std::remove_if(label.begin(), label.end(),
+			[](char c){ return c == '"' || c == '\r' || c == '\n'; }), label.end());
+		return label;
+	}
+}
+
+void RequestsHandler::anchorCallerLearnedLocked(const std::string& participantId, const std::string& callerId)
+{
+	// #949: the call rang as "PSTN" because the lookup would have held back a possible
+	// PSAP callback. Logged even if the call has already ended.
+	const std::string caller = callerLabelOf(callerId);
+	if (caller.empty()) return;
+	queueLog("[Telephony] Event: CallerLearned, participantId=" + participantId + ", caller=" + caller);
+	for (auto& [callId, session] : _sessions)
+	{
+		if (!session->isAnchorInbound() || session->getAnchorParticipantId() != participantId) continue;
+		session->setLearnedCaller(caller);
+		return;
+	}
+}
+
 void RequestsHandler::anchorDroppedLocked(const std::string& participantId)
 {
 	queueLog("[Telephony] Event: Dropped, participantId=" + participantId);
@@ -6630,9 +6685,7 @@ void RequestsHandler::routeInboundAnchorCall(const std::string& participantId, c
 	}
 
 	// Sanitised caller label for the From display-name (quoted token: no '"'/CR/LF).
-	std::string callerDisplay = callerId.empty() ? std::string("PSTN") : callerId;
-	callerDisplay.erase(std::remove_if(callerDisplay.begin(), callerDisplay.end(),
-		[](char c){ return c == '"' || c == '\r' || c == '\n'; }), callerDisplay.end());
+	std::string callerDisplay = callerLabelOf(callerId);
 	if (callerDisplay.empty()) callerDisplay = "PSTN";
 
 	const std::string activeIp = _localIp;
@@ -6726,34 +6779,56 @@ void RequestsHandler::buildInboundInviteFork(const std::shared_ptr<Session>& ses
 	_asyncOutbox.emplace_back(target->getAddress(), std::move(invite));
 }
 
+namespace
+{
+	// The CancelWire gets a frame of its own, as byeFromPool()'s ByeWire does (#457).
+#if defined(__GNUC__)
+	__attribute__((noinline))
+#endif
+	std::shared_ptr<SipMessage> cancelFromPool(const sipb::CancelParams& p, const sockaddr_in& to, sipb::Err& err)
+	{
+		sipb::CancelWire wire;
+		err = sipb::cancel(wire, p);
+		if (err != sipb::Err::Ok) return nullptr;
+		return RequestsHandler::getMessageFromPool(std::string_view(wire.bytes, wire.len), to);
+	}
+}
+
 std::shared_ptr<SipMessage> RequestsHandler::buildInboundCancelTo(const std::shared_ptr<Session>& session,
 	const std::shared_ptr<SipClient>& target)
 {
 	if (!target) return nullptr;
 
-	const std::string activeIp = _localIp;
-	const std::string srcIpPort = activeIp + ":" + std::to_string(_serverPort);
-	const std::string dn = target->getNumber();
-	const std::string destIpPort = sipwire::addrToIpPort(target->getAddress());
-	// The fork INVITE's From display is the anchor's caller label, which is
-	// exactly the virtual src peer's number — so getSrc()->getNumber()
-	// reproduces it byte-for-byte for the match.
-	const std::string srcNum = session->getSrc() ? session->getSrc()->getNumber() : std::string("PSTN");
-
+	char destIp[INET_ADDRSTRLEN]{};
+	inet_ntop(AF_INET, &target->getAddress().sin_addr, destIp, sizeof(destIp));
 	// CANCEL matches the forked INVITE transaction at `target`: identical
 	// Request-URI, top Via branch (shared by the whole fork), From (+tag), To (no
 	// tag — no final response was accepted), Call-ID, and CSeq number with method
 	// CANCEL.
-	std::ostringstream cs;
-	cs << "CANCEL sip:" << dn << "@" << destIpPort << " SIP/2.0\r\n"
-	   << "Via: SIP/2.0/UDP " << srcIpPort << ";branch=" << session->getUacBranch() << "\r\n"
-	   << "From: \"" << srcNum << "\" <sip:" << dn << "@" << srcIpPort << ">;tag=" << session->getLocalTag() << "\r\n"
-	   << "To: <sip:" << dn << "@" << activeIp << ">\r\n"
-	   << "Call-ID: " << stripHeaderName(session->getCallID()) << "\r\n"   // getCallID() returns the full line
-	   << "CSeq: 1 CANCEL\r\n"
-	   << "Max-Forwards: 70\r\n"
-	   << "Content-Length: 0\r\n\r\n";
-	return getMessageFromPool(cs.str(), target->getAddress());
+	const auto src = session->getSrc();
+	sipb::CancelParams p{};
+	p.targetUser = target->getNumber();
+	p.destIp = destIp;
+	p.destPort = ntohs(target->getAddress().sin_port);
+	p.localIp = _localIp;
+	p.localPort = static_cast<uint16_t>(_serverPort);
+	p.branch = session->getUacBranch();
+	p.fromTag = session->getLocalTag();
+	// The fork INVITE's From display is the anchor's caller label, which is
+	// exactly the virtual src peer's number — so getSrc()->getNumber()
+	// reproduces it byte-for-byte for the match.
+	p.displayName = src ? std::string_view(src->getNumber()) : std::string_view("PSTN");
+	p.callId = session->getCallID();   // the full line; the builder strips the name
+
+	// #1101: no heap here, it runs on the REGISTER path. A refused pool draw is logged by the pool.
+	sipb::Err err = sipb::Err::Ok;
+	auto cancel = cancelFromPool(p, target->getAddress(), err);
+	if (err != sipb::Err::Ok)
+	{
+		queueLog("[Telephony] Inbound: CANCEL to " + target->getNumber() +
+			" not sent: a field is bad or too long", true);
+	}
+	return cancel;
 }
 
 std::shared_ptr<SipMessage> RequestsHandler::buildInboundCancel(const std::shared_ptr<Session>& session)
@@ -7128,9 +7203,8 @@ void RequestsHandler::onPrack(std::shared_ptr<SipMessage> data)
 // Issue #172 step 3, RFC 3262 §3 and §7.2: on a relayed call whose caller required 100rel the PBX sent the
 // reliable 180 itself (onRinging), so it is the PRACK's UAS and answers it here; the PRACK is not relayed,
 // the callee never offered 100rel. The echo test's onPrack above is the same answer for the PBX's own dialog.
-// Only the caller PRACKs. isDialogSourceAuthorized() cannot say so: it lets any address through while dest is
-// unset, which is the whole time the callee rings, so the caller's address is checked here and anything
-// else is dropped unanswered and consumes nothing.
+// Only the caller PRACKs. isDialogSourceAuthorized() cannot say so: it lets the ringing callee through
+// too, so the caller's address is checked here and anything else is dropped unanswered and consumes nothing.
 void RequestsHandler::answerForwardedPrack(const std::shared_ptr<SipMessage>& data,
 	const std::shared_ptr<Session>& session)
 {
@@ -7620,10 +7694,10 @@ void RequestsHandler::onBye(std::shared_ptr<SipMessage> data)
 	// as src and the answering handset as dest.
 	//
 	// Only once the call is ANSWERED (dest is the handset, state Connected or
-	// Held). While it still rings (Invited) the session has no dest, so
-	// isDialogSourceAuthorized() above fails open: a BYE from any source naming
-	// the Call-ID would end the call and drop the PSTN leg, with nothing
-	// CANCELling the forked phones, which would ring on. A ringing call is ended
+	// Held). While it still rings (Invited) the session has no dest, and
+	// isDialogSourceAuthorized() above lets a ringing phone through (and, on a PSAP
+	// callback, any source): its BYE would end the call and drop the PSTN leg, with
+	// nothing CANCELling the forked phones, which would ring on. A ringing call is ended
 	// by its own paths (the CANCEL, the no-answer reap, the anchor's Dropped
 	// event), so such a BYE falls through to the code below as before.
 	if (session.has_value() && session.value()->isAnchorInbound() && session.value()->getDest() &&
@@ -8662,9 +8736,9 @@ void RequestsHandler::onRefer(std::shared_ptr<SipMessage> data)
 	// phone name someone else's Call-ID and tear that session down (blind path:
 	// endCall() + a BYE to the victim's peer) or splice it into another dialog
 	// (attended path). Same rule as onBye: an in-dialog REFER must arrive from one
-	// of the dialog's own leg IPs. isDialogSourceAuthorized() fails open on an
-	// unknown or half-set-up session, so a genuinely out-of-dialog REFER still
-	// falls through to the blind-transfer path exactly as before.
+	// of the dialog's own leg IPs. isDialogSourceAuthorized() passes an unknown
+	// session, so a genuinely out-of-dialog REFER still falls through to the
+	// blind-transfer path exactly as before.
 	if (auto referred = getSession(callID); referred.has_value() &&
 		!isDialogSourceAuthorized(referred.value(), data->getSource()))
 	{
@@ -9771,7 +9845,10 @@ void RequestsHandler::endCall(std::string_view callID, std::string_view srcNumbe
 	if (_sessions.erase(std::string(callID)) > 0)
 	{
 		// Record exactly once per torn-down dialog (Phase 2 CDR).
-		const CallDetailRecord& rec = _cdr.record(ending, srcNumber, destNumber);
+		// #949: under the number learned after the ring, if there is one.
+		const bool learned = ending && !ending->getLearnedCaller().empty();
+		const CallDetailRecord& rec = _cdr.record(ending,
+			learned ? std::string_view(ending->getLearnedCaller()) : srcNumber, destNumber);
 
 		// Issue #194 Stage 1: queue the same teardown for the SD archive, reusing
 		// the CallDetailRecord CdrRing just derived (startMs/durationSec/result)
@@ -9959,13 +10036,11 @@ void RequestsHandler::unregisterClient(std::string_view number)
 			// their pool slot for good. #712/Rule 5: a live 911/933 or PSAP callback
 			// is never torn down by a de-register; lapse the lease instead and leave
 			// the binding intact. The next sweep after the call prunes it.
-			for (const auto& [cid, s] : _sessions)
+			// #1149: the same holds for the far half of a spliced pair.
+			if (extensionHoldsEmergency(number))
 			{
-				if (s->isEmergency() && sessionOnExtension(*s, number))
-				{
-					client->expireLease();
-					return;
-				}
+				client->expireLease();
+				return;
 			}
 			// Owning copy: endClientCalls() reads the number throughout, and release() below blanks it.
 			const std::string ext = client->getNumber();
@@ -10062,11 +10137,47 @@ static bool ringsAnchorTarget(const Session& s, std::string_view ext)
 	return false;
 }
 
+// #1121: a ring group, hunt group or page rings its pending targets and has no dest until one
+// answers. A ringing member is a party to it, as for ringsAnchorTarget().
+static bool ringsGroupMember(const Session& s, std::string_view ext)
+{
+	if (ext.empty() || !s.isBroadcast() || s.getState() != Session::State::Invited || s.getDest())
+		return false;
+	for (const auto& t : s.getPendingTargets())
+		if (t && t->getNumber() == ext) return true;
+	return false;
+}
+
 bool RequestsHandler::sessionOnExtension(const Session& s, std::string_view ext)
 {
 	return (s.getSrc() && s.getSrc()->getNumber() == ext) ||
 	       (s.getDest() && s.getDest()->getNumber() == ext) ||
-	       ringingCalleeOf(s) == ext || ringsAnchorTarget(s, ext);
+	       ringingCalleeOf(s) == ext || ringsAnchorTarget(s, ext) || ringsGroupMember(s, ext);
+}
+
+// #1121: a member leaves a group that is still ringing. True when another member rings on: only
+// this one was CANCELled and the call continues. False when nobody is left; nothing was sent, and
+// the caller of this ends the call. A group may list a member twice: each pass uses up one entry.
+bool RequestsHandler::leaveRingingGroup(const std::shared_ptr<Session>& s, const std::string& extension)
+{
+	bool othersRing = true;
+	for (int i = 0; i < POCKETDIAL_MAX_CLIENTS && othersRing && ringsGroupMember(*s, extension); ++i)
+	{
+		if (s->isHunt())
+		{
+			othersRing = _forker.huntRingNext(s);
+			continue;
+		}
+		s->removePendingTarget(extension);
+		othersRing = !s->getPendingTargets().empty();
+	}
+	if (!othersRing) return false;
+	const auto invite = s->getInviteMessage();
+	const auto me = findClient(extension);
+	if (!invite || !me.has_value()) return true;
+	if (auto cancel = _forker.buildCancel(invite, me.value()))
+		_outbox.emplace_back(me.value()->getAddress(), std::move(cancel));
+	return true;
 }
 
 void RequestsHandler::endClientCalls(const std::string& extension, const std::string& reason)
@@ -10088,6 +10199,7 @@ void RequestsHandler::endClientCalls(const std::string& extension, const std::st
 		bool found = false;
 		for (const auto& [key, s] : _sessions)
 		{
+			bool lastForkLeft = false;
 			if (!sessionOnExtension(*s, extension) || key.size() >= sizeof(cid)) continue;
 			if (ringsAnchorTarget(*s, extension))
 			{
@@ -10104,7 +10216,10 @@ void RequestsHandler::endClientCalls(const std::string& extension, const std::st
 				s->removePendingTarget(extension);
 				if (!s->getPendingTargets().empty()) continue;
 				releaseFarLeg(*s);
+				lastForkLeft = true;
 			}
+			// The last member leaving falls through: CANCEL to it, 480 to the caller, as a plain callee.
+			else if (ringsGroupMember(*s, extension) && leaveRingingGroup(s, extension)) continue;
 			const auto& ssrc = s->getSrc();
 			const auto& sdest = s->getDest();
 			const bool isSrc = ssrc && ssrc->getNumber() == extension;
@@ -10187,7 +10302,9 @@ void RequestsHandler::endClientCalls(const std::string& extension, const std::st
 			// Numbers live in the clients (released after this loop), so views are stable.
 			if (ssrc) src = ssrc->getNumber();
 			if (sdest) dest = sdest->getNumber();
-			if (ringingCallee) dest = extension;
+			// #1101: nobody answered the inbound call, so its CDR names no callee, as on tick()'s
+			// no-answer path, not whichever ringing handset happened to leave last.
+			if (ringingCallee && !lastForkLeft) dest = extension;
 			found = true;
 			break;
 		}
@@ -10245,17 +10362,8 @@ void RequestsHandler::sweepExpired()
 			// #712 (desmo, 2026-09-29): a lapsed lease never ends a 911/933. Skip the
 			// client, before any log line or allocation (this runs at 1 Hz for the
 			// whole call), until its emergency call has ended; the next sweep after
-			// that prunes it as usual.
-			bool emergencyLive = false;
-			for (const auto& [cid, s] : _sessions)
-			{
-				if (s->isEmergency() && sessionOnExtension(*s, client->getNumber()))
-				{
-					emergencyLive = true;
-					break;
-				}
-			}
-			if (emergencyLive) continue;
+			// that prunes it as usual. #1149: either half of a spliced pair counts.
+			if (extensionHoldsEmergency(client->getNumber())) continue;
 
 			if (leaseExpired)
 			{
@@ -10421,152 +10529,175 @@ RequestsHandler::PhoneEdit RequestsHandler::endCallsOf(const std::string& extens
 {
 	const bool release = how != EndCalls::HangUp;
 	std::vector<std::pair<bool, std::string>> localLogs;
+	PhoneEdit done = PhoneEdit::NotSaved;
 	{
-		std::unique_lock<pd::TimedMutex> lock(_mutex);
-		if (how == EndCalls::RemovePhone && isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
-		queueLog((release ? "Admin: force-disconnecting extension " : "Admin: hanging up extension ") + extension);
-		// Issue #228: tear down every dialog this extension is on the way every
-		// other server-initiated teardown does — BYE the phones, THEN endCall().
-		//
-		// Until this landed the loop below erased the Session and released its
-		// pool slot inline and sent nothing, so the far-end phone (and the killed
-		// extension's own handset) kept a call the PBX had already forgotten: P2P
-		// media carried on, and the phones only found out when one of them hung
-		// up locally into a 481. The inline erase also skipped everything
-		// endCall() owns besides the session map — the DTMF accumulator, the
-		// transaction-layer slots for the Call-ID, the park orbit, the conference
-		// leg and the CDR record — so a killed call never produced a CDR entry.
-		//
-		// Shape mirrors sweepSessionTimers(): one server BYE per leg, addressed
-		// with the dialog From/To captured at connect, then endCall() for the
-		// rest. Both legs get one — the admin killed the CALL, and the killed
-		// extension's handset has just as little way to learn that as its peer.
-		//
-		// Thread rule: /api/kill reaches here from the HTTP task, not the SIP
-		// receive thread, so the BYEs go to _asyncOutbox. handle()/tick() clear
-		// _outbox at the start of every pass; a push there from this thread
-		// would race that clear and be silently dropped. drainOutbox() merges
-		// _asyncOutbox on the SIP thread's next pass.
-		//
-		// Collect first, then act: endCall() erases from _sessions, so it cannot
-		// run inside an iteration over that map.
-		std::vector<std::string> involved;
-		for (const auto& [callID, session] : _sessions)
-		{
-			if ((session->getSrc()  && session->getSrc()->getNumber()  == extension) ||
-				(session->getDest() && session->getDest()->getNumber() == extension))
-			{
-				involved.push_back(callID);
-			}
-		}
-		// Issue #714 (desmo): an admin kill never ends a 911/933 call, and it does not
-		// half-kill one either: releasing the registration below would blank the
-		// number the emergency call's BYE and CDR still read. The whole request is
-		// refused, changing nothing, and /api/kill answers 409.
-		for (const auto& callID : involved)
-		{
-			auto it = _sessions.find(callID);
-			if (it != _sessions.end() && pairHasEmergency(it->second))
-			{
-				queueLog("Admin: refused to end the calls of extension " + extension +
-				         ": it is on an emergency call", true);
-				localLogs = std::move(_logQueue);
-				_logQueue.clear();
-				lock.unlock();
-				printLogs(localLogs);
-				return PhoneEdit::OnEmergencyCall;
-			}
-		}
-		if (how == EndCalls::RemovePhone && PhoneBook::remove(extension) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
-		const std::string killReason = "extension " + extension + " was " + (release ? "force-disconnected" : "hung up") + " by admin";
-		for (const auto& callID : involved)
-		{
-			auto it = _sessions.find(callID);
-			if (it == _sessions.end()) continue;
-			auto session = it->second;
-#if POCKETDIAL_TRUNK_INBOUND
-			if (isTrunkInbound(*session))   // #398: the handset is dest, src has no address
-			{
-				endTrunkInboundCall(callID, session, _asyncOutbox, killReason);
-				continue;
-			}
-#endif
-			auto src  = session->getSrc();
-			auto dest = session->getDest();
-			const std::string& dFrom = session->getDialogFrom();
-			const std::string& dTo   = session->getDialogTo();
-
-			// Same #72 guard as the session-timer reaper: a BYE with an empty
-			// From or To is malformed and phones drop it. A dialog that never
-			// reached Connected (still ringing) has no To-tag yet and gets no
-			// BYE — endCall() below still clears it server-side, as before.
-			// Issue #422: same relayed-dialog CSeq rule as the session-timer reaper.
-			const uint32_t byeCSeq = session->nextServerCSeq();
-			if (src && !dFrom.empty() && !dTo.empty())
-			{
-				auto b = buildServerBye(src->getNumber(), src->getAddress(), callID, dTo, dFrom, byeCSeq);
-				if (b) _asyncOutbox.emplace_back(src->getAddress(), std::move(b));
-			}
-			// A virtual-extension leg (777 echo, 440 tone, 888 conference, 555 anchor, or a
-			// trunk call's stand-in "trunk" peer, #795) has no second phone: its
-			// "dest" is a stand-in SipClient carrying the CALLER's own address (see
-			// onReinvite()'s note), so a BYE to it would reach the caller a second
-			// time with the tags reversed. The PBX is the UAS on that leg, and the
-			// src BYE above already ends it; the carrier leg is endCall()'s.
-			const std::string destNum = dest ? dest->getNumber() : "";
-			// #800: a 997 page is one too, recognised by its own dialog.
-			// #1123: a spliced session's dest is a stand-in for the OTHER session's
-			// phone, which holds a different Call-ID: that phone is BYEd below.
-			const bool paired = isSplicedPair(session);
-			const bool destIsVirtual = destNum == "777" || destNum == "440" ||
-			                           destNum == ConferenceRoom::EXT ||
-			                           destNum == kAnchorCallExt || session->isTrunk() ||
-			                           isMulticastPageCall(callID) || paired;
-			if (dest && !destIsVirtual && !dFrom.empty() && !dTo.empty())
-			{
-				auto b = buildServerBye(dest->getNumber(), dest->getAddress(), callID, dFrom, dTo, byeCSeq);
-				if (b) _asyncOutbox.emplace_back(dest->getAddress(), std::move(b));
-			}
-			session->noteServerCSeq(byeCSeq);
-			if (paired) endSplicePeer(session, _asyncOutbox, killReason);
-			endCall(callID,
-			        src  ? src->getNumber()  : "",
-			        dest ? dest->getNumber() : "",
-			        killReason);
-		}
-		// Issue #714: endCall()'s trunk branch calls _sipTrunk.hangup(), which
-		// hands the carrier BYE to PbxEnv::enqueue() -> _outbox. This is the HTTP
-		// task, so the next handle()/tick() would clear _outbox before draining
-		// it and the carrier would never be told (it kept the leg and billing;
-		// a 911 killed here left the PSAP on dead air). Same thread rule as the
-		// handset BYEs above: hand it to _asyncOutbox, which drainOutbox()
-		// merges on the SIP thread's next pass.
-		for (auto& e : _outbox) _asyncOutbox.push_back(std::move(e));
-		_outbox.clear();
-		// A ring test or hold-music preview is no Session, so nothing above ended it. Left
-		// alone, the next phone on this number would be told it had already answered.
-		if (release && _mohPreview.extension == extension) stopMohPreviewLocked();
-		if (release && _ringTest.extension == extension) _ringTest.state = RingState::Idle;
-		// Release the registration LAST. SipClient::release() clears the number,
-		// and the Session's src/dest point at this same pool object — releasing
-		// first (as this function used to) blanked the number before the
-		// involvement check above ever ran, so no session matched and nothing
-		// was torn down at all. The BYE Request-URIs and the CDR src/dest read
-		// the number too.
-		for (auto& client : _clientPool)
-		{
-			if (release && client->getNumber() == extension)
-			{
-				client->release();
-				break;
-			}
-		}
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		done = endEstablishedCallsOf(extension, how);
+		// Calls that only ring this phone (a group, a hunt, an inbound call, a caller waiting):
+		// stop its ringing while its address is known. The others ring on. Called from here, not
+		// from the function above, so that its frame is off this 4 KB stack by now.
+		if (done == PhoneEdit::Done && release) endClientCalls(extension, "force-disconnected by admin");
+		if (done == PhoneEdit::Done) finishEndCallsOf(extension, release);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
-
 	printLogs(localLogs);
+	return done;
+}
+
+// Not inlined: endCallsOf() runs on the web request's 4 KB stack, and this frame must be gone before it goes on.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+RequestsHandler::PhoneEdit RequestsHandler::endEstablishedCallsOf(const std::string& extension, EndCalls how)
+{
+	const bool release = how != EndCalls::HangUp;
+	if (how == EndCalls::RemovePhone && isEmergencyCallback(extension)) return PhoneEdit::CallbackOpen;
+	queueLog((release ? "Admin: force-disconnecting extension " : "Admin: hanging up extension ") + extension);
+	// Issue #228: tear down every dialog this extension is on the way every
+	// other server-initiated teardown does — BYE the phones, THEN endCall().
+	//
+	// Until this landed the loop below erased the Session and released its
+	// pool slot inline and sent nothing, so the far-end phone (and the killed
+	// extension's own handset) kept a call the PBX had already forgotten: P2P
+	// media carried on, and the phones only found out when one of them hung
+	// up locally into a 481. The inline erase also skipped everything
+	// endCall() owns besides the session map — the DTMF accumulator, the
+	// transaction-layer slots for the Call-ID, the park orbit, the conference
+	// leg and the CDR record — so a killed call never produced a CDR entry.
+	//
+	// Shape mirrors sweepSessionTimers(): one server BYE per leg, addressed
+	// with the dialog From/To captured at connect, then endCall() for the
+	// rest. Both legs get one — the admin killed the CALL, and the killed
+	// extension's handset has just as little way to learn that as its peer.
+	//
+	// Thread rule: /api/kill reaches here from the HTTP task, not the SIP
+	// receive thread, so the BYEs go to _asyncOutbox. handle()/tick() clear
+	// _outbox at the start of every pass; a push there from this thread
+	// would race that clear and be silently dropped. drainOutbox() merges
+	// _asyncOutbox on the SIP thread's next pass.
+	//
+	// A phone that rings for a PSAP callback is on that call too, though it is neither its
+	// src nor its dest. Released, its answer would be ignored: silence for whoever picks up.
+	if (release && extensionHoldsEmergency(extension))
+	{
+		queueLog("Admin: refused to release extension " + extension + ": an emergency call needs it", true);
+		return PhoneEdit::OnEmergencyCall;
+	}
+	// Collect first, then act: endCall() erases from _sessions, so it cannot
+	// run inside an iteration over that map.
+	std::vector<std::string> involved;
+	for (const auto& [callID, session] : _sessions)
+	{
+		if ((session->getSrc()  && session->getSrc()->getNumber()  == extension) ||
+			(session->getDest() && session->getDest()->getNumber() == extension))
+		{
+			involved.push_back(callID);
+		}
+	}
+	// Issue #714 (desmo): an admin kill never ends a 911/933 call, and it does not
+	// half-kill one either: releasing the registration below would blank the
+	// number the emergency call's BYE and CDR still read. The whole request is
+	// refused, changing nothing, and /api/kill answers 409.
+	for (const auto& callID : involved)
+	{
+		auto it = _sessions.find(callID);
+		if (it != _sessions.end() && pairHasEmergency(it->second))
+		{
+			queueLog("Admin: refused to end the calls of extension " + extension +
+			         ": it is on an emergency call", true);
+			return PhoneEdit::OnEmergencyCall;
+		}
+	}
+	if (how == EndCalls::RemovePhone && PhoneBook::remove(extension) != PhoneBook::Status::Ok) return PhoneEdit::NotSaved;
+	const std::string killReason = "extension " + extension + " was " + (release ? "force-disconnected" : "hung up") + " by admin";
+	for (const auto& callID : involved)
+	{
+		auto it = _sessions.find(callID);
+		if (it == _sessions.end()) continue;
+		auto session = it->second;
+#if POCKETDIAL_TRUNK_INBOUND
+		if (isTrunkInbound(*session))   // #398: the handset is dest, src has no address
+		{
+			endTrunkInboundCall(callID, session, _asyncOutbox, killReason);
+			continue;
+		}
+#endif
+		auto src  = session->getSrc();
+		auto dest = session->getDest();
+		const std::string& dFrom = session->getDialogFrom();
+		const std::string& dTo   = session->getDialogTo();
+
+		// Same #72 guard as the session-timer reaper: a BYE with an empty
+		// From or To is malformed and phones drop it. A dialog that never
+		// reached Connected (still ringing) has no To-tag yet and gets no
+		// BYE — endCall() below still clears it server-side, as before.
+		// Issue #422: same relayed-dialog CSeq rule as the session-timer reaper.
+		const uint32_t byeCSeq = session->nextServerCSeq();
+		if (src && !dFrom.empty() && !dTo.empty())
+		{
+			auto b = buildServerBye(src->getNumber(), src->getAddress(), callID, dTo, dFrom, byeCSeq);
+			if (b) _asyncOutbox.emplace_back(src->getAddress(), std::move(b));
+		}
+		// A virtual-extension leg (777 echo, 440 tone, 888 conference, 555 anchor, or a
+		// trunk call's stand-in "trunk" peer, #795) has no second phone: its
+		// "dest" is a stand-in SipClient carrying the CALLER's own address (see
+		// onReinvite()'s note), so a BYE to it would reach the caller a second
+		// time with the tags reversed. The PBX is the UAS on that leg, and the
+		// src BYE above already ends it; the carrier leg is endCall()'s.
+		const std::string destNum = dest ? dest->getNumber() : "";
+		// #800: a 997 page is one too, recognised by its own dialog.
+		// #1123: a spliced session's dest is a stand-in for the OTHER session's
+		// phone, which holds a different Call-ID: that phone is BYEd below.
+		const bool paired = isSplicedPair(session);
+		const bool destIsVirtual = destNum == "777" || destNum == "440" ||
+		                           destNum == ConferenceRoom::EXT ||
+		                           destNum == kAnchorCallExt || session->isTrunk() ||
+		                           isMulticastPageCall(callID) || paired;
+		if (dest && !destIsVirtual && !dFrom.empty() && !dTo.empty())
+		{
+			auto b = buildServerBye(dest->getNumber(), dest->getAddress(), callID, dFrom, dTo, byeCSeq);
+			if (b) _asyncOutbox.emplace_back(dest->getAddress(), std::move(b));
+		}
+		session->noteServerCSeq(byeCSeq);
+		if (paired) endSplicePeer(session, _asyncOutbox, killReason);
+		endCall(callID,
+		        src  ? src->getNumber()  : "",
+		        dest ? dest->getNumber() : "",
+		        killReason);
+	}
 	return PhoneEdit::Done;
+}
+
+void RequestsHandler::finishEndCallsOf(const std::string& extension, bool release)
+{
+	// Issue #714: endCall()'s trunk branch calls _sipTrunk.hangup(), which
+	// hands the carrier BYE to PbxEnv::enqueue() -> _outbox. This is the HTTP
+	// task, so the next handle()/tick() would clear _outbox before draining
+	// it and the carrier would never be told (it kept the leg and billing;
+	// a 911 killed here left the PSAP on dead air). Same thread rule as the
+	// handset BYEs above: hand it to _asyncOutbox, which drainOutbox()
+	// merges on the SIP thread's next pass.
+	for (auto& e : _outbox) _asyncOutbox.push_back(std::move(e));
+	_outbox.clear();
+	// A ring test or hold-music preview is no Session, so nothing above ended it. Left
+	// alone, the next phone on this number would be told it had already answered.
+	if (release && _mohPreview.extension == extension) stopMohPreviewLocked();
+	if (release && _ringTest.extension == extension) _ringTest.state = RingState::Idle;
+	// Release the registration LAST. SipClient::release() clears the number,
+	// and the Session's src/dest point at this same pool object — releasing
+	// first (as this function used to) blanked the number before the
+	// involvement check above ever ran, so no session matched and nothing
+	// was torn down at all. The BYE Request-URIs and the CDR src/dest read
+	// the number too.
+	for (auto& client : _clientPool)
+	{
+		if (release && client->getNumber() == extension)
+		{
+			client->release();
+			break;
+		}
+	}
 }
 
 uint64_t RequestsHandler::getPacketsProcessed() const
@@ -11126,6 +11257,16 @@ std::vector<TelephonyApiConfig::SlotView> RequestsHandler::getTelephonyConfigSlo
 		views.push_back(_tapiConfig.view(i));
 	}
 	return views;
+}
+
+void RequestsHandler::forEachTelephonyConfigSlot(
+	FunctionRef<void(size_t, const TelephonyApiConfig::SlotRef&)> fn)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	for (size_t i = 0; i < TelephonyApiConfig::kSlots; ++i)
+	{
+		fn(i, _tapiConfig.ref(i));
+	}
 }
 
 TelephonyApiConfig::SlotView RequestsHandler::getTelephonyConfigSlot(size_t idx)
@@ -11711,6 +11852,21 @@ size_t RequestsHandler::getServerTransactionCount()
 	return _txLayer.activeServerTransactions();
 }
 
+void RequestsHandler::reportDegradedEmergency(Session& session)
+{
+	if (!session.markDegradedReported()) return;
+	PD_WITNESS_W("e911", "audio to the anchor keeps failing on a connected 911/933: kept up, not hung up (#906)");
+	queueLog("[Telephony] audio write repeatedly failed on a connected emergency call -- kept up, notify list told", true);
+	// A dialed 911/933 names its number; a PSAP callback (no dial) is logged only.
+	const std::string_view number = session.getEmergencyNumber();
+	if (number.empty() || !session.getSrc()) return;
+	notifyEmergency(pbx::classifyEmergencyDial(number), std::string(session.getSrc()->getNumber()),
+		std::string(number), /*routed=*/true,
+		"the audio to the anchor keeps failing; the call was not hung up", /*callUp=*/true,
+		session.isUnverifiedCaller()
+			? sipwire::addrToIpPort(session.getUnverifiedSource()) : std::string());
+}
+
 void RequestsHandler::tick()
 {
 	auto now = std::chrono::steady_clock::now();
@@ -11822,7 +11978,7 @@ void RequestsHandler::tick()
 		// no-answer/ACK-deadline reap below). Poll the armed sessions and act on
 		// any that have run past their ring deadline without connecting. Collected
 		// first so we don't mutate _sessions while iterating it.
-		std::vector<std::string> expiredCallIds;
+		_teardown.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			// A CONNECTED outbound anchor whose ACK deadline (ANCHOR_ACK_TIMEOUT)
@@ -11855,10 +12011,10 @@ void RequestsHandler::tick()
 			    (session->getState() == Session::State::Invited || connectedAbandonedAnchor || cancelledCallee))
 #endif
 			{
-				expiredCallIds.push_back(callID);
+				noteForTeardown(callID, "no answer");
 			}
 		}
-		for (const auto& callID : expiredCallIds)
+		for (const auto& callID : _teardown)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -12174,11 +12330,10 @@ void RequestsHandler::tick()
 		// bridge writes audio once connected -- MediaBridge::writeAudio()
 		// failures are identical for both call directions past that point.
 		//
-		// Collected first, same reasoning as expiredCallIds above: endCall()
+		// Collected first, same reasoning as the no-answer sweep above: endCall()
 		// erases from _sessions, so acting while iterating it would invalidate
 		// the iterator.
-		std::vector<std::string> degradedAnchorCallIds;
-		std::vector<std::string> degradedEmergencyCallIds;   // #906: kept up, reported
+		_teardown.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			if (!session->isAnchor()) continue;
@@ -12197,30 +12352,13 @@ void RequestsHandler::tick()
 				// #906 (Rule 5; the same exemption as the RTP-inactivity reap below,
 				// #604/#712): no automated teardown hangs up a connected 911/933. The
 				// caller can still hear the PSAP, or be heard on the RTP leg, and
-				// the call is the only line out. Reported once, below.
-				if (session->isEmergency()) degradedEmergencyCallIds.push_back(callID);
-				else degradedAnchorCallIds.push_back(callID);
+				// the call is the only line out. Reported here, once per call: a report
+				// changes no session, so it needs no list (#1112).
+				if (session->isEmergency()) reportDegradedEmergency(*session);
+				else noteForTeardown(callID, "anchor audio");
 			}
 		}
-		for (const auto& callID : degradedEmergencyCallIds)
-		{
-			auto sit = _sessions.find(callID);
-			if (sit == _sessions.end() || !sit->second->markDegradedReported()) continue;
-			const auto& session = sit->second;
-			PD_WITNESS_W("e911", "audio to the anchor keeps failing on a connected 911/933: kept up, not hung up (#906)");
-			queueLog("[Telephony] audio write repeatedly failed on a connected emergency call -- kept up, notify list told", true);
-			// A dialed 911/933 names its number; a PSAP callback (no dial) is logged only.
-			const std::string_view number = session->getEmergencyNumber();
-			if (!number.empty() && session->getSrc())
-			{
-				notifyEmergency(pbx::classifyEmergencyDial(number), std::string(session->getSrc()->getNumber()),
-					std::string(number), /*routed=*/true,
-					"the audio to the anchor keeps failing; the call was not hung up", /*callUp=*/true,
-					session->isUnverifiedCaller()
-						? sipwire::addrToIpPort(session->getUnverifiedSource()) : std::string());
-			}
-		}
-		for (const auto& callID : degradedAnchorCallIds)
+		for (const auto& callID : _teardown)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -12324,7 +12462,7 @@ void RequestsHandler::tick()
 		// (a sendonly/inactive leg legitimately sends nothing; the watch
 		// restarts on resume). A 911/933 (Session::isEmergency()) gets the 4 h
 		// bound instead (#741): never cut while either leg carries audio.
-		std::vector<std::string> silentCallIds;
+		_teardown.clear();
 		for (const auto& [callID, session] : _sessions)
 		{
 			if (session->getState() != Session::State::Connected)
@@ -12364,10 +12502,10 @@ void RequestsHandler::tick()
 			                                           : std::chrono::steady_clock::duration(kRtpInactivityTimeout);
 			if (session->rtpSilence(legA, legB, now) >= limit)
 			{
-				silentCallIds.push_back(callID);
+				noteForTeardown(callID, "media");
 			}
 		}
-		for (const auto& callID : silentCallIds)
+		for (const auto& callID : _teardown)
 		{
 			auto sit = _sessions.find(callID);
 			if (sit == _sessions.end()) continue;
@@ -13353,7 +13491,7 @@ bool RequestsHandler::isReferSourceTransferorLeg(const std::shared_ptr<Session>&
 	if (!session) return true;
 	const auto src = session->getSrc();
 	const auto dest = session->getDest();
-	if (!src || !dest) return true;   // half-set-up dialog: same as isDialogSourceAuthorized()
+	if (!src || !dest) return true;   // still ringing: isDialogSourceAuthorized() has already vetted the address
 	const bool srcHit = source.sin_addr.s_addr == src->getAddress().sin_addr.s_addr;
 	const bool destHit = source.sin_addr.s_addr == dest->getAddress().sin_addr.s_addr;
 	const bool srcNamed = src->getNumber() == transferor;
@@ -13780,17 +13918,46 @@ bool RequestsHandler::isDialogSourceAuthorized(const std::shared_ptr<Session>& s
 	auto src  = session->getSrc();
 	auto dest = session->getDest();
 
-	// Fail-open for any dialog with a missing leg (half-set-up session).
-	if (!src || !dest)
-	{
-		return true;
-	}
-
 	// Compare source IP only (port-agnostic): a phone may send the BYE from the same
 	// contact IP but a different ephemeral UDP port than the original INVITE.
 	const uint32_t fromIp = source.sin_addr.s_addr;
+
+	// #1121: a call still ringing has no dest (it is set at the answer), so its parties
+	// are the caller and whatever the call is ringing. Rule 5: an emergency session is
+	// never refused on a leg it does not have yet.
+	if (!src || !dest)
+	{
+		return session->isEmergency() ||
+		       (src && fromIp == src->getAddress().sin_addr.s_addr) ||
+		       (dest && fromIp == dest->getAddress().sin_addr.s_addr) ||
+		       isRingingPartyAddress(*session, fromIp);
+	}
+
 	return fromIp == src->getAddress().sin_addr.s_addr ||
 	       fromIp == dest->getAddress().sin_addr.s_addr;
+}
+
+// #1121: is `ip` the address the call was placed from, or that of a phone it is ringing: a
+// pending fork (group, hunt, page, inbound anchor), or the callee or forward target its INVITE went to?
+bool RequestsHandler::isRingingPartyAddress(const Session& session, uint32_t ip) const
+{
+	for (const auto& t : session.getPendingTargets())
+	{
+		if (t && t->getAddress().sin_addr.s_addr == ip) return true;
+	}
+	const auto invite = session.getInviteMessage();
+	const auto forwarded = session.getForwardLegInvite();
+	if (invite && invite->getSource().sin_addr.s_addr == ip) return true;
+	if (forwarded && forwarded->getSource().sin_addr.s_addr == ip) return true;
+	std::string_view callee;
+	if (forwarded) callee = session.getForwardLegTarget();
+	else if (invite) callee = invite->getToNumber();
+	if (callee.empty()) return false;
+	for (const auto& client : _clientPool)
+	{
+		if (client->getNumber() == callee) return client->getAddress().sin_addr.s_addr == ip;
+	}
+	return false;
 }
 
 // ── INFO authorization ───────────────────────────────────────────────────────
@@ -13923,9 +14090,13 @@ void RequestsHandler::armSessionTimer(Session* session,
 	session->armSessionTimer(secs, kPbxIsRefresher, std::chrono::steady_clock::now());
 }
 
+// #1148: how often the sweep repeats, per Call-ID, that it is keeping an expired
+// emergency pair up. The sweep runs once a second.
+static constexpr std::chrono::minutes kReapRefusalLogInterval{5};
+
 void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point now)
 {
-	std::vector<std::string> toExpire;
+	_teardown.clear();
 	for (const auto& [callID, session] : _sessions)
 	{
 		if (session->getSessionExpiresSeconds() == 0) continue;
@@ -13979,15 +14150,22 @@ void RequestsHandler::sweepSessionTimers(std::chrono::steady_clock::time_point n
 
 		// Rule 5: a spliced pair with an emergency session in it is not reaped from
 		// either leg: ending one half would leave the other up on dead air.
-		if (isSplicedPair(session) && pairHasEmergency(session)) continue;
-
-		if (now >= session->getSessionExpiry())
+		// #1148: only a phone's BYE ends it, so say when its timer has run out.
+		const bool expired = now >= session->getSessionExpiry();
+		if (isSplicedPair(session) && pairHasEmergency(session))
 		{
-			toExpire.push_back(callID);
+			if (expired && session->reapRefusalLogDue(now, kReapRefusalLogInterval))
+				queueLog("[session timer] expired, not reaped (emergency pair kept up): " + callID, true);
+			continue;
+		}
+
+		if (expired)
+		{
+			noteForTeardown(callID, "session timer");
 		}
 	}
 
-	for (const auto& callID : toExpire)
+	for (const auto& callID : _teardown)
 	{
 		auto it = _sessions.find(callID);
 		if (it == _sessions.end()) continue;
@@ -14399,6 +14577,18 @@ bool RequestsHandler::pairHasEmergency(const std::shared_ptr<Session>& s)
 	if (!isSplicedPair(s)) return false;
 	auto peer = getSession(s->getPeerCallID());
 	return peer.has_value() && peer.value()->isEmergency();
+}
+
+// #1149: a park retriever is on its own session only; the emergency call may be the
+// session it is spliced to. Ending the retriever's half would leave that call on dead
+// air with a link to a session that is gone, so the pair decides, not the session.
+bool RequestsHandler::extensionHoldsEmergency(std::string_view ext)
+{
+	for (const auto& [cid, s] : _sessions)
+	{
+		if (sessionOnExtension(*s, ext) && pairHasEmergency(s)) return true;
+	}
+	return false;
 }
 
 // #1123: BYE the peer session's own phone on the peer's own Call-ID (the shape

@@ -26,6 +26,7 @@ void Session::reset(std::string callID, std::shared_ptr<SipClient> src)
 	_remoteTag.clear();
 	_uacBranch.clear();
 	_anchorParticipantId.clear();
+	_learnedCaller.clear();   // #949
 	_anchorLegReleased = false;
 	_pendingTargets.clear();
 	_inviteMessage.reset();
@@ -51,6 +52,8 @@ void Session::reset(std::string callID, std::shared_ptr<SipClient> src)
 	_lastServerCSeq = 0;
 	_maxObservedCSeq = 0;
 	_lastSpliceAckCSeq = 0;
+	_reapRefusalLogged = false;   // #1148: the next call's first refusal is logged
+	_reapRefusalLoggedAt = {};
 	_isEmergency = false;     // #604
 	_emergencyNumber = {};    // #879
 	_unverifiedCaller = false;   // #1127: a recycled slot must not mark the next call
@@ -171,6 +174,7 @@ void Session::release()
 	_remoteTag.clear();
 	_uacBranch.clear();
 	_anchorParticipantId.clear();
+	_learnedCaller.clear();   // #949
 	_anchorLegReleased = false;
 	_pendingTargets.clear();
 	_inviteMessage.reset();

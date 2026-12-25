@@ -105,6 +105,10 @@ public:
 	// was not allocated with `new`); join() then refuses every leg. Issue #498.
 	bool busAligned() const { return _busAligned; }
 
+	// #1112: 20 ms frames of mix lost to a leg whose outbound ring was full, since
+	// boot. Atomics only, so the HTTP thread may read it.
+	uint32_t framesDropped() const { return _bus.outFramesDropped(); }
+
 	// The extension dialed in on each occupied leg, for the dashboard / logs.
 	std::array<std::string, MAX_LEGS> legExtensions() const;
 

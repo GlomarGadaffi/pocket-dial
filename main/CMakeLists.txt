@@ -286,6 +286,9 @@ if(SIP_CONSTRAINED)
         POCKETDIAL_MAX_CLIENTS=8
         POCKETDIAL_MAX_SESSIONS=4
         POCKETDIAL_MSG_POOL=8
+        # #1151: BLF subscriptions must not exceed the message pool (PoolConfig.hpp
+        # static_asserts it; the default is 16). A ninth SUBSCRIBE is answered 503.
+        POCKETDIAL_MAX_SUBSCRIPTIONS=8
         # #838: 4 KB of header-line buffer per pooled message (PoolConfig.hpp).
         POCKETDIAL_KEPT_LINE_BYTES=4096
         # Issue #466: no PSRAM on this profile, so a MoH clip or voicemail
@@ -330,7 +333,7 @@ if(SIP_CONSTRAINED)
     if(NOT DEFINED POCKETDIAL_PCAP_RING_SIZE)
         set(POCKETDIAL_PCAP_RING_SIZE 4)
     endif()
-    message(STATUS "SipServer profile: RESOURCE-CONSTRAINED (clients=8 sessions=4 msgpool=8 clipcap=16384 conference=off mcastpage=off mwi=off rtpslots=3x3KBtx+4x6KBrx+1x6KBanchor=39KB-internal pcap=${POCKETDIAL_PCAP_RING_SIZE})")
+    message(STATUS "SipServer profile: RESOURCE-CONSTRAINED (clients=8 sessions=4 msgpool=8 subs=8 clipcap=16384 conference=off mcastpage=off mwi=off rtpslots=3x3KBtx+4x6KBrx+1x6KBanchor=39KB-internal pcap=${POCKETDIAL_PCAP_RING_SIZE})")
 endif()
 
 # Issue #731: the constrained build carries exactly ONE outside-line path, and that is

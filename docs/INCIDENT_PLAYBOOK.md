@@ -315,7 +315,7 @@ with `"mode":"unknown"` is a normal transient, the SIP engine is not bound yet.
    registrar goes back to `learn`), and the `cfgseed` sector too if the board was seeded
    (§2).
 
-**Factory reset clears `reg_mode`, so it can rescue this.** `DeviceConfig::clearAll()` writes `learn` to `pbxcfg`/`reg_mode` (`src/Helpers/DeviceConfig.cpp:979`) rather than erasing the key. That write is what lets a reset come back like a fresh install (#397). The namespace fix that makes the write land in `pbxcfg` is [#188](https://github.com/GlomarGadaffi/pocket-dial/issues/188). The whole-partition erase that factory reset runs on ESP builds removes the key as well.
+**Factory reset clears `reg_mode`, so it can rescue this.** `DeviceConfig::clearAll()` writes `learn` to `pbxcfg`/`reg_mode` (`src/Helpers/DeviceConfig.cpp`) rather than erasing the key. That write is what lets a reset come back like a fresh install (#397). The namespace fix that makes the write land in `pbxcfg` is [#188](https://github.com/GlomarGadaffi/pocket-dial/issues/188). The whole-partition erase that factory reset runs on ESP builds removes the key as well.
 
 **Prefer `POST /api/registrar mode=learn` anyway.** It fixes the lockout without wiping the credential, the DTMF PIN, `tapicfg`, `didmap` and `cdrlog`. Factory reset also re-arms the flash-time seed, which can itself carry `regMode`. A board *seeded* `secure` therefore comes back `secure`. Clearing that needs a re-flash or an erase of the `cfgseed` sector.
 

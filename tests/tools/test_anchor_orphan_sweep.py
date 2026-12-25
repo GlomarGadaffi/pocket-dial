@@ -23,6 +23,7 @@ LINES = (
     "911 orphan sweep: anchor stopping, ended (#977)",
     "911 orphan sweep: tel_sweep reached it after the bound, nothing read (#977)",
     "911 orphan sweep: no tel_sweep task, not armed (#977)",
+    "911 orphan sweep: a leg that may be the one left on 3CX is listed but not under our direct control, none dropped (#1102)",
 )
 
 
@@ -36,7 +37,7 @@ class AnchorOrphanSweepTest(unittest.TestCase):
         self.make = body_of(self.cpp, "bool TelephonyAnchorClient::makeCall(")
         self.arm = body_of(self.cpp, "void TelephonyAnchorClient::armOrphanSweep(")
         self.sweep = body_of(self.cpp, "void TelephonyAnchorClient::orphanSweepBody(")
-        start = self.make.find("else if (requestSent && !telephony::httpResponseParsed(status))")
+        start = self.make.find("else if (telephony::makecallResponseUnread(success, requestSent, status))")
         end = self.make.find("if (success)", start)
         self.assertTrue(0 <= start < end, "positive control: the unread-response branch")
         self.unread = self.make[start:end]
@@ -307,6 +308,29 @@ class AnchorOrphanSweepTest(unittest.TestCase):
         self.assertEqual(resolve.count("partyOf(elem,"), 4)
         self.assertEqual(resolve.count("if (wantParty)"), 2, "both pick sites")
 
+    # ── #1102: a leg without direct_control ───────────────────────────────────────
+
+    def test_a_leg_without_direct_control_is_noted_by_the_sweeps_read_only_and_reported_at_the_end(self):
+        resolve = body_of(self.cpp, "std::string TelephonyAnchorClient::resolveOutboundLeg(")
+        parsed = resolve.index('if (!cJSON_IsArray(root)) return "";')
+        fresh_list = resolve.index("if (fresh) _uncontrolledOrphan.newList();")
+        note = resolve.index("if (fresh && dcField != telephony::DirectControlField::True) noteUncontrolledLeg(elem, dcField);")
+        reject = resolve.index("if (verdict != telephony::ListLegVerdict::Candidate) continue;")
+        self.assertTrue(parsed < fresh_list < note < reject, "a failed read keeps the last list's leg; noted before the skip")
+        helper = body_of(self.cpp, "void TelephonyAnchorClient::noteUncontrolledLeg(")
+        self.assertIn("_pendingSeen.seenIn(id, arm.postSeq, arm.armSeq)", helper)
+        self.assertIsNone(IO.search(helper), "it reports, it never drops")
+        locked = helper[helper.index("std::lock_guard<std::mutex> lock(_mutex);"):]
+        self.assertIn("leg.slotClaimed = telephony::removeTargetSlot(_calls, id) >= 0;", locked,
+                      "a live call's recorded far leg is claimed too, not only a slot's own leg")
+        report = self.sweep[self.sweep.index("r.end == telephony::OrphanSweepEnd::NotControllable"):]
+        self.assertIn("check it against the live calls before ending it (#1102)", report)
+        self.assertNotIn("end it on 3CX", report)
+        begin = self.sweep.index("_uncontrolledOrphan.begin(arm);")
+        end = self.sweep.index("r.end = _uncontrolledOrphan.endFor(r.end);")
+        self.assertTrue(begin < self.sweep.index("telephony::runOrphanSweep(") < end)
+        self.assertLess(end, self.sweep.index("_orphanWitness.noteEnd(r.end);"))
+
     # ── Rule 5 review of #1040, round 7 ───────────────────────────────────────────
 
     def test_the_sweeps_io_runs_under_a_short_overall_deadline_so_a_restart_never_waits_on_it(self):
@@ -316,7 +340,9 @@ class AnchorOrphanSweepTest(unittest.TestCase):
         self.assertIn("const int64_t deadlineUs = esp_timer_get_time() + telephony::kOrphanOpBudgetUs;", self.sweep)
         self.assertIn("/*fresh=*/true, &rd.partyDn, &rd.partyCid, deadlineUs)", self.sweep)
         drop = body_of(self.cpp, "bool TelephonyAnchorClient::dropOrphanLeg(")
-        self.assertIn("const int64_t deadlineUs = esp_timer_get_time() + telephony::kOrphanOpBudgetUs;", drop)
+        self.assertIn("const int64_t deadlineUs = esp_timer_get_time() + budgetUs;", drop)
+        self.assertIn("int64_t budgetUs = telephony::kOrphanOpBudgetUs", self.hpp, "the sweep's own drop: the short one")
+        self.assertIn("return dropOrphanLeg(leg);", self.sweep)
         self.assertIn("httpPostBody(dropUrl, \"application/json\", \"{}\", resp, &status, nullptr, deadlineUs)", drop)
         post = body_of(self.cpp, "bool TelephonyAnchorClient::httpPostBody(")
         self.assertGreaterEqual(post.count("armTokenOpTimeout(client, deadlineUs)"), 4, "open, write, headers, each read")

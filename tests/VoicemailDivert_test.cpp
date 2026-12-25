@@ -1053,6 +1053,60 @@ TEST(VoicemailDivert, DepositPlaysGreetingBeforeRecordingWhenOneIsLoaded)
 		<< "only the post-greeting audio should have been recorded";
 }
 
+// #1112: the sweep ignored startRecording()'s answer. On a failure the leg stayed
+// PlaybackDone and was tried again every tick, the caller talking to nobody, until
+// the wall-clock deadline. The call now ends on the tick that finds out.
+TEST(VoicemailDivert, ARecordingThatCannotStartEndsTheCallInsteadOfRetrying)
+{
+	SentList sent;
+	RequestsHandler handler("192.168.45.1", 5060,
+		[&sent](const sockaddr_in& addr, std::shared_ptr<SipMessage> msg) {
+			sent.emplace_back(addr, std::move(msg));
+		});
+	const uint8_t greeting[] = {77, 78, 79};
+	handler.setVoicemailGreetingForTest(greeting, sizeof(greeting));
+	handler.handle(makeRegister("801", "192.168.45.11", "reg-701"));
+	handler.handle(makeRegister("811", "192.168.45.21", "reg-711"));
+	handler.setVoicemail("801", true);
+
+	const std::string callId = "vm-norec-1112";
+	const std::string branch = "z9hG4bKvmnorec1112";
+	handler.handle(makeInvite("811", "801", "192.168.45.21", callId, branch));
+	handler.handle(makeBusy("811", "801", "192.168.45.11", callId, branch));
+	auto session = handler.getSession("Call-ID: " + callId);
+	ASSERT_TRUE(session.has_value());
+	const int slot = session.value()->getVoicemailLegSlot();
+	ASSERT_GE(slot, 0);
+
+	// Drained here or by the sender thread, whichever wins (see the test above).
+	for (int i = 0; i < 1000 &&
+		handler.voicemailLegStateForTest(slot) != VoicemailLeg::State::PlaybackDone; ++i)
+	{
+		uint8_t discard[3];
+		handler.readVoicemailPlaybackForTest(slot, discard, sizeof(discard));
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	ASSERT_EQ(handler.voicemailLegStateForTest(slot), VoicemailLeg::State::PlaybackDone);
+
+	std::free(handler.takeVoicemailRecordBufForTest(slot));
+	sent.clear();
+	testing::internal::CaptureStderr();
+	handler.sweepVoicemailLegsForTest();
+	const std::string log = testing::internal::GetCapturedStderr();
+
+	EXPECT_NE(log.find("Voicemail: recording could not start for 801, ending the call"),
+		std::string::npos) << log;
+	EXPECT_FALSE(handler.getSession("Call-ID: " + callId).has_value());
+	EXPECT_EQ(handler.voicemailLegStateForTest(slot), VoicemailLeg::State::Idle) << "the leg is free again";
+	int byes = 0;
+	for (const auto& [addr, msg] : sent)
+	{
+		if (msg && addr.sin_addr.s_addr == addrFor("192.168.45.21").sin_addr.s_addr &&
+			msg->toString().rfind("BYE ", 0) == 0) ++byes;
+	}
+	EXPECT_EQ(byes, 1) << "the caller is told once";
+}
+
 // Regression: with no greeting loaded (the default, and every other test in
 // this file), a deposit must still record immediately -- the behavior every
 // earlier test already relies on, pinned explicitly here.

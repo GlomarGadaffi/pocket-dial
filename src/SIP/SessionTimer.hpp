@@ -39,7 +39,8 @@ namespace pbx
 	// (§9: a UAS MUST NOT raise it), plus the `Require: timer` §9 makes mandatory
 	// with refresher=uac. That needs the phone to have sent `Supported: timer`,
 	// and not to have named the PBX as refresher (refresher=uas, which §9 would
-	// oblige the answer to keep). Otherwise the answer carries NO Session-Expires,
+	// oblige the answer to keep). Otherwise the answer carries NO Session-Expires
+	// (unless the caller requires a timer, below),
 	// which §7.2 defines as no session expiration: the phone then neither
 	// refreshes nor ends the call on a timer nobody services.
 	//
@@ -54,38 +55,35 @@ namespace pbx
 	// timer at all (§7.2), the same rule as refresher=uas above. It is true on
 	// the synchronous 555 answer (answerAnchorReinvite answers the re-INVITE
 	// 200) and on a local UPDATE answer. The async anchor answer still passes
-	// false (#739).
+	// false (#1090).
 	//
 	// That rule is only legal for a caller that merely SUPPORTS timer. One that
 	// REQUIRES it (Require: timer) is owed Session-Expires and Require: timer in
-	// the 2xx (§9): pjsua --use-timer=2 hung up on a 440 answer without them
-	// (BYE, Reason cause=421 "Failed processing session timer response"; measured
-	// on 440 only). The 440 and call-pickup answers honour that
-	// (stripSessionTimerUnlessRequired(), #739). The other grant=false legs
-	// above still strip for such a caller; the same §9 owes it a timer there,
-	// but that has not been measured on them and is not changed here.
-	//
-	// That strip is only legal for a caller that merely SUPPORTS timer. One that
-	// REQUIRES it (Require: timer) is owed Session-Expires and Require: timer in
 	// the 2xx (§9): pjsua --use-timer=2 hung up on a 440 answer without them (BYE,
-	// Reason cause=421; #1042). So a grant=false answer to such a caller keeps the
-	// clone as it arrived, the pre-#724 echo. Nothing arms a reaper from our own 2xx.
+	// Reason cause=421; #1042). So no answer, on any leg, strips such a caller's
+	// timer (#1090):
+	//   - the PBX answers its refresh (`grant`): refresher=uac as above. Require:
+	//     timer says the phone supports it, with or without a Supported line;
+	//   - it does not, or the phone named the PBX as refresher (refresher=uas):
+	//     the clone is kept as it arrived, the pre-#724 echo.
+	// Nothing arms a reaper from our own 2xx.
 	//
 	// ponytail: "timer" is a substring match on the first Supported (or compact
 	// `k:`) line, kept small for the 4 MB build (#689). No other registered
 	// option tag contains "timer"; tokenise the list if one ever does.
 	inline void answerSessionTimer(SipMessage& response, const SipMessage& request, bool grant)
 	{
-		if (!grant && request.requiresTimer()) return;   // #1042
+		const bool required = request.requiresTimer();
+		const bool phoneMayRefresh = grant && request.getSessionExpiresRefresher() != "uas";
+		if (required && !phoneMayRefresh) return;   // #1042, #1090: owed a timer, so keep its own
 		response.removeHeaders("Session-Expires");
 		response.removeHeaders("x");         // compact Session-Expires (RFC 4028 §4)
 		response.removeHeaders("Require");   // the phone's own, cloned in
-		if (!grant) return;
+		if (!phoneMayRefresh) return;
 		std::string_view supported = request.getHeaderLine("Supported");
 		if (supported.empty()) supported = request.getHeaderLine("k");
 		const uint32_t secs = request.getSessionExpiresSecs();
-		if (secs == 0 || request.getSessionExpiresRefresher() == "uas" ||
-		    supported.find("timer") == std::string_view::npos) return;
+		if (secs == 0 || (!required && supported.find("timer") == std::string_view::npos)) return;
 		char value[32]{};   // 10 digits of UINT32_MAX + ";refresher=uac"
 		const int n = std::snprintf(value, sizeof(value), "%lu;refresher=uac", static_cast<unsigned long>(secs));
 		if (n <= 0 || static_cast<size_t>(n) >= sizeof(value)) return;   // unreachable: always fits

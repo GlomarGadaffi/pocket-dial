@@ -29,6 +29,7 @@
 #include <string_view>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 #include <tuple>
 #include <cstdint>
@@ -53,6 +54,7 @@
 #include "DtmfFeatureCodes.hpp"
 #include "CallForker.hpp"
 #include "CallPickup.hpp"
+#include "CallIdList.hpp"   // #1112: tick()'s teardown lists
 #include "PoolConfig.hpp"   // POCKETDIAL_MAX_ANCHOR_CALLS (concurrent anchor media-bridge count)
 #include "ServiceExtensions.hpp"   // Issue #202: the engine-owned pseudo-AOR table
 #include "RtpSender.hpp"
@@ -225,6 +227,12 @@ public:
 	uint32_t getTrunkRefusedDialogByes() const { return _sipTrunk.refusedDialogByes(); }
 	// #741: emergency calls ended after 4 h with no RTP on either leg.
 	uint32_t getEmergencyRtpReaps() const { return _emergencyRtpReaps.load(std::memory_order_relaxed); }
+	// #1112: calls a tick() sweep wanted to end and could not note down. Always 0: a
+	// list holds as many calls as there are sessions.
+	uint32_t getSweepKeysRefused() const { return _sweepKeysRefused.load(std::memory_order_relaxed); }
+	// #1112: conference mix frames lost to a full outbound ring. No _mutex: the room is
+	// built in the constructor and never replaced.
+	uint32_t getConferenceFramesDropped() const { return _conference ? _conference->framesDropped() : 0; }
 	// Issue #497: INVITEs refused because they did not come from the caller's
 	// registered address (the 403 "Caller Not Registered From This Address").
 	uint64_t getUnboundCallerRefusals() const { return _unboundCallerRefusals.load(std::memory_order_relaxed); }
@@ -829,6 +837,9 @@ public:
 	// is written synchronously, after the stage. Only clearAllTelephonyConfig()
 	// writes everything here and now (the reset has begun; a stage would be refused).
 	std::vector<TelephonyApiConfig::SlotView> getTelephonyConfigSlots();
+	// #1033: every slot in place, no copy: calls fn(index, slot) for each under _mutex. fn
+	// must not block, call back into the engine, or keep the SlotRef.
+	void forEachTelephonyConfigSlot(FunctionRef<void(size_t, const TelephonyApiConfig::SlotRef&)> fn);
 	TelephonyApiConfig::SlotView getTelephonyConfigSlot(size_t idx);
 	// Type only, no SlotView string copies (HTTP handlers allocate nothing). False when idx is out of range.
 	bool getTelephonyConfigSlotType(size_t idx, TelephonyProviderType& out);
@@ -990,6 +1001,17 @@ public:
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
 		_cdr.record(nullptr, src, dest);
 	}
+	// Test-only (#1101): the CANCEL for the inbound call `callIdLine`'s ringing handset `ext`,
+	// so a test can count what the builder allocates. Null when `ext` is not ringing it.
+	std::shared_ptr<SipMessage> buildInboundCancelForTest(std::string_view callIdLine, std::string_view ext)
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		const auto s = getSession(callIdLine);
+		if (!s.has_value()) return nullptr;
+		for (const auto& t : s.value()->getPendingTargets())
+			if (t && t->getNumber() == ext) return buildInboundCancelTo(s.value(), t);
+		return nullptr;
+	}
 	std::vector<CallDetailRecord> cdrSnapshotForTest()
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
@@ -1075,6 +1097,12 @@ public:
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
 		anchorDroppedLocked(participantId);
+	}
+	// Test-only (#949): what the anchor event callback does on CallEvent::CallerLearned.
+	void anchorCallerLearnedForTest(const std::string& participantId, const std::string& callerId)
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		anchorCallerLearnedLocked(participantId, callerId);
 	}
 	// Test-only (#1095): run an outbound anchor call's Make job on the calling
 	// thread, as a tel_ctl worker does, so a test orders the anchor's events
@@ -1349,6 +1377,7 @@ private:
 	{
 		return getMessageFromPool(raw, src);
 	}
+	std::shared_ptr<SipMessage> deferrableMessageFromPool(std::string_view raw, sockaddr_in src) override;
 	void freeTransactionsForCallId(std::string_view callId) override
 	{
 		_txLayer.freeForCallId(callId);
@@ -1553,6 +1582,9 @@ private:
 	bool provesPassword(std::string_view extension) const;
 	enum class EndCalls : uint8_t { HangUp, Release, RemovePhone };
 	PhoneEdit endCallsOf(const std::string& extension, EndCalls how);
+	// endCallsOf()'s first and last steps; _mutex held.
+	PhoneEdit endEstablishedCallsOf(const std::string& extension, EndCalls how);
+	void finishEndCallsOf(const std::string& extension, bool release);
 	bool ringTestLive() const { return _mohPreview.active && _mohPreview.echo && !_mohPreview.cancelled; }
 	// True when callID is the MoH preview's own dialog. Mirrors
 	// RegisterBeeper::ownsCallID: both are server-originated UACs with no
@@ -1887,7 +1919,7 @@ private:
 	// runs from inside sweepVoicemailLegs()'s live iteration over
 	// _sessions (an unordered_map), and erasing the CURRENT element mid-
 	// range-for is undefined behavior. The caller queues the callID into
-	// the SAME deferred toExpire list the wall-clock deadline check uses,
+	// the SAME deferred _teardown list the wall-clock deadline check uses,
 	// processed only after that iteration completes.
 	bool handleVoicemailSdJobDone(int slot, const std::string& callID,
 		const std::shared_ptr<Session>& session);
@@ -1913,7 +1945,7 @@ private:
 	bool dispatchVoicemailMenuCommand(int slot, const std::string& callID,
 		const std::shared_ptr<Session>& session, const VoicemailMenu::Result& initial);
 	// The BYE-then-teardown steps sweepVoicemailLegs()'s deadline-expiry
-	// path already used, factored out so its own toExpire loop is the only
+	// path already used, factored out so its own _teardown loop is the only
 	// caller -- see dispatchVoicemailMenuCommand()'s doc comment for why a
 	// menu-driven hangup must go through that SAME deferred list instead of
 	// calling this directly.
@@ -2050,6 +2082,15 @@ public:
 			return VoicemailLeg::State::Idle;
 		return _vmLegs[slot].state();
 	}
+#if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
+	// Test-only (#1112): take a leg's recording buffer away, so startRecording() fails.
+	// The caller owns what it gets back (malloc()ed).
+	uint8_t* takeVoicemailRecordBufForTest(int slot)
+	{
+		if (slot < 0 || slot >= static_cast<int>(POCKETDIAL_MAX_VOICEMAIL_LEGS)) return nullptr;
+		return std::exchange(_vmRecordBufs[slot], nullptr);
+	}
+#endif
 	// Test-only: deliver one DTMF digit to a retrieval leg exactly the way
 	// the real RtpSink lambda in answerVoicemailRetrieval() does (same
 	// "deaf during I/O" check) -- RFC 4733 reception is unreachable on
@@ -2487,6 +2528,8 @@ private:
 	// #880: an outbound leg dropped before it connected is refused, never BYEd.
 	// Caller holds _mutex; runs off the SIP thread, so it sends on _asyncOutbox.
 	void anchorDroppedLocked(const std::string& participantId);
+	// #949: CallEvent::CallerLearned. _mutex held, as for the two above.
+	void anchorCallerLearnedLocked(const std::string& participantId, const std::string& callerId);
 	// #879, #880: one NOT ROUTED for a 911/933 told ROUTED whose route failed
 	// before it connected, naming `failure`. No-op off an emergency session
 	// (empty emergencyNumber). Caller holds _mutex; enqueues on _outbox.
@@ -2622,6 +2665,8 @@ private:
 	// #1089: is `ext` a party to `s`, including the callee of a plain call still ringing?
 	static std::string_view ringingCalleeOf(const Session& s);
 	static bool sessionOnExtension(const Session& s, std::string_view ext);
+	// #1121: take `extension` out of a ringing group; false when it was the last one ringing.
+	bool leaveRingingGroup(const std::shared_ptr<Session>& s, const std::string& extension);
 
 	// Registration-lease handling (RFC 3261 §10.2.1)
 	int parseRequestedExpires(const std::shared_ptr<SipMessage>& data) const;
@@ -2798,6 +2843,9 @@ private:
 	// leg or bridge is not a pair: the transfer code owns that teardown.
 	bool isSplicedPair(const std::shared_ptr<Session>& s);
 	bool pairHasEmergency(const std::shared_ptr<Session>& s);
+	// #1149: is `ext` on an emergency call, its own or its spliced peer's? Its
+	// registration must then not be released. Caller holds _mutex.
+	bool extensionHoldsEmergency(std::string_view ext);
 	void endSplicePeer(const std::shared_ptr<Session>& s,
 		std::vector<std::pair<sockaddr_in, std::shared_ptr<SipMessage>>>& box, std::string_view reason);
 	// One transfer-bridge leg on its own: the phone on its dialog and the headers to
@@ -2887,9 +2935,12 @@ private:
 		const sockaddr_in& source);
 
 	// Verify that the in-dialog request comes from a peer recorded at dialog setup
-	// (source IP match). Returns false → respond 403 Forbidden. Caller holds _mutex.
+	// (source IP match). While it rings there is no dest: the caller and the phones being
+	// rung pass (#1121), and so does any source on an emergency session. No session: true.
+	// Returns false → respond 403 Forbidden. Caller holds _mutex.
 	bool isDialogSourceAuthorized(const std::shared_ptr<Session>& session,
 		const sockaddr_in& source) const;
+	bool isRingingPartyAddress(const Session& session, uint32_t ip) const;
 
 	// SIP INFO is in-dialog (RFC 6086). Allow: the Call-ID names a live session and the source
 	// IP (never the port) is one of its legs, whose number is also From's; or it is the MoH
@@ -2920,7 +2971,7 @@ private:
 		const std::shared_ptr<Session>& session);
 	// True when `source` is the leg of `session` whose extension is `transferor` (IP only). With both
 	// legs at one IP the legs cannot be told apart, so the named party must be one of the two. A
-	// missing leg or no session: true, as isDialogSourceAuthorized() (tracked separately).
+	// missing leg or no session: true (isDialogSourceAuthorized() vets a ringing call's address).
 	bool isReferSourceTransferorLeg(const std::shared_ptr<Session>& session, const sockaddr_in& source,
 		const std::string& transferor) const;
 	// The binding for a REFER's own dialog and, when attended, its consult dialog (its Call-ID key,
@@ -3283,6 +3334,21 @@ private:
 	// entries, O(log n) string compares cost nothing measurable.
 	std::map<std::string, std::shared_ptr<Session>, std::less<>> _sessions;
 
+	// #1112: the calls a tick() sweep is about to end, collected before it acts.
+	// Guarded by _mutex. One list for all five sweeps (no answer, anchor audio, media,
+	// session timers, voicemail): they run one after another in tick(), none starts
+	// another, and each clears it first. The buffers are taken at construction and held
+	// for good, about 128 B of internal DRAM a session, so a list per sweep would cost
+	// that five times. POCKETDIAL_MAX_SESSIONS is the real bound:
+	// every _sessions key is the Call-ID of its own _sessionPool slot, and
+	// allocateSession() never hands out a slot whose Call-ID is still a key.
+	using SweepList = CallIdList<POCKETDIAL_MAX_SESSIONS, SipLimits::kMaxCallIdLine>;
+	SweepList _teardown;
+	// Pushes `callID`, or logs and counts that it could not: that call is left up.
+	void noteForTeardown(const std::string& callID, const char* sweep);
+	// #906: a connected 911/933 with failing anchor audio: reported once, never ended.
+	void reportDegradedEmergency(Session& session);
+
 	// Call-IDs of attended-transfer splice re-INVITEs (issue #131) pending their
 	// 200 OK -> ACK, so handleTransferOk() can find them (same bounded-vector
 	// pattern as ParkOrbit's own _pendingAcks). At most two entries live per
@@ -3455,6 +3521,7 @@ private:
 	std::atomic<uint32_t> _infoRefused{0};   // getInfoRefused()
 	std::atomic<uint64_t> _vpeerRefusals{0};   // #409: allocateVirtualPeer() refusals
 	std::atomic<uint32_t> _emergencyRtpReaps{0};   // #741
+	std::atomic<uint32_t> _sweepKeysRefused{0};    // #1112: see getSweepKeysRefused()
 	std::atomic<uint64_t> _unboundCallerRefusals{0};   // #497: INVITE not from the caller's registered IP
 	std::chrono::steady_clock::time_point _lastUnboundCallerLog{};   // #497 log rate limit; under _mutex
 	std::atomic<uint32_t> _trunkByeSourceRefusals{0};   // BYE on a trunk call from a non-leg source

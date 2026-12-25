@@ -49,6 +49,11 @@ public:
 
     int activePorts() const;
 
+    // #1112: ticks on which a port's outbound ring was full, so 20 ms of mix was lost
+    // to that leg. Since boot; a port keeps its count across legs. Any thread.
+    uint32_t outFramesDropped(int port) const;
+    uint32_t outFramesDropped() const;   // all ports
+
 #if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
     // Test seam (#1136): ports in Free. activePorts() does not count a Draining port, and
     // a Draining port only returns to Free on the next tick(), so "nothing active" does not
@@ -71,6 +76,7 @@ private:
         PlayoutBuffer      in;     // leg -> bus  (the input direction a 1:1 MediaBridge doesn't need)
         PlayoutBuffer      out;    // bus -> leg  (same role as MediaBridge's playout buffer)
         std::atomic<bool>  emergency{false};   // #169: bypasses the VAD gate; written by signaling, read by tick
+        std::atomic<uint32_t> outDrops{0};     // #1112: see outFramesDropped(); written by tick only
         uint8_t            hang = 0;           // #169: VAD hangover frames left; tick-only, 0 = gate closed
     };
 
@@ -84,6 +90,7 @@ private:
     // caller (the single driver, or tickOnce() in tests). 16-byte aligned for the PIE path.
     alignas(16) int16_t _frame[MAX_PORTS][FRAME] = {};
     alignas(16) int16_t _out[FRAME] = {};
+    uint64_t _outOverruns = 0;   // #1112: the port's overrun count before the write; here, not on tick()'s frame
 };
 
 // The members above only stay 16-byte aligned if the object holding them is. That

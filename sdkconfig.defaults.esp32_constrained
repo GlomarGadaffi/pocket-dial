@@ -73,3 +73,9 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # lookups (SmtpClient's getaddrinfo(AF_UNSPEC) returns A records only). Measured
 # on this profile: 27.7 KB of flash. The 16 MB builds keep IPv6.
 CONFIG_LWIP_IPV6=n
+
+# ── TLS client only ─────────────────────────────────────────────────────────
+# The box opens TLS connections (3CX, mail, Google) and never accepts one: the
+# dashboard is plain HTTP on the LAN. The server half of the handshake is dead
+# weight in the 4 MB slot. The 16 MB builds keep the IDF default.
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y

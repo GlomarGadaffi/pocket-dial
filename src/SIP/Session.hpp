@@ -279,6 +279,10 @@ public:
 	void setUacBranch(const std::string& branch) { _uacBranch = branch; }
 	const std::string& getAnchorParticipantId() const { return _anchorParticipantId; }
 	void setAnchorParticipantId(const std::string& id) { _anchorParticipantId = id; }
+	// #949: an inbound anchor call's number, learned after it rang with none. For the call
+	// record only: src keeps the label the fork INVITEs carried, which their CANCEL repeats.
+	const std::string& getLearnedCaller() const { return _learnedCaller; }
+	void setLearnedCaller(std::string caller) { _learnedCaller = std::move(caller); }
 	// Issue #379: set by a teardown path that has already dropped this far leg
 	// itself, or learned the upstream did (CallEvent::Dropped). endCall()'s
 	// no-bridge fallback skips a released leg, so every leg is dropped once.
@@ -380,6 +384,17 @@ public:
 		_nextRefresh   = now + std::chrono::seconds(secs / 2);
 	}
 	void setNextRefresh(std::chrono::steady_clock::time_point t) { _nextRefresh = t; }
+	// #1148: the timer sweep logs an expired emergency pair it keeps up. True the first
+	// time and again once `interval` has passed since the last true. The flag, not a zero
+	// time point, means "never": the clock starts near zero at boot.
+	bool reapRefusalLogDue(std::chrono::steady_clock::time_point now,
+	                       std::chrono::steady_clock::duration interval)
+	{
+		if (_reapRefusalLogged && now - _reapRefusalLoggedAt < interval) return false;
+		_reapRefusalLogged = true;
+		_reapRefusalLoggedAt = now;
+		return true;
+	}
 	const std::string& getDialogFrom() const { return _dialogFrom; }
 	const std::string& getDialogTo()   const { return _dialogTo;   }
 	void setDialogHeaders(std::string from, std::string to) {
@@ -519,6 +534,7 @@ private:
 	std::string _remoteTag;            // handset To-tag (inbound anchor leg)
 	std::string _uacBranch;            // our INVITE Via branch (inbound anchor leg)
 	std::string _anchorParticipantId;  // upstream participant id (either anchor direction)
+	std::string _learnedCaller;        // #949: see getLearnedCaller()
 	bool _anchorLegReleased = false;   // far leg already dropped (#379)
 	bool _degradedReported = false;    // #906: a kept degraded 911/933 was reported to the notify list
 	std::vector<std::shared_ptr<SipClient>> _pendingTargets;
@@ -548,6 +564,8 @@ private:
 	bool _isRefresher = false;
 	std::chrono::steady_clock::time_point _nextRefresh{};
 	std::chrono::steady_clock::time_point _sessionExpiry{};
+	bool _reapRefusalLogged = false;                              // #1148
+	std::chrono::steady_clock::time_point _reapRefusalLoggedAt{}; // #1148
 	// From/To dialog headers (with tags) captured from the 200 OK that established
 	// the call — used to build server-originated BYEs on session timer expiry.
 	std::string _dialogFrom;

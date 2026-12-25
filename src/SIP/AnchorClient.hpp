@@ -8,6 +8,7 @@
 // G.711 audio into an active call. LoopbackAnchorClient (same directory) is a working
 // reference implementation that echoes audio back to the caller.
 
+#include <chrono>
 #include <string>
 #include <string_view>
 #include <functional>
@@ -25,11 +26,13 @@ public:
 		// answerCall() to accept it. callerId carries the caller's number/name (best-effort).
 		// MediaNeverOpened (#379): the leg's inbound audio stream never opened in its
 		// whole retry budget; the engine decides whether to drop the leg.
+		// CallerLearned (#949): the caller's number of an Incoming that was announced
+		// without one, so the ring did not wait for it. callerId carries it.
 		// cppcheck flags `type` as uninitMemberVarNoCtor. False positive: every
 		// CallEvent is constructed at its call sites (LoopbackAnchorClient.cpp)
 		// with all four fields brace-initialised.
 		// cppcheck-suppress uninitMemberVarNoCtor
-		enum Type : uint8_t { Ringing, Answered, Dropped, Dtmf, Incoming, MediaNeverOpened } type;
+		enum Type : uint8_t { Ringing, Answered, Dropped, Dtmf, Incoming, MediaNeverOpened, CallerLearned } type;
 		std::string participantId;
 		std::string dtmfDigit;
 		std::string callerId;
@@ -78,6 +81,11 @@ public:
 	// control connection a PSAP callback's answer needs. May join the leg's rx task, so
 	// it is never called under the engine's lock. Default: nothing held locally.
 	virtual void releaseRemovedLeg(const std::string& ownLeg) { (void)ownLeg; }
+
+	// #949: an extension dialed 911/933 at `now`, by whatever route, so a PSAP may call
+	// back within pbx::kEmergencyCallbackWindow. Called under the engine's lock: store the
+	// time and return, no lock, no I/O, no allocation. Default: nothing depends on it.
+	virtual void noteEmergencyDialed(std::chrono::steady_clock::time_point now) { (void)now; }
 
 	// Accept an inbound call the external system is delivering (mirror of makeCall).
 	// Call this once the local extension has accepted; participantId is from CallEvent::Incoming.

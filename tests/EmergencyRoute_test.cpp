@@ -1040,6 +1040,68 @@ TEST(EmergencyCallback, AnAnchorCallbackWithinThirtyMinutesIsAnEmergencyCall)
 	EXPECT_TRUE(s.value()->isEmergency()) << "29 min after the 911, a call to 101 is a PSAP callback";
 }
 
+// #949 item 2: the anchor is told of a 911/933 dial, so its event worker announces a possible
+// callback without waiting for a caller lookup. It must be told for as long as the engine's own
+// window is open.
+TEST(EmergencyCallback, TheAnchorIsToldOfA911DialSoItDoesNotHoldTheCallbacksRing)
+{
+	using std::chrono::steady_clock;
+	Bench b;
+	b.handler->handle(makeRegister("102", kOtherIp));
+	b.handler->handle(makeCall("101", kHandsetIp, "102", "er-949-plain"));
+	ASSERT_TRUE(b.handler->getSession("Call-ID: er-949-plain").has_value()) << b.dump();
+	EXPECT_EQ(b.loopback()->emergencyDialNotesForTest(), 0u) << "control: an ordinary call opens nothing";
+	EXPECT_FALSE(b.loopback()->emergencyDialMarkForTest().open(steady_clock::now()));
+
+	ASSERT_NO_FATAL_FAILURE(dial911AndHangUp(b));
+	EXPECT_EQ(b.loopback()->emergencyDialNotesForTest(), 1u);
+	EXPECT_TRUE(b.loopback()->emergencyDialMarkForTest().open(steady_clock::now())) << "open after the 911 has ended";
+}
+
+// #949: the callback rang before its number was looked up. Nobody answers, and the number learned after
+// the ring is what the call record (and *69, which reads it) must show, or nobody can ring the PSAP back.
+TEST(EmergencyCallback, ANumberLearnedAfterTheRingIsInTheCallRecord)
+{
+	Bench b;
+	ASSERT_NO_FATAL_FAILURE(dial911AndHangUp(b));
+	const std::size_t before = b.handler->cdrSnapshotForTest().size();
+	const std::string id = b.handler->routeInboundAnchorCallForTest("800", "psap-late", "");
+	const auto s = b.handler->getSession(id);
+	ASSERT_TRUE(s.has_value()) << b.dump();
+
+	b.handler->anchorCallerLearnedForTest("another-leg", "5550000");
+	EXPECT_EQ(s.value()->getLearnedCaller(), "") << "only the call of that leg";
+	b.handler->anchorCallerLearnedForTest("psap-late", "\"5551234567\"\r\n");
+	EXPECT_EQ(s.value()->getLearnedCaller(), "5551234567");
+	EXPECT_EQ(s.value()->getSrc()->getNumber(), "PSTN") << "the forks' CANCEL must repeat the From they carried";
+	EXPECT_EQ(s.value()->getState(), Session::State::Invited) << "still ringing";
+	EXPECT_TRUE(s.value()->isEmergency());
+
+	b.handler->anchorDroppedForTest("psap-late");
+	const auto cdr = b.handler->cdrSnapshotForTest();
+	ASSERT_EQ(cdr.size(), before + 1);
+	EXPECT_EQ(cdr.front().caller, "5551234567");
+}
+
+TEST(EmergencyCallback, TheDialMarkIsOpenForExactlyTheCallbackWindow)
+{
+	pbx::EmergencyDialMark mark;
+	pbx::EmergencyCallbacks ext;
+	const std::chrono::steady_clock::time_point t0{std::chrono::hours(5)};
+	EXPECT_FALSE(mark.open(t0)) << "never dialed";
+
+	mark.note(t0);
+	ext.note("101", t0);
+	const auto last = t0 + pbx::kEmergencyCallbackWindow - std::chrono::steady_clock::duration(1);
+	EXPECT_TRUE(ext.open("101", last));
+	EXPECT_TRUE(mark.open(last)) << "never closed while an extension's window is open";
+	EXPECT_FALSE(ext.open("101", t0 + pbx::kEmergencyCallbackWindow));
+	EXPECT_FALSE(mark.open(t0 + pbx::kEmergencyCallbackWindow));
+
+	mark.note(t0 + std::chrono::minutes(20));
+	EXPECT_TRUE(mark.open(t0 + std::chrono::minutes(45))) << "a later 911 extends it";
+}
+
 TEST(EmergencyCallback, AnInternalCallbackWithinThirtyMinutesIsAnEmergencyCall)
 {
 	Bench b;

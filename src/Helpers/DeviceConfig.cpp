@@ -362,7 +362,7 @@ namespace
 	// Caller must hold state().mutex.
 	// Returns the passphrase, generating + persisting one if none is stored, so
 	// getApPsk() can never hand back something WPA2 would reject.
-	std::string ensurePskLocked(ConfigState& s)
+	const std::string& ensurePskLocked(ConfigState& s)
 	{
 		loadLocked(s);
 		if (isValidPsk(s.apPsk))
@@ -376,7 +376,7 @@ namespace
 		// in-memory passphrase. It would be worse to return an empty string and
 		// have esp_wifi refuse the config.
 		persistApPskLocked(fresh);
-		return fresh;
+		return s.apPsk;
 	}
 
 	// ---------------------------------------------------------------------
@@ -537,6 +537,20 @@ namespace DeviceConfig
 		return ensurePskLocked(s);
 	}
 
+	bool copyApPsk(char* out, size_t cap, size_t& len)
+	{
+		len = 0;
+		ConfigState& s = state();
+		std::lock_guard<std::mutex> lock(s.mutex);
+		const std::string& psk = ensurePskLocked(s);
+		if (out == nullptr || psk.size() > cap)
+		{
+			return false;
+		}
+		len = psk.copy(out, cap);
+		return true;
+	}
+
 	std::string regenerateApPsk()
 	{
 		ConfigState& s = state();
@@ -572,15 +586,14 @@ namespace DeviceConfig
 
 }
 
+#if !defined(ESP_PLATFORM) && !defined(ESP32) && !defined(ARDUINO)
 namespace
 {
-	// ---------------------------------------------------------------------
-	// WiFi station config readback (issue #186). Host-only mirror: on ESP
-	// these functions never cache anything (see the .hpp comment on why), so
-	// there is nothing here for the ESP branch to use. Kept separate from
-	// ConfigState deliberately — its `loaded`-once cache is the wrong shape
-	// for a value other writers can change out from under it.
-	// ---------------------------------------------------------------------
+	// WiFi station config readback (issue #186).
+	// Host-only mirror, compiled out on ESP: there these functions never cache
+	// anything (see the .hpp comment on why).
+	// Kept separate from ConfigState deliberately: its `loaded`-once cache is
+	// the wrong shape for a value other writers can change out from under it.
 	std::mutex& wifiMirrorMutex()
 	{
 		static std::mutex m;
@@ -598,6 +611,7 @@ namespace
 		return w;
 	}
 }
+#endif
 
 namespace DeviceConfig
 {

@@ -50,9 +50,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 #include "PoolConfig.hpp"
@@ -186,6 +188,29 @@ private:
 		std::string_view view() const { return {ext.data(), len}; }
 	};
 	std::array<Mark, POCKETDIAL_MAX_CLIENTS> _marks{};
+};
+
+// #949: when any extension last dialed 911/933, for code that cannot take the engine's
+// lock (the anchor's event worker). open() is true for at least as long as any
+// extension's own window above is, given the same times: it is not a verdict that a
+// call is a PSAP callback, only that one may be. One atomic, no lock, no heap.
+class EmergencyDialMark
+{
+public:
+	using Clock = std::chrono::steady_clock;
+
+	void note(Clock::time_point now) { _at.store(now.time_since_epoch().count(), std::memory_order_release); }
+
+	bool open(Clock::time_point now) const
+	{
+		const Clock::rep at = _at.load(std::memory_order_acquire);
+		if (at == kNever) return false;
+		return now - Clock::time_point(Clock::duration(at)) < kEmergencyCallbackWindow;
+	}
+
+private:
+	static constexpr Clock::rep kNever = (std::numeric_limits<Clock::rep>::min)();
+	std::atomic<Clock::rep> _at{kNever};
 };
 
 // ── Unknown-caller alert coalescing (#1115) ──────────────────────────────────
