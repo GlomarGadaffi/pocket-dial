@@ -2547,6 +2547,8 @@ private:
 	// #1089: is `ext` a party to `s`, including the callee of a plain call still ringing?
 	static std::string_view ringingCalleeOf(const Session& s);
 	static bool sessionOnExtension(const Session& s, std::string_view ext);
+	// #1121: take `extension` out of a ringing group; false when it was the last one ringing.
+	bool leaveRingingGroup(const std::shared_ptr<Session>& s, const std::string& extension);
 
 	// Registration-lease handling (RFC 3261 §10.2.1)
 	int parseRequestedExpires(const std::shared_ptr<SipMessage>& data) const;
@@ -2812,9 +2814,12 @@ private:
 		const sockaddr_in& source);
 
 	// Verify that the in-dialog request comes from a peer recorded at dialog setup
-	// (source IP match). Returns false → respond 403 Forbidden. Caller holds _mutex.
+	// (source IP match). While it rings there is no dest: the caller and the phones being
+	// rung pass (#1121), and so does any source on an emergency session. No session: true.
+	// Returns false → respond 403 Forbidden. Caller holds _mutex.
 	bool isDialogSourceAuthorized(const std::shared_ptr<Session>& session,
 		const sockaddr_in& source) const;
+	bool isRingingPartyAddress(const Session& session, uint32_t ip) const;
 
 	// SIP INFO is in-dialog (RFC 6086). Allow: the Call-ID names a live session and the source
 	// IP (never the port) is one of its legs, whose number is also From's; or it is the MoH
@@ -2845,7 +2850,7 @@ private:
 		const std::shared_ptr<Session>& session);
 	// True when `source` is the leg of `session` whose extension is `transferor` (IP only). With both
 	// legs at one IP the legs cannot be told apart, so the named party must be one of the two. A
-	// missing leg or no session: true, as isDialogSourceAuthorized() (tracked separately).
+	// missing leg or no session: true (isDialogSourceAuthorized() vets a ringing call's address).
 	bool isReferSourceTransferorLeg(const std::shared_ptr<Session>& session, const sockaddr_in& source,
 		const std::string& transferor) const;
 	// The binding for a REFER's own dialog and, when attended, its consult dialog (its Call-ID key,

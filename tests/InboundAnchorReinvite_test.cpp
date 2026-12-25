@@ -315,7 +315,7 @@ TEST(InboundAnchorBye, HandsetHangupOnAnInboundAnchoredCallEndsItAtOnceAndNeverR
 }
 
 // Review of #831: while the inbound anchored call is still RINGING its session has no
-// dest, so isDialogSourceAuthorized() fails open. A BYE naming the Call-ID, from the
+// dest, so isDialogSourceAuthorized() lets its ringing phones through. A BYE naming the Call-ID, from the
 // handset's address or from a stranger, must NOT end the call or drop the PSTN leg
 // (the forked phones would ring on, with nothing CANCELling them). Only an ANSWERED
 // call is ended by the handset's BYE.

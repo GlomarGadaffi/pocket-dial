@@ -121,3 +121,78 @@ TEST(ByeUnknownDialog, ByeOnALiveCallIsStillRelayedAndNeverDraws481)
 	EXPECT_EQ(countTo(t.sent, "192.168.50.21", "BYE"), 1);
 	EXPECT_EQ(countTo(t.sent, "192.168.50.20", "481"), 0);
 }
+
+// #1121: a call still ringing has no callee leg yet. A teardown from an address that is neither the
+// caller nor a phone being rung is refused, and the call rings on.
+namespace
+{
+	void ringUp(H& t, const std::string& cid)
+	{
+		t.h.handle(reg("401", "192.168.50.20", "r1")); t.h.handle(reg("402", "192.168.50.21", "r2"));
+		t.h.handle(inv("401", "402", "192.168.50.20", cid, "z9hG4bK" + cid));
+		auto s = t.h.getSession("Call-ID: " + cid);
+		ASSERT_TRUE(s.has_value());
+		ASSERT_EQ(s.value()->getState(), Session::State::Invited) << "precondition: ringing";
+		ASSERT_FALSE(s.value()->getDest()) << "precondition: no callee leg before the answer";
+		t.sent.clear();
+	}
+
+	void expectStillRinging(H& t, const std::string& cid)
+	{
+		auto s = t.h.getSession("Call-ID: " + cid);
+		ASSERT_TRUE(s.has_value());
+		EXPECT_EQ(s.value()->getState(), Session::State::Invited);
+		EXPECT_EQ(s.value()->getDisposition(), Session::Disposition::None);
+	}
+}
+
+TEST(RingingDialogSource, AByeFromAnUnrelatedAddressIsRefusedAndTheCallRingsOn)
+{
+	H t;
+	ASSERT_NO_FATAL_FAILURE(ringUp(t, "ring1"));
+	t.h.handle(bye("401", "ftring1", "402", "x", "192.168.50.99", "ring1", 2));
+	EXPECT_EQ(countTo(t.sent, "192.168.50.99", "SIP/2.0 403"), 1);
+	EXPECT_EQ(countTo(t.sent, "192.168.50.21", "BYE"), 0) << "the forged BYE was relayed to the callee";
+	expectStillRinging(t, "ring1");
+}
+
+TEST(RingingDialogSource, ACancelFromAnUnrelatedAddressIsRefusedAndTheCallRingsOn)
+{
+	H t;
+	ASSERT_NO_FATAL_FAILURE(ringUp(t, "ring2"));
+	t.h.handle(cancel("401", "402", "192.168.50.99", "ring2", "z9hG4bKforged"));
+	EXPECT_EQ(countTo(t.sent, "192.168.50.99", "SIP/2.0 403"), 1);
+	EXPECT_EQ(countTo(t.sent, "192.168.50.21", "CANCEL"), 0) << "the callee stopped ringing";
+	expectStillRinging(t, "ring2");
+}
+
+// Control: the caller's own CANCEL still ends the ring.
+TEST(RingingDialogSource, TheCallersOwnCancelStillReachesTheCallee)
+{
+	H t;
+	ASSERT_NO_FATAL_FAILURE(ringUp(t, "ring3"));
+	t.h.handle(cancel("401", "402", "192.168.50.20", "ring3", "z9hG4bKring3"));
+	EXPECT_EQ(countTo(t.sent, "192.168.50.21", "CANCEL sip:402"), 1);
+	EXPECT_EQ(countTo(t.sent, "192.168.50.20", "SIP/2.0 403"), 0);
+}
+
+// Control: the ringing callee is a party too, though the session has no dest for it.
+TEST(RingingDialogSource, TheRingingCalleesByeIsNotRefused)
+{
+	H t;
+	ASSERT_NO_FATAL_FAILURE(ringUp(t, "ring4"));
+	t.h.handle(bye("402", "y", "401", "ftring4", "192.168.50.21", "ring4", 2));
+	EXPECT_EQ(countTo(t.sent, "192.168.50.21", "SIP/2.0 403"), 0);
+	EXPECT_EQ(countTo(t.sent, "192.168.50.20", "BYE"), 1) << "relayed to the caller, as before";
+}
+
+// Control, Rule 5: a ringing emergency session (a PSAP callback) refuses no source.
+TEST(RingingDialogSource, ARingingEmergencySessionRefusesNoSource)
+{
+	H t;
+	ASSERT_NO_FATAL_FAILURE(ringUp(t, "ring5"));
+	t.h.getSession("Call-ID: ring5").value()->setEmergency(true);
+	t.h.handle(cancel("401", "402", "192.168.50.99", "ring5", "z9hG4bKring5"));
+	EXPECT_EQ(countTo(t.sent, "192.168.50.99", "SIP/2.0 403"), 0);
+	EXPECT_EQ(countTo(t.sent, "192.168.50.21", "CANCEL sip:402"), 1);
+}

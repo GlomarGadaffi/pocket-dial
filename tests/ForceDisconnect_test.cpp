@@ -923,6 +923,106 @@ TEST(DeregisterMidCall, ACallerDeregisteringWhileARingAllGroupRingsCancelsEveryM
 	expectGroupCancelledOnCallerDeregister("ringall", 2u);
 }
 
+// #1121: a member leaving while the group rings. Only that member is CANCELled, the others and the
+// caller carry on, and the last member to leave ends the call as a plain callee does.
+namespace
+{
+	constexpr const char* kThirdMemberIp = "192.168.40.30";
+
+	void ringGroup(Rig& rig, const char* members, const char* mode, const std::string& callId)
+	{
+		rig.handler.handle(makeRegister("107", kThirdMemberIp, "reg-107m"));
+		rig.handler.setRingGroup("600", members, mode);
+		sendGroupInvite(rig.handler, callId);
+		auto s = rig.handler.getSession("Call-ID: " + callId);
+		ASSERT_TRUE(s.has_value()) << "precondition: the group is ringing";
+		ASSERT_EQ(s.value()->getState(), Session::State::Invited);
+		rig.sent.clear();
+	}
+
+	void memberLeaves(Rig& rig, bool lease, const std::string& ext, const char* ip)
+	{
+		if (lease) rig.handler.expireLeaseAndSweepForTest(ext);
+		else sendDeregister(rig.handler, ext, ip, "dereg-m" + ext);
+	}
+}
+
+TEST(DeregisterMidCall, ARingAllMemberDeregisteringIsCancelledOnceAndTheGroupRingsOn)
+{
+	for (const bool lease : { false, true })
+	{
+		SCOPED_TRACE(lease ? "lease expiry" : "REGISTER Expires 0");
+		Rig rig;
+		const std::string callId = "grpm-1121-all";
+		ASSERT_NO_FATAL_FAILURE(ringGroup(rig, "106,107", "ringall", callId));
+
+		memberLeaves(rig, lease, "106", kCalleeIp);
+
+		EXPECT_EQ(sentStartingWith(rig.sent, kCalleeIp, "CANCEL sip:106@"), 1u) << "the departing phone rings on";
+		EXPECT_EQ(sentStartingWith(rig.sent, kThirdMemberIp, "CANCEL "), 0u) << "107 must keep ringing";
+		EXPECT_EQ(sentStartingWith(rig.sent, kCallerIp, "SIP/2.0 4"), 0u) << "the caller was dropped";
+		EXPECT_TRUE(rig.handler.cdrSnapshotForTest().empty());
+		auto s = rig.handler.getSession("Call-ID: " + callId);
+		ASSERT_TRUE(s.has_value());
+		EXPECT_EQ(s.value()->getState(), Session::State::Invited);
+		ASSERT_EQ(s.value()->getPendingTargets().size(), 1u) << "a released client is still a pending target";
+		EXPECT_EQ(s.value()->getPendingTargets()[0]->getNumber(), "107");
+		EXPECT_FALSE(isBoundExt(rig.handler, "106"));
+	}
+}
+
+TEST(DeregisterMidCall, TheLastRingAllMemberDeregisteringAnswersTheCaller480)
+{
+	Rig rig;
+	const std::string callId = "grpm-1121-last";
+	ASSERT_NO_FATAL_FAILURE(ringGroup(rig, "106,107", "ringall", callId));
+
+	memberLeaves(rig, false, "106", kCalleeIp);
+	memberLeaves(rig, false, "107", kThirdMemberIp);
+
+	EXPECT_EQ(sentStartingWith(rig.sent, kCalleeIp, "CANCEL "), 1u);
+	EXPECT_EQ(sentStartingWith(rig.sent, kThirdMemberIp, "CANCEL "), 1u);
+	EXPECT_EQ(sentStartingWith(rig.sent, kCallerIp, "SIP/2.0 480"), 1u) << "the caller's INVITE got no final response";
+	EXPECT_FALSE(rig.handler.getSession("Call-ID: " + callId).has_value());
+	EXPECT_EQ(liveSessions(rig.handler), 0u);
+	EXPECT_EQ(rig.handler.cdrSnapshotForTest().size(), 1u);
+}
+
+TEST(DeregisterMidCall, ARingingHuntMemberDeregisteringMovesTheHuntToTheNext)
+{
+	Rig rig;
+	const std::string callId = "grpm-1121-hunt";
+	ASSERT_NO_FATAL_FAILURE(ringGroup(rig, "106,107", "hunt", callId));
+
+	memberLeaves(rig, false, "106", kCalleeIp);
+
+	EXPECT_EQ(sentStartingWith(rig.sent, kCalleeIp, "CANCEL sip:106@"), 1u);
+	EXPECT_EQ(sentStartingWith(rig.sent, kThirdMemberIp, "INVITE sip:107@"), 1u) << "the hunt must move on at once";
+	EXPECT_EQ(sentStartingWith(rig.sent, kCallerIp, "SIP/2.0 4"), 0u);
+	EXPECT_TRUE(rig.handler.getSession("Call-ID: " + callId).has_value());
+
+	memberLeaves(rig, false, "107", kThirdMemberIp);   // the hunt is spent
+
+	EXPECT_EQ(sentStartingWith(rig.sent, kThirdMemberIp, "CANCEL "), 1u);
+	EXPECT_EQ(sentStartingWith(rig.sent, kCallerIp, "SIP/2.0 480"), 1u);
+	EXPECT_EQ(liveSessions(rig.handler), 0u);
+}
+
+TEST(DeregisterMidCall, AMemberListedTwiceIsCancelledOnceAndLeavesNoPendingEntry)
+{
+	Rig rig;
+	const std::string callId = "grpm-1121-twice";
+	ASSERT_NO_FATAL_FAILURE(ringGroup(rig, "106,106,107", "ringall", callId));
+
+	memberLeaves(rig, false, "106", kCalleeIp);
+
+	EXPECT_EQ(sentStartingWith(rig.sent, kCalleeIp, "CANCEL "), 1u);
+	auto s = rig.handler.getSession("Call-ID: " + callId);
+	ASSERT_TRUE(s.has_value());
+	ASSERT_EQ(s.value()->getPendingTargets().size(), 1u);
+	EXPECT_EQ(s.value()->getPendingTargets()[0]->getNumber(), "107");
+}
+
 // ── #1123: a park retrieve is two sessions, one per dialog ───────────────────
 // 100 parks on 700 (Call-ID pk1); 106 retrieves it (pk2). The retrieve session's
 // dest is a stand-in carrying the parked phone's number and address, so a kill
