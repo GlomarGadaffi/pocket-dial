@@ -69,10 +69,14 @@ public:
 	// and streams the multi-MB OTA/MoH uploads in chunks rather than buffering.
 	// stackHwm_http_conn on /api/status reports the measured high-water mark so
 	// this number stays evidence-backed rather than an estimate.
-	static constexpr unsigned kHttpConnStackBytes = 4096;
+	//
+	// It said 4096 was too little: POST /api/phones/remove on a phone in a parked call left
+	// 232 bytes on .244 (2026-12-25), under the 512 the stack gate asks for. 4608 still
+	// leaves 3 KB of that 7924 B block, and costs 512 B more for each of the few connections.
+	static constexpr unsigned kHttpConnStackBytes = 4608;
 	// Issue #405: the route that produced the stackHwm_http_conn minimum is
 	// reported beside it as httpConnWorstRoute. Each connection thread keeps its
-	// label in a buffer this big on its own stack (about 40 of the 4096 bytes).
+	// label in a buffer this big on its own stack (about 40 of its bytes).
 	static constexpr size_t kRouteLabelBytes = 40;
 	// Writes a route CLASS ("GET /api/status", "POST /api/coredump", "provisioning",
 	// "other") into out[cap], NUL-terminated and truncated to fit. Never the raw
