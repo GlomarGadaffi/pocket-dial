@@ -15,7 +15,8 @@
 //
 //   AdminLoginUnlocked   the SIP side does not wait behind a hash; hashes are one at a time;
 //                        the hash still always runs; what happens when the credential or the
-//                        lockout changes while a hash runs; the accounting stays honest.
+//                        lockout changes while a hash runs; the accounting stays honest;
+//                        the SIP side does not wait behind a setter's NVS write either.
 //   AdminLoginHash       the digest is the one python hashlib computes.
 
 #include <gtest/gtest.h>
@@ -65,6 +66,7 @@ namespace
 		bool armed = false;      // park the next hash that reaches parkAt
 		bool parked = false;     // one is parked now
 		bool released = false;
+		bool storeArmed = false; // park the next setter that reaches its store step
 		int queued = 0;
 		int running = 0;
 	};
@@ -82,6 +84,18 @@ namespace
 			g_probe.cv.notify_all();
 			g_probe.cv.wait(lk, [] { return g_probe.released; });
 		}
+	}
+
+	// Parks a setter in its store step: runs inside the resetguard::WriteScope each setter
+	// opens right before its NVS write, holding whatever locks the setter holds there.
+	void storeHook()
+	{
+		std::unique_lock<std::mutex> lk(g_probe.m);
+		if (!g_probe.storeArmed) return;
+		g_probe.storeArmed = false;
+		g_probe.parked = true;
+		g_probe.cv.notify_all();
+		g_probe.cv.wait(lk, [] { return g_probe.released; });
 	}
 
 	// A DTMF admin entry as the SIP/tick task makes it: begin and finish under _mutex, the hash
@@ -104,7 +118,7 @@ namespace
 			ASSERT_TRUE(AdminAuth::setDtmfPin(kPin));
 			{
 				std::lock_guard<std::mutex> lk(g_probe.m);
-				g_probe.armed = g_probe.parked = g_probe.released = false;
+				g_probe.armed = g_probe.parked = g_probe.released = g_probe.storeArmed = false;
 				g_probe.queued = g_probe.running = 0;
 			}
 			AdminAuth::setHashHookForTest(probeHook);
@@ -127,6 +141,15 @@ namespace
 			g_probe.armed = true;
 			g_probe.parked = false;
 			g_probe.released = false;
+		}
+		// Park the next setter at its NVS write, until release().
+		void parkNextStore()
+		{
+			std::lock_guard<std::mutex> lk(g_probe.m);
+			g_probe.storeArmed = true;
+			g_probe.parked = false;
+			g_probe.released = false;
+			resetguard::betweenStepsHookForTest() = storeHook;
 		}
 		bool waitParked()
 		{
@@ -176,6 +199,25 @@ namespace
 			release();
 			ASSERT_TRUE(done(a)) << "the operation never finished after the release";
 			EXPECT_TRUE(a.get() == expected);
+		}
+
+		// The same with `setter` parked at its NVS write. Until the write is done the PIN in
+		// force is the old one, also when the PIN is what is being written.
+		template <class Setter>
+		void expectDtmfNotBlockedByStoreOf(Setter setter)
+		{
+			parkNextStore();
+			auto a = bg(setter);
+			ASSERT_TRUE(waitParked()) << "the setter never reached its NVS write";
+			auto b = bg([] { return dtmfEntry(); });
+			const bool prompt = done(b);
+			EXPECT_TRUE(prompt) << "beginDtmfPinVerify/finishDtmfPinVerify waited behind a credential's NVS "
+				"write: the SIP/tick task holds RequestsHandler::_mutex while it waits";
+			EXPECT_FALSE(done(a, 0)) << "the setter finished while its write was parked";
+			if (prompt) EXPECT_TRUE(b.get()) << "the PIN in force is accepted";
+			release();
+			ASSERT_TRUE(done(a)) << "the setter never finished after the release";
+			EXPECT_TRUE(a.get());
 		}
 
 		// `login(password, clientKey)` is accepted. `locked(clientKey)` is that client's cooldown.
@@ -313,6 +355,64 @@ TEST_F(AdminLoginUnlocked, ADtmfEntryDoesNotWaitBehindASetOwnerCredentialHash)
 TEST_F(AdminLoginUnlocked, ADtmfEntryDoesNotWaitBehindASetDtmfPinHash)
 {
 	expectDtmfNotBlockedBy([] { return AdminAuth::setDtmfPin("9876"); }, true);
+}
+
+// ── Nor behind a credential's NVS write ─────────────────────────────────────
+
+TEST_F(AdminLoginUnlocked, ADtmfEntryDoesNotWaitBehindASetLoginCredentialStore)
+{
+	expectDtmfNotBlockedByStoreOf([] { return AdminAuth::setLoginCredential(kUser, kNewPass); });
+	EXPECT_TRUE(authSysop(kNewPass, "10.0.0.8"));
+	EXPECT_FALSE(authSysop(kPass, "10.0.0.8"));
+}
+
+TEST_F(AdminLoginUnlocked, ADtmfEntryDoesNotWaitBehindASetOwnerCredentialStore)
+{
+	expectDtmfNotBlockedByStoreOf([] { return AdminAuth::setOwnerCredential(kOwner, kOwnerPass); });
+	EXPECT_TRUE(AdminAuth::authenticate(kOwner, kOwnerPass, "10.0.0.8") == Role::Owner);
+}
+
+TEST_F(AdminLoginUnlocked, ADtmfEntryDoesNotWaitBehindASetDtmfPinStore)
+{
+	expectDtmfNotBlockedByStoreOf([] { return AdminAuth::setDtmfPin("9876"); });
+	AdminAuth::DtmfPinTicket t;
+	ASSERT_TRUE(AdminAuth::beginDtmfPinVerify(t));
+	EXPECT_TRUE(AdminAuth::matchesDtmfPin(t, "9876", nullptr));
+	EXPECT_FALSE(AdminAuth::matchesDtmfPin(t, kPin, nullptr));
+}
+
+// Two things the old single mutex gave for free, and storeMutex must keep.
+
+TEST_F(AdminLoginUnlocked, TwoSettersCannotGiveBothPrincipalsOneUsername)
+{
+	parkNextStore();
+	auto a = bg([] { return AdminAuth::setLoginCredential(kOwner, kNewPass); });
+	ASSERT_TRUE(waitParked());
+	auto b = bg([] { return AdminAuth::setOwnerCredential(kOwner, kOwnerPass); });
+	EXPECT_FALSE(done(b, 1500)) << "the second setter did not wait for the first one's write";
+	release();
+	ASSERT_TRUE(done(a));
+	ASSERT_TRUE(done(b));
+	EXPECT_TRUE(a.get());
+	EXPECT_FALSE(b.get()) << "the sysop took that username first";
+	EXPECT_FALSE(AdminAuth::isOwnerProvisioned());
+	EXPECT_TRUE(AdminAuth::authenticate(kOwner, kNewPass, kIp) == Role::Sysop);
+}
+
+TEST_F(AdminLoginUnlocked, AClearWaitsForASetterInItsStoreAndThenWipesWhatItStored)
+{
+	parkNextStore();
+	auto a = bg([] { return AdminAuth::setLoginCredential(kUser, kNewPass); });
+	ASSERT_TRUE(waitParked());
+	auto b = bg([] { return AdminAuth::clearCredential(); });
+	EXPECT_FALSE(done(b, 300)) << "the clear overtook a write in flight, which would then land after it";
+	release();
+	ASSERT_TRUE(done(a));
+	ASSERT_TRUE(done(b));
+	EXPECT_TRUE(a.get());
+	EXPECT_TRUE(b.get());
+	EXPECT_TRUE(AdminAuth::needsInitialSetup());
+	EXPECT_FALSE(AdminAuth::dtmfPinIsSet());
 }
 
 // ── Hashes still run one at a time ───────────────────────────────────────────
