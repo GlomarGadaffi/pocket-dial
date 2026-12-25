@@ -468,7 +468,7 @@ private:
 	void sendApiPhoneCode(int sock, const std::string& body);
 	void sendSetupLink(int sock, const HttpRequest& req);   // GET /p/<token>[.xml]: the token is the credential
 	// The `extension` parameter, once it can be a phone; otherwise answers 400 and returns empty.
-	std::string phoneParam(int sock, const std::string& body);
+	std::string phoneParam(int sock, const std::string& body, bool adding);
 	std::string ownAddress() const;    // what a phone on the network reaches this box by
 	std::string ownHttpHost() const;   // the same, with the port when it is not 80
 	void sendApiGroup(int sock, const std::string& body);

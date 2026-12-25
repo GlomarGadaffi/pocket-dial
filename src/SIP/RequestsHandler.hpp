@@ -177,6 +177,8 @@ public:
 	// changed nothing, when the extension is on an emergency (911/933) call: an admin
 	// kill never ends one (#714, desmo).
 	bool forceDisconnect(const std::string& extension);
+	// The same, but the phone stays registered: it can call again at once, 911 included.
+	bool hangUp(const std::string& extension);
 	uint64_t getPacketsProcessed() const;
 	uint64_t getPacketsDropped() const;   // Issue #38: rate-limited/blocked packets
 	// INFO requests not acted on for want of a live dialog (answered 200) or a matching leg (403).
@@ -378,7 +380,9 @@ public:
 	// path behind POST /api/dnd (thread-safe; takes _mutex). getDndExtensions
 	// returns the set of extensions currently in DND from the dashboard snapshot
 	// (thread-safe; takes _snapshotMutex). Both are safe to call off the SIP thread.
-	void setDnd(const std::string& extension, bool on);
+	// False when the table is full: nothing was changed. The same for the next two setters, where
+	// setForward() also refuses a virtual extension.
+	bool setDnd(const std::string& extension, bool on);
 	std::vector<std::string> getDndExtensions();
 
 	// Voicemail (Issue #246): set/query a per-extension flag, mirroring
@@ -386,7 +390,7 @@ public:
 	// PbxFeatureConfig::setVoicemailEnabledLocked) since the toggle must
 	// survive a reboot. setVoicemail is the mutating path behind
 	// POST /api/voicemail.
-	void setVoicemail(const std::string& extension, bool on);
+	bool setVoicemail(const std::string& extension, bool on);
 	std::vector<std::string> getVoicemailExtensions();
 
 	// Call forwarding (CFU/CFB/CFNA). setForward mutates one trigger ("always",
@@ -394,7 +398,7 @@ public:
 	// whole entry once all three are empty). Both are thread-safe (take _mutex /
 	// _snapshotMutex) and NVS-persisted, mirroring setDnd/getDndExtensions. The
 	// getter returns {extension, always, busy, noAnswer, noAnswerSeconds} rows for the dashboard.
-	void setForward(const std::string& extension, const std::string& trigger, const std::string& target);
+	bool setForward(const std::string& extension, const std::string& trigger, const std::string& target);
 	// Issue #1009: per-extension no-answer timeout, 5-120 s, 0 = default (20 s).
 	// False if the value or extension was refused.
 	bool setNoAnswerSeconds(const std::string& extension, int seconds);
@@ -1199,6 +1203,9 @@ public:
 	// Registrar::unsecure() and Registrar::forgetExtension(), for the phones page.
 	void unsecureExtension(const std::string& extension);
 	void forgetExtensionDevices(const std::string& extension);
+	// PbxFeatureConfig::forgetExtensionLocked(): off the 911 alert list and out of the ring groups.
+	bool forgetExtensionMemberships(const std::string& extension);
+	bool isRingGroup(const std::string& extension);
 
 	// True while this extension must prove a password to register and to call: the registrar asks
 	// everybody, or its owner turned one on, or its device row is Secured.
@@ -1533,6 +1540,7 @@ private:
 	MohPreview _mohPreview;
 	// This extension has a password of its own to prove. Caller holds _mutex.
 	bool provesPassword(std::string_view extension) const;
+	bool endCallsOf(const std::string& extension, bool release);
 	bool ringTestLive() const { return _mohPreview.active && _mohPreview.echo && !_mohPreview.cancelled; }
 	// True when callID is the MoH preview's own dialog. Mirrors
 	// RegisterBeeper::ownsCallID: both are server-originated UACs with no

@@ -235,7 +235,7 @@ Without a session, the response keeps the counts but not the identities. An unau
 Read-only Call Detail Records ring. **Read-gated** (#207): it takes the session cookie and no CSRF token. Without a session a test must expect `401`.
 
 ### 3.4 POST `/api/kill`
-Administratively disconnects a registered extension and terminates its calls.
+Hangs up every call of an extension. The phone stays registered.
 * Content-Type: `application/x-www-form-urlencoded`
 * Parameters: `extension=XXXX`
 * Headers: `Cookie: pd_session=…` **and** `X-CSRF: <token>`
@@ -459,9 +459,9 @@ login preamble (including setup completion) to have run first.
 ### Happy Path Tests
 * TC-HP-01 (Get Dashboard): GET `/` → `200 OK`, with a body that contains `<html` (or `<HTML`), the marker that `test_api.sh` checks for. The page is assembled from `CGA_INDEX_HTML_PARTS` in `src/Helpers/index_html.h`.
 * TC-HP-02 (Get System Status): GET `/api/status` with no headers → `200 OK` and a valid JSON object. Without a session, `clients`, `sessions` and `parkedCalls` are empty and `rosterVisible` is `false`. Log in first to assert on the roster and the active sessions.
-* TC-HP-03 (Kill Active Extension) (A): POST `/api/kill` with `extension=101`, cookie
+* TC-HP-03 (Hang Up An Extension) (A): POST `/api/kill` with `extension=101`, cookie
   and `X-CSRF` → `200 OK`, `{"status":"ok","disconnected":"101"}`. Sessions involving
-  `101` are immediately swept.
+  `101` are immediately swept, and `101` is still in `clients`.
 * TC-HP-04 (Scan WiFi): GET `/api/wifi/scan` → on a Wi-Fi build, switches to `APSTA`
   then `200 OK` with SSIDs; on `eth`/`lan8720`/host, `200 OK` with an empty list.
 * TC-HP-05 (Call log): GET `/api/cdr` with **no** headers → `401`; with the session

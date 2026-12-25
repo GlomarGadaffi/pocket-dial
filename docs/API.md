@@ -246,7 +246,7 @@ Endpoints marked "None" are read-only and reachable without a session: `/`, `/in
 | [`/api/admin/logout`](#post-apiadminlogout) | `POST` | Low | Same-origin only | Destroys the session named by the cookie and expires it client-side. |
 | [`/api/admin/set-credential`](#post-apiadminset-credential) | `POST` | High | Gated (+ `X-CSRF`) | Replaces the admin login credential and/or sets the DTMF PIN. **The only route exempt from the `setup_required` gate.** |
 | [`/api/status`](#get-apistatus) | `GET` | Low | None | Retrieves registrar uptime, packet statistics, active extensions, ongoing sessions, the whole PBX feature configuration, and (#185) heap/reset/per-task stack-headroom telemetry. |
-| [`/api/kill`](#post-apikill) | `POST` | High | Gated (+ `X-CSRF`) | Forcefully disconnects and de-registers an active SIP extension. |
+| [`/api/kill`](#post-apikill) | `POST` | High | Gated (+ `X-CSRF`) | Hangs up every call of an extension. The phone stays registered. |
 | [`/api/cdr`](#get-apicdr) | `GET` | Low | Session | Returns the in-memory Call Detail Record ring (most recent calls, newest first). Gated since #215: the login form does not need call history, which is why the ungated routes are kept to what it does. See [THREAT_MODEL.md](THREAT_MODEL.md) §4 E-2. |
 | `/metrics` | `GET` | Low | None | Prometheus text format (`text/plain; version=0.0.4; charset=utf-8`), every family prefixed `pocketdial_`. Gauges: `uptime_seconds`, `sip_registrations_active`, `sip_calls_active`. Counters: `packets_processed_total`, `packets_dropped_total`, `packets_dropped_invalid_total`, `packets_dropped_rate_total`, `packets_dropped_no_pool_total`, `packets_dropped_oversize_total`, `sip_keepalives_crlf_total`, `sip_recv_errors_total`, `sdp_rejected_total`, `invite_unbound_caller_total`. Always `200`; all-zero when the SIP engine is not yet attached. Ungated by design (see the `/metrics` route in `handleClient()`). **Not** on the captive-portal exempt list, so on a Wi-Fi build a scraper sending a foreign `Host` header gets the portal `302` instead. |
 | `/api/moh` | `GET` | Medium | Gated (no `X-CSRF`) | Music-on-hold status: `200 {supported, loaded, seconds, listeners, preview}`, or `503 {"error":"SIP engine not attached yet"}`. |
@@ -935,7 +935,7 @@ Covered by `test_api.sh` TC-HP-02 (reachable ungated, schema present).
 | `sessions` | Array | Active calls: `{caller, callee, state, duration}`. **Empty without an admin session** (#539): who is calling whom is the live call log, gated like `/api/cdr` and the `clients` roster (#207). |
 | `sessions[].caller` | String | Extension that initiated the call. |
 | `sessions[].callee` | String | Target extension receiving the call. |
-| `sessions[].state` | String | Active session state. Exactly one of `Invited`, `Connected`, `Busy`, `Unavailable`, `Cancel`, `Bye`, or `Unknown` for an unmapped enumerator (`sessionStateToString()` in `src/SIP/RequestsHandler.cpp`). |
+| `sessions[].state` | String | Active session state. Exactly one of `Invited`, `Connected`, `Busy`, `Unavailable`, `Cancel`, `Bye`, `Held` (on hold), or `Unknown` for an unmapped enumerator (`sessionStateToString()` in `src/SIP/RequestsHandler.cpp`). |
 | `sessions[].duration` | String | **A preformatted display string, not a number.** `MM:SS` under an hour, `HH:MM:SS` at or above it, zero-padded either way (`"03:45"`, `"01:02:03"`). The underlying integer seconds is not exposed anywhere; a client that wants arithmetic has to parse this back. |
 | `sessionCount` | Integer | (#539) Number of active calls. Always present, authenticated or not. |
 | `oldestSessionSec` | Integer | (#539) Age in seconds of the oldest active call, 0 when none. Always present; the #401 soak reads it to find a stuck leg without a credential. |
@@ -1014,23 +1014,23 @@ Covered by `test_api.sh` TC-HP-02 (reachable ungated, schema present).
 The full shape is built by `HttpServer::sendApiStatus()` in `src/Helpers/HttpServer.cpp`. All string values are JSON-escaped, including C0 control bytes as `\u00XX` (`jsonEscape()`).
 
 ### `POST /api/kill`
-Disconnects a specified VoIP station, removing its registration and terminating any active calls involving its extension.
+Ends every call the extension is on. The phone stays registered, so it can call again at once, 911 included. (It used to lose its registration too, and was then refused until it next registered.) To drop the registration as well, remove the phone with [`POST /api/phones/remove`](#the-phones-page).
 
 * Requires Same-Origin Check: Yes
 * Requires `pd_session` cookie: Always (see §0)
 * Request Content-Type: `application/x-www-form-urlencoded`
 * Request Parameters:
-  * `extension` (Required): The registration extension number to disconnect.
+  * `extension` (Required): The extension to hang up.
 * Response Content-Type: `application/json`
 * Response Status Codes:
   * `200 OK`: Request accepted. See the note below on what this does *not* tell you.
   * `400 Bad Request`: `{"error":"missing extension parameter"}`, the body contains no `extension=`, or the value after it is empty.
-  * `409 Conflict`: `{"error":"extension is on an emergency call"}`. An admin kill never ends a 911/933 call (#714): nothing is disconnected and the extension stays registered.
+  * `409 Conflict`: `{"error":"extension is on an emergency call"}`. An admin kill never ends a 911/933 call (#714): nothing is hung up.
   * `401`/`403`: gates 1-4 as in §0.1.
 
 `sendApiKill()` reads `extension` with `getFormParam()` (#191), which enforces an `&` token boundary, stops at the next `&`, and URL-decodes. Extra parameters are fine, `%2A` decodes to `*`, and a body carrying only `myextension=1001` answers `400` rather than killing extension 1001.
 
-`200` means the request was well-formed, not that an extension was disconnected. `RequestsHandler::forceDisconnect()` walks the client pool, releases the first matching registration and reports only whether it was refused (an emergency call, `409`). An extension that is not registered is a no-op. The response echoes back whatever string you sent either way. Read [`GET /api/status`](#get-apistatus)'s `clients[]` to confirm the registration is actually gone.
+`200` means the request was well-formed, not that a call was ended: `RequestsHandler::hangUp()` reports only whether it was refused (an emergency call, `409`). An extension with no call, or not registered, is a no-op. The response echoes back whatever string you sent either way, still under the name `disconnected`. A call that is still ringing is ended on the board, but neither phone is told: only an answered call gets a BYE. Read [`GET /api/status`](#get-apistatus)'s `sessions[]` to confirm.
 
 #### Request Example (Form URL-Encoded)
 ```http
@@ -1290,7 +1290,8 @@ curl -s "http://$DEV/api/registrar" -b "pd_session=$SESSION"
 * `secure`: every `REGISTER` is digest-challenged; an extension is registrable only by
   a party that knows its secret.
 
-Switching to `secure` while **no** extension is yet `secured` is refused with `409`:
+Switching to `secure` while **no** extension is yet `secured` and no phone has a password from
+[the phones page](#the-phones-page) is refused with `409`:
 
 ```json
 { "error": "no extensions are secured yet; switching to secure now would reject every phone. Adopt them in learn mode first, or resend with confirm=LOCKOUT to override." }
@@ -1701,8 +1702,9 @@ What the owner calls each phone, stored in the NVS namespace `phones` (one recor
 `POCKETDIAL_MAX_CLIENTS` phones). Every `/api/phones*` route needs a session, and every `POST` the CSRF token
 (§0.1). Bodies are `application/x-www-form-urlencoded`.
 
-`extension` is 1 to 11 letters, digits, `.`, `-` or `_`. A number the box uses itself (911, 777, a park or page
-number, `pbx`), a number that looks like an outside one, or a missing one is `400 {"error":"..."}` on every `POST`.
+`extension` is 1 to 11 letters, digits, `.`, `-` or `_`. Anything else, or none, is `400 {"error":"..."}` on every
+`POST`. A number the box uses itself (911, 777, a park or page number, `pbx`) or one that looks like an outside number
+is `409`, and so is a ring group's number wherever the request would make it a phone.
 A change that could not be stored is `500 {"error":"could not be saved, nothing was changed"}`.
 
 **`GET /api/phones`**, in the order the phones were added:
@@ -1723,7 +1725,8 @@ A change that could not be stored is `500 {"error":"could not be saved, nothing 
 bad name or color, `409` when the list is full.
 
 **`POST /api/phones/remove`** `extension`: ends its calls and its registration, then forgets its name, password,
-voicemail switch, forwards, no-answer time, DND and device rows. Recordings already made are kept. `200 {"status":"ok"}`.
+voicemail switch, forwards, no-answer time, DND and device rows, and takes it off the 911 alert list and out of every
+ring group (a group left empty is deleted). Recordings already made are kept. `200 {"status":"ok"}`.
 `409` while the phone is on an emergency call, and then nothing changes. A phone that is still set up registers again
 by itself in Learn mode.
 
@@ -1731,7 +1734,8 @@ by itself in Learn mode.
 to register and to call, in Learn mode too, wherever it registers from. A phone that is already connected stays
 connected until it next registers, but its next call is challenged. Emergency calls are never challenged.
 `200 {"status":"ok","password":true}`. An empty `password` turns it off and erases it:
-`200 {"status":"ok","password":false}`, or `409` while the registrar is in `secure` mode. The password is stored only
+`200 {"status":"ok","password":false}`, or `409` while the registrar is in `secure` mode. If a changed password was stored but
+asking for it could not be turned on, the `500` says so. The password is stored only
 as its digest hash and is never returned.
 
 **`POST /api/phones/outside`** `extension`, `on` (`0` or `1`). `200 {"status":"ok"}`. It applies when an inbound anchor
@@ -1772,9 +1776,10 @@ Sets or clears Do-Not-Disturb on a registered extension.
   * `200 OK`
   * `400 Bad Request`: `{"error":"missing extension parameter"}`
   * `400 Bad Request`: `{"error":"cannot set DND on a virtual extension"}`. `extension` is `777`, `999` or `555`.
+  * `409 Conflict`: `{"error":"no room for one more phone with this turned on, turn it off on another phone first"}`. A **new** extension once `POCKETDIAL_MAX_CLIENTS` = **32** extensions are in DND. Nothing was changed.
   * `401`/`403`: gates 1-4 as in §0.1.
 
-`200` is an echo of the request, not a confirmation it was stored. `RequestsHandler::setDnd()` returns `void`; the config layer below it logs and drops anything it will not accept, and the handler has already sent `200` by then. The one case that matters here is the table cap: a **new** extension is refused once `POCKETDIAL_MAX_CLIENTS` = **32** extensions are already in DND (`PbxFeatureConfig::setDndLocked()`), silently, with a `200`. Turning DND off frees the slot. Read [`GET /api/status`](#get-apistatus)'s `dnd[]` back to confirm.
+`200` means it was stored. [`POST /api/voicemail`](#4-rest-api-endpoint-catalog) answers a full table with the same `409`.
 
 Unlike forward and group, the DND config layer applies no reserved-extension check of its own, so DND on `888` (the meet-me conference) is not refused and is stored. That asymmetry is not a documented feature.
 
@@ -1815,13 +1820,14 @@ Configures call forwarding for an extension.
   * `400 Bad Request`: `{"error":"missing extension or trigger parameter"}`
   * `400 Bad Request`: `{"error":"trigger must be always|busy|noanswer|timeout"}`
   * `400 Bad Request`: `{"error":"timeout must be 5-120 seconds, or empty for the default"}`. `trigger=timeout` with a non-numeric or out-of-range `target`.
-  * `400 Bad Request`: `{"error":"timeout refused for this extension"}`. A reserved or service extension, or a new extension once the forward table is full. Unlike the other triggers, `timeout` reports these refusals.
-  * `400 Bad Request`: `{"error":"cannot forward a virtual extension"}`. `extension` is `777`, `999` or `555`.
+  * `400 Bad Request`: `{"error":"timeout refused for this extension"}`. A reserved extension.
+  * `400 Bad Request`: `{"error":"cannot forward a virtual extension"}`. `extension` is `777`, `999`, `555`, or any other number the box uses itself, such as `888`.
+  * `409 Conflict`: `{"error":"no room for one more phone with this turned on, turn it off on another phone first"}`. A **new** extension once `POCKETDIAL_MAX_CLIENTS` = **32** extensions have forwards or a ring time of their own. Nothing was changed.
   * `401`/`403`: gates 1-4 as in §0.1.
 
-`200` is an echo, not a confirmation (same contract as `/api/dnd`). Two cases are refused below the HTTP layer and still answer `200`: `extension=888` (the meet-me conference; the HTTP layer does not reject it, but `PbxFeatureConfig::setForwardLocked()` does), and a **new** extension once `POCKETDIAL_MAX_CLIENTS` = **32** extensions already have forwards. `target` gets no charset validation at this layer at all. Read [`GET /api/status`](#get-apistatus)'s `forwards[]` back to confirm.
+`target` gets no charset validation at this layer at all. Read [`GET /api/status`](#get-apistatus)'s `forwards[]` back to confirm.
 
-`200` also means accepted and staged, not yet persisted (#986). The forward table is copied to the NVS writer task, which writes it to flash after the request has been answered: a few milliseconds typically, longer if the write triggers a flash page garbage collection or the writer is starved by media load. The new forward is live in RAM at once. A power cut, panic or restart (OTA, reboot) inside that window brings the board back with the **previous** persisted table; nothing is flushed before a planned restart. The same applies to the `*72`/`*73` keypad codes, which share this path. A table too large for its 4000-byte slot is refused and logged, never truncated, and the `200` does not change. While a factory reset is running nothing is staged.
+`200` means accepted and staged, not yet persisted (#986). The forward table is copied to the NVS writer task, which writes it to flash after the request has been answered: a few milliseconds typically, longer if the write triggers a flash page garbage collection or the writer is starved by media load. The new forward is live in RAM at once. A power cut, panic or restart (OTA, reboot) inside that window brings the board back with the **previous** persisted table; nothing is flushed before a planned restart. The same applies to the `*72`/`*73` keypad codes, which share this path. A table too large for its 4000-byte slot is refused and logged, never truncated, and the `200` does not change. While a factory reset is running nothing is staged.
 
 #### Response Example (200 OK)
 ```json
@@ -1868,7 +1874,7 @@ Creates, updates, or deletes a ring/hunt group.
   * `400 Bad Request`: `{"error":"mode must be ringall|hunt"}`
   * `401`/`403`: gates 1-4 as in §0.1.
 
-`200` is an echo, not a confirmation (same contract as `/api/dnd`). Refused below the HTTP layer, still `200`: `extension=888` (the meet-me conference, rejected by `PbxFeatureConfig::setRingGroup()` but not by the HTTP layer), and a **new** group once `POCKETDIAL_MAX_CLIENTS` = **32** groups exist. The response echoes your raw `members` string verbatim, not the parsed list. Read [`GET /api/status`](#get-apistatus)'s `groups[]` to see what was actually stored (as a comma-joined string).
+`200` is an echo, not a confirmation. Refused below the HTTP layer, still `200`: `extension=888` (the meet-me conference, rejected by `PbxFeatureConfig::setRingGroup()` but not by the HTTP layer), and a **new** group once `POCKETDIAL_MAX_CLIENTS` = **32** groups exist. The response echoes your raw `members` string verbatim, not the parsed list. Read [`GET /api/status`](#get-apistatus)'s `groups[]` to see what was actually stored (as a comma-joined string).
 
 #### Response Example (200 OK)
 ```json

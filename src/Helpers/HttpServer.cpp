@@ -3407,13 +3407,14 @@ void HttpServer::sendApiKill(int sock, const std::string& body)
 	// extension matched anything, so an operator clearing a stuck phone is told
 	// it worked even when no client and no session bore that number — precisely
 	// the outcome defect (2) above produced on every call. Reporting 404
-	// needs RequestsHandler::forceDisconnect() to return whether it matched
-	// (the signal already exists inside it: the _clientPool number compare and
-	// the per-session `involved` flag), which is a change to another translation
+	// needs RequestsHandler::hangUp() to return whether it matched
+	// (the signal already exists inside it: the per-session `involved` flag), which is a change to another translation
 	// unit, so it is left for a follow-up rather than faked from this side.
 	if (RequestsHandler* handler = _handler.load(std::memory_order_acquire))
 	{
-		if (!handler->forceDisconnect(ext))
+		// Hang up only. Dropping the registration too left the phone refused, for 911 as well,
+		// until it next registered: up to an hour.
+		if (!handler->hangUp(ext))
 		{
 			// #714 (desmo): an admin kill never ends an emergency call.
 			sendResponse(sock, 409, "Conflict", "application/json",
@@ -3942,6 +3943,9 @@ void HttpServer::sendProvisioningResponse(int sock, const HttpRequest& req)
 	sendResponse(sock, 200, "OK", contentType, cfg);
 }
 
+static constexpr const char* kSwitchTableFull =
+	"{\"error\":\"no room for one more phone with this turned on, turn it off on another phone first\"}";
+
 void HttpServer::sendApiVoicemail(int sock, const std::string& body)
 {
 	std::string ext = getFormParam(body, "extension");
@@ -3979,7 +3983,11 @@ void HttpServer::sendApiVoicemail(int sock, const std::string& body)
 
 	if (RequestsHandler* handler = _handler.load(std::memory_order_acquire))
 	{
-		handler->setVoicemail(ext, enable);
+		if (!handler->setVoicemail(ext, enable))
+		{
+			sendResponse(sock, 409, "Conflict", "application/json", kSwitchTableFull);
+			return;
+		}
 	}
 
 	sendResponse(sock, 200, "OK", "application/json",
@@ -4020,7 +4028,11 @@ void HttpServer::sendApiDnd(int sock, const std::string& body)
 
 	if (RequestsHandler* handler = _handler.load(std::memory_order_acquire))
 	{
-		handler->setDnd(ext, enable);
+		if (!handler->setDnd(ext, enable))
+		{
+			sendResponse(sock, 409, "Conflict", "application/json", kSwitchTableFull);
+			return;
+		}
 	}
 
 	sendResponse(sock, 200, "OK", "application/json",
@@ -4089,6 +4101,11 @@ void HttpServer::sendApiForward(int sock, const std::string& body)
 		RequestsHandler* handler = _handler.load(std::memory_order_acquire);
 		if (handler && !handler->setNoAnswerSeconds(ext, seconds))
 		{
+			if (!pbx::isReservedExtension(ext))   // the value and the name were checked above
+			{
+				sendResponse(sock, 409, "Conflict", "application/json", kSwitchTableFull);
+				return;
+			}
 			sendResponse(sock, 400, "Bad Request", "application/json",
 			             "{\"error\":\"timeout refused for this extension\"}");
 			return;
@@ -4096,7 +4113,14 @@ void HttpServer::sendApiForward(int sock, const std::string& body)
 	}
 	else if (RequestsHandler* handler = _handler.load(std::memory_order_acquire))
 	{
-		handler->setForward(ext, trigger, target);
+		if (!handler->setForward(ext, trigger, target))
+		{
+			// Everything else setForward() refuses was answered above, except the other virtual numbers.
+			const bool isVirtual = pbx::isReservedExtension(ext);
+			sendResponse(sock, isVirtual ? 400 : 409, isVirtual ? "Bad Request" : "Conflict", "application/json",
+				isVirtual ? "{\"error\":\"cannot forward a virtual extension\"}" : kSwitchTableFull);
+			return;
+		}
 	}
 
 	sendResponse(sock, 200, "OK", "application/json",
@@ -5589,6 +5613,18 @@ void HttpServer::sendApiFactoryReset(int sock, const std::string& body)
 // Registrar admission mode, as the wire spells it. Kept next to the parser below
 // so the two stay in step; the JSON name is the operator-facing vocabulary from
 // docs/LEARN_MODE.md, not the enumerator spelling.
+// Phones that can register in Secure mode because their owner set a password on the phones page.
+static size_t phonesWithPassword()
+{
+	PhoneBook::Phone p{};
+	size_t n = 0;
+	for (std::size_t i = 0; PhoneBook::at(i, p); ++i)
+	{
+		if (p.needsPassword != 0 && SipSecretStore::hasSecret(p.ext)) ++n;
+	}
+	return n;
+}
+
 static const char* registrarModeName(RequestsHandler::RegistrarMode m)
 {
 	switch (m)
@@ -5678,7 +5714,7 @@ void HttpServer::sendApiRegistrarSet(int sock, const std::string& body)
 	// confirm=ERASE convention already used by /api/factory-reset.
 	if (mode == RequestsHandler::RegistrarMode::Secure)
 	{
-		size_t secured = 0;
+		size_t secured = phonesWithPassword();
 		for (const auto& d : handler->getAdoptedDevices())
 		{
 			if (d.state == RequestsHandler::DeviceState::Secured)
@@ -7292,18 +7328,18 @@ void HttpServer::sendApiConfigImport(int sock, const std::string& body)
 			{
 				if (!keep.count(std::get<0>(f)))
 				{
-					handler->setForward(std::get<0>(f), "always", "");
-					handler->setForward(std::get<0>(f), "busy", "");
-					handler->setForward(std::get<0>(f), "noanswer", "");
+					(void)handler->setForward(std::get<0>(f), "always", "");
+					(void)handler->setForward(std::get<0>(f), "busy", "");
+					(void)handler->setForward(std::get<0>(f), "noanswer", "");
 					handler->setNoAnswerSeconds(std::get<0>(f), 0);
 				}
 			}
 			for (const auto& f : pt->arrayOr("forwards"))
 			{
 				const std::string ext = f.stringOr("extension");
-				handler->setForward(ext, "always", f.stringOr("always"));
-				handler->setForward(ext, "busy", f.stringOr("busy"));
-				handler->setForward(ext, "noanswer", f.stringOr("noAnswer"));
+				(void)handler->setForward(ext, "always", f.stringOr("always"));
+				(void)handler->setForward(ext, "busy", f.stringOr("busy"));
+				(void)handler->setForward(ext, "noanswer", f.stringOr("noAnswer"));
 				// #1009: an export from before the field existed has none, so 0 (default).
 				handler->setNoAnswerSeconds(ext, f.intOr("noAnswerSeconds", 0));
 			}
@@ -7316,9 +7352,9 @@ void HttpServer::sendApiConfigImport(int sock, const std::string& body)
 			for (const auto& d : pt->arrayOr("dnd")) if (d.isString()) keep.insert(d.strVal);
 			for (const auto& ext : handler->getDndExtensions())
 			{
-				if (!keep.count(ext)) handler->setDnd(ext, false);
+				if (!keep.count(ext)) (void)handler->setDnd(ext, false);
 			}
-			for (const auto& ext : keep) handler->setDnd(ext, true);
+			for (const auto& ext : keep) (void)handler->setDnd(ext, true);
 		}
 		applied.push_back("dnd");
 
@@ -7328,9 +7364,9 @@ void HttpServer::sendApiConfigImport(int sock, const std::string& body)
 			for (const auto& v : pt->arrayOr("voicemail")) if (v.isString()) keep.insert(v.strVal);
 			for (const auto& ext : handler->getVoicemailExtensions())
 			{
-				if (!keep.count(ext)) handler->setVoicemail(ext, false);
+				if (!keep.count(ext)) (void)handler->setVoicemail(ext, false);
 			}
-			for (const auto& ext : keep) handler->setVoicemail(ext, true);
+			for (const auto& ext : keep) (void)handler->setVoicemail(ext, true);
 		}
 		applied.push_back("voicemail");
 
@@ -7668,7 +7704,7 @@ void HttpServer::sendApiConfigImport(int sock, const std::string& body)
 		// table whose Secured rows have all lost theirs (the file's secret list omits them,
 		// and a file with no bindings list cannot be checked against it) is no table to
 		// switch a whole board to digest on. Those rows are named either way.
-		size_t secured = 0, stranded = 0;
+		size_t secured = phonesWithPassword(), stranded = 0;   // the phones were restored above
 		for (const auto& d : handler->getAdoptedDevices())
 		{
 			if (d.state != RequestsHandler::DeviceState::Secured) continue;
@@ -8423,18 +8459,28 @@ std::string HttpServer::ownHttpHost() const
 	return _port == 80 ? ownAddress() : ownAddress() + ":" + std::to_string(_port);
 }
 
-std::string HttpServer::phoneParam(int sock, const std::string& body)
+std::string HttpServer::phoneParam(int sock, const std::string& body, bool adding)
 {
 	std::string ext = getFormParam(body, "extension");
 	const char* why = nullptr;
+	int code = 400;
 	if (ext.empty()) why = "{\"error\":\"missing extension parameter\"}";
 	else if (ext.size() > PhoneBook::kMaxExtBytes ||
 		!std::all_of(ext.begin(), ext.end(), [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '-' || c == '_'; }))
 		why = "{\"error\":\"an extension is 1 to 11 letters or digits\"}";
 	else if (pbx::isReservedOrPstnAor(ext) || pbx::isServiceName(ext) || pbx::isParkOrbitExt(ext) || pbx::isPageZoneExt(ext))
+	{
+		code = 409;
 		why = "{\"error\":\"that number is not free for a phone\"}";
+	}
+	else if (RequestsHandler* handler = _handler.load(std::memory_order_acquire);
+		adding && handler != nullptr && handler->isRingGroup(ext))
+	{
+		code = 409;
+		why = "{\"error\":\"that number is a ring group, pick another one\"}";
+	}
 	if (why == nullptr) return ext;
-	sendResponse(sock, 400, "Bad Request", "application/json", why);
+	sendResponse(sock, code, code == 409 ? "Conflict" : "Bad Request", "application/json", why);
 	return {};
 }
 
@@ -8446,7 +8492,7 @@ static const char* phoneBookError(PhoneBook::Status status, int& code)
 	{
 		case PhoneBook::Status::Ok:           return nullptr;
 		case PhoneBook::Status::BadExtension: return "{\"error\":\"an extension is 1 to 11 letters or digits\"}";
-		case PhoneBook::Status::BadName:      return "{\"error\":\"a name is 1 to 32 characters\"}";
+		case PhoneBook::Status::BadName:      return "{\"error\":\"That name has a sign that cannot be used.\"}";
 		case PhoneBook::Status::BadColor:     return "{\"error\":\"color must be 0 to 5\"}";
 		case PhoneBook::Status::Full:         code = 409; return "{\"error\":\"the list of phones is full\"}";
 		case PhoneBook::Status::NotSaved:     break;
@@ -8492,13 +8538,20 @@ void HttpServer::sendApiPhones(int sock)
 
 void HttpServer::sendApiPhonePut(int sock, const std::string& body)
 {
-	const std::string ext = phoneParam(sock, body);
+	const std::string ext = phoneParam(sock, body, true);
 	if (ext.empty()) return;
 	const std::string color = getFormParam(body, "color");
 	const std::uint8_t index = color.size() == 1 && color[0] >= '0' && color[0] <= '9'
 		? static_cast<std::uint8_t>(color[0] - '0') : PhoneBook::kColors;
+	const std::string name = getFormParam(body, "name");
+	if (name.empty() || name.size() > PhoneBook::kMaxNameBytes)
+	{
+		sendResponse(sock, 400, "Bad Request", "application/json",
+			name.empty() ? "{\"error\":\"Type a name first.\"}" : "{\"error\":\"That name is too long.\"}");
+		return;
+	}
 	int code = 200;
-	if (const char* error = phoneBookError(PhoneBook::put(ext, getFormParam(body, "name"), index), code))
+	if (const char* error = phoneBookError(PhoneBook::put(ext, name, index), code))
 	{
 		sendResponse(sock, code, "Not Saved", "application/json", error);
 		return;
@@ -8508,7 +8561,7 @@ void HttpServer::sendApiPhonePut(int sock, const std::string& body)
 
 void HttpServer::sendApiPhoneOutside(int sock, const std::string& body)
 {
-	const std::string ext = phoneParam(sock, body);
+	const std::string ext = phoneParam(sock, body, true);
 	if (ext.empty()) return;
 	const std::string on = getFormParam(body, "on");
 	if (on != "0" && on != "1")
@@ -8527,7 +8580,7 @@ void HttpServer::sendApiPhoneOutside(int sock, const std::string& body)
 
 void HttpServer::sendApiPhoneRemove(int sock, const std::string& body)
 {
-	const std::string ext = phoneParam(sock, body);
+	const std::string ext = phoneParam(sock, body, false);
 	if (ext.empty()) return;
 	// The registration goes first: it is the one step that can be refused, and nothing has changed yet.
 	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
@@ -8540,15 +8593,17 @@ void HttpServer::sendApiPhoneRemove(int sock, const std::string& body)
 	const bool forgotten = PhoneBook::remove(ext) == PhoneBook::Status::Ok;
 	// Only once the list no longer asks for the password: the other way round would lock the phone out.
 	const bool secretGone = forgotten && (!SipSecretStore::hasSecret(ext) || SipSecretStore::clearSecret(ext));
+	bool saved = true;
 	if (handler != nullptr && forgotten)
 	{
+		saved = handler->forgetExtensionMemberships(ext);
 		handler->forgetExtensionDevices(ext);
-		handler->setVoicemail(ext, false);
-		for (const char* trigger : {"always", "busy", "noanswer"}) handler->setForward(ext, trigger, "");
+		(void)handler->setVoicemail(ext, false);
+		for (const char* trigger : {"always", "busy", "noanswer"}) (void)handler->setForward(ext, trigger, "");
 		(void)handler->setNoAnswerSeconds(ext, 0);   // refused only when there was nothing to clear
-		handler->setDnd(ext, false);
+		(void)handler->setDnd(ext, false);
 	}
-	if (!forgotten || !secretGone)
+	if (!forgotten || !secretGone || !saved)
 	{
 		sendResponse(sock, 500, "Internal Server Error", "application/json",
 			"{\"error\":\"the phone could not be removed completely, try again\"}");
@@ -8559,9 +8614,9 @@ void HttpServer::sendApiPhoneRemove(int sock, const std::string& body)
 
 void HttpServer::sendApiPhonePassword(int sock, const std::string& body)
 {
-	const std::string ext = phoneParam(sock, body);
-	if (ext.empty()) return;
 	const std::string password = getFormParam(body, "password");
+	const std::string ext = phoneParam(sock, body, !password.empty());
+	if (ext.empty()) return;
 	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
 	int code = 200;
 	if (password.empty())
@@ -8607,7 +8662,12 @@ void HttpServer::sendApiPhonePassword(int sock, const std::string& body)
 	SetupLink::drop(ext);
 	if (const char* error = phoneBookError(PhoneBook::setNeedsPassword(ext, true), code))
 	{
-		if (!hadSecret) (void)SipSecretStore::clearSecret(ext);   // already answering with the error
+		if (hadSecret || !SipSecretStore::clearSecret(ext))   // the old one is gone, so say so
+		{
+			sendResponse(sock, 500, "Internal Server Error", "application/json",
+				"{\"error\":\"the new password was saved, but asking for it could not be turned on, try again\"}");
+			return;
+		}
 		sendResponse(sock, code, "Not Saved", "application/json", error);
 		return;
 	}
@@ -8616,7 +8676,7 @@ void HttpServer::sendApiPhonePassword(int sock, const std::string& body)
 
 void HttpServer::sendApiPhoneRing(int sock, const std::string& body)
 {
-	const std::string ext = phoneParam(sock, body);
+	const std::string ext = phoneParam(sock, body, false);
 	if (ext.empty()) return;
 	RequestsHandler* handler = _handler.load(std::memory_order_acquire);
 	if (handler == nullptr)
@@ -8677,7 +8737,7 @@ void HttpServer::sendApiPhoneRingStatus(int sock)
 
 void HttpServer::sendApiPhoneCode(int sock, const std::string& body)
 {
-	const std::string ext = phoneParam(sock, body);
+	const std::string ext = phoneParam(sock, body, true);
 	if (ext.empty()) return;
 	const std::string token = SetupLink::make(ext, std::chrono::steady_clock::now());
 	if (token.empty())

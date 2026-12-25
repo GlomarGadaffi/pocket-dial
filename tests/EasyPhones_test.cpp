@@ -2,9 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -119,6 +121,18 @@ namespace
 		int post(const std::string& path, const std::string& body) { return status(http("POST", path, body)); }
 		std::string get(const std::string& path) { return bodyOf(http("GET", path)); }
 
+		std::string importFile(const std::string& blob, const std::string& password)
+		{
+			std::string enc;
+			for (const unsigned char c : blob)
+			{
+				char hex[4];
+				std::snprintf(hex, sizeof(hex), "%%%02X", c);
+				enc += hex;
+			}
+			return http("POST", "/api/config/import", "confirm=REPLACE" + (password.empty() ? "" : "&password=" + password) + "&blob=" + enc);
+		}
+
 		void login()
 		{
 			const std::string r = http("POST", "/api/admin/login", "username=admin&password=admin");
@@ -204,6 +218,29 @@ namespace
 				between(to, "\r\nTo:", "\r\n").insert(0, "To:") + ";tag=phone\r\n" + headerLine(to, "Call-ID:") + "\r\nCSeq: " + cseq + "\r\n" +
 				(body.empty() ? "" : "Content-Type: application/sdp\r\n") +
 				"Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body, kPhoneIp);
+		}
+
+		// A call from 101 to 102 that 102 has answered. Returns the To of the answer, tag included.
+		std::string connectCall()
+		{
+			sip(request("INVITE", "101", "102", 1, offer(kPhoneIp, "0\r\n")), kPhoneIp);
+			const std::string invite = first("INVITE sip:102@");
+			EXPECT_FALSE(invite.empty()) << dump();
+			const std::string body = offer(kOtherIp, "0\r\n");
+			const std::string to = between(invite, "\r\nTo: ", "\r\n") + ";tag=callee";
+			sip("SIP/2.0 200 OK\r\n" + headerLine(invite, "Via:") + "\r\n" + headerLine(invite, "From:") + "\r\nTo: " + to + "\r\n" +
+				headerLine(invite, "Call-ID:") + "\r\n" + headerLine(invite, "CSeq:") + "\r\nContact: <sip:102@192.168.60.12:5060>\r\n"
+				"Content-Type: application/sdp\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body, kOtherIp);
+			EXPECT_EQ(count("SIP/2.0 200"), 1u) << dump();
+			tick();
+			EXPECT_NE(get("/api/status").find("\"state\":\"Connected\""), std::string::npos);
+			return to;
+		}
+		bool isConnected(const std::string& ext)
+		{
+			tick();
+			for (const auto& c : handler->getActiveClients()) if (c.first == ext) return true;
+			return false;
 		}
 
 		void dial911(const char* ext)
@@ -318,6 +355,31 @@ TEST_F(EasyPhones, APasswordThatCouldNotBeSwitchedOnIsNotLeftBehind)
 	EXPECT_FALSE(PhoneBook::needsPassword("101"));
 }
 
+TEST_F(EasyPhones, AChangedPasswordThatCouldNotBeSwitchedOnIsAdmitted)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_TRUE(SipSecretStore::setSecret("101", "the old password"));   // stored, but not asked for
+	PhoneBook::failNextSaveForTest();
+	const std::string r = http("POST", "/api/phones/password", "extension=101&password=correct+horse");
+	EXPECT_EQ(status(r), 500);
+	EXPECT_EQ(bodyOf(r), "{\"error\":\"the new password was saved, but asking for it could not be turned on, try again\"}");
+	EXPECT_EQ(SipSecretStore::getHa1("101").value_or(""), SipDigest::computeHa1("101", "pocketdial", "correct horse"));
+}
+
+TEST_F(EasyPhones, PasswordsSetHereAreEnoughToSwitchToSecure)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/phones", "extension=101&name=Kitchen&color=1"), 200);
+	EXPECT_EQ(post("/api/registrar", "mode=secure"), 409) << "nobody could register";
+	ASSERT_EQ(post("/api/phones/password", "extension=101&password=correct+horse"), 200);
+	EXPECT_EQ(post("/api/registrar", "mode=secure"), 200);
+	EXPECT_EQ(handler->getRegistrarMode(), RequestsHandler::RegistrarMode::Secure);
+	sip(request("REGISTER", "101", "101", 1), kPhoneIp);
+	const std::string nonce = between(first("SIP/2.0 401"), "nonce=\"", "\"");
+	sip(request("REGISTER", "101", "101", 2, "", "correct horse", nonce), kPhoneIp);
+	EXPECT_EQ(count("SIP/2.0 200"), 1u) << dump();
+}
+
 TEST_F(EasyPhones, ProvisioningTellsAPhoneWithAPasswordToSendOne)
 {
 	handler->adoptDeviceForTest("0200000000a1", "101");
@@ -354,6 +416,9 @@ TEST_F(EasyPhones, NamesAndColorsAreListedAsJson)
 	EXPECT_EQ(post("/api/phones", "extension=101&name=A&color=6"), 400);
 	EXPECT_EQ(post("/api/phones", "extension=101&name=A&color="), 400);
 	EXPECT_EQ(post("/api/phones/outside", "extension=101&on=yes"), 400);
+	EXPECT_EQ(bodyOf(http("POST", "/api/phones", "extension=101&color=3&name=" + std::string(33, 'a'))), "{\"error\":\"That name is too long.\"}");
+	EXPECT_EQ(bodyOf(http("POST", "/api/phones", "extension=101&color=3&name=")), "{\"error\":\"Type a name first.\"}");
+	EXPECT_EQ(bodyOf(http("POST", "/api/phones", "extension=101&color=3&name=a%0Ab")), "{\"error\":\"That name has a sign that cannot be used.\"}");
 }
 
 TEST_F(EasyPhones, AFullListOfLongNamesFitsTheAnswer)
@@ -371,12 +436,28 @@ TEST_F(EasyPhones, AFullListOfLongNamesFitsTheAnswer)
 TEST_F(EasyPhones, ANumberTheBoxUsesItselfCannotBeAPhone)
 {
 	ASSERT_NO_FATAL_FAILURE(login());
-	for (const char* ext : {"911", "933", "9911", "777", "999", "888", "700", "980", "pbx", "moh", "18005551234", "%2B1800", "a+b", "123456789012", ""})
-	{
+	const auto check = [this](const char* ext, int want) {
 		for (const char* path : {"/api/phones", "/api/phones/remove", "/api/phones/password", "/api/phones/outside", "/api/phones/ring", "/api/phones/code"})
-			EXPECT_EQ(post(path, std::string("name=A&color=1&on=1&password=correct+horse&extension=") + ext), 400) << path << " " << ext;
+			EXPECT_EQ(post(path, std::string("name=A&color=1&on=1&password=correct+horse&extension=") + ext), want) << path << " " << ext;
+	};
+	for (const char* taken : {"911", "933", "9911", "777", "999", "997", "888", "555", "440", "796", "700", "980", "pbx", "moh", "18005551234"})
+		check(taken, 409);
+	for (const char* malformed : {"%2B1800", "a+b", "123456789012", ""}) check(malformed, 400);
+	EXPECT_EQ(get("/api/phones"), "{\"phones\":[]}");
+}
+
+TEST_F(EasyPhones, ARingGroupsNumberCannotBecomeAPhone)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/group", "extension=600&members=101,102"), 200);
+	for (const char* path : {"/api/phones", "/api/phones/password", "/api/phones/outside", "/api/phones/code"})
+	{
+		const std::string r = http("POST", path, "extension=600&name=A&color=1&on=0&password=correct+horse");
+		EXPECT_EQ(status(r), 409) << path;
+		EXPECT_EQ(bodyOf(r), "{\"error\":\"that number is a ring group, pick another one\"}") << path;
 	}
 	EXPECT_EQ(get("/api/phones"), "{\"phones\":[]}");
+	EXPECT_FALSE(SipSecretStore::hasSecret("600"));
 }
 
 TEST_F(EasyPhones, RemovingAPhoneForgetsEverythingAboutIt)
@@ -405,6 +486,100 @@ TEST_F(EasyPhones, RemovingAPhoneForgetsEverythingAboutIt)
 	ASSERT_EQ(rows.size(), 1u);
 	EXPECT_EQ(rows[0].extension, "102");
 	EXPECT_EQ(post("/api/phones/ring", "extension=101"), 409) << "its registration is gone too";
+}
+
+TEST_F(EasyPhones, ARemovedPhoneIsOffThe911AlertListAndOutOfTheRingGroups)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	handler->setE911Config("101,102", "5550100", "Dock 4");
+	ASSERT_EQ(post("/api/group", "extension=600&members=101,102&mode=hunt"), 200);
+	ASSERT_EQ(post("/api/group", "extension=601&members=101"), 200);
+	ASSERT_EQ(post("/api/group", "extension=602&members=1011,103"), 200);
+
+	ASSERT_EQ(post("/api/phones/remove", "extension=101"), 200);
+	EXPECT_EQ(handler->getE911Config(), std::make_tuple(std::string("102"), std::string("5550100"), std::string("Dock 4")));
+	EXPECT_TRUE(handler->isE911Configured());
+	auto groups = handler->getRingGroups();
+	std::sort(groups.begin(), groups.end());
+	ASSERT_EQ(groups.size(), 2u) << "a group with nobody left in it is gone";
+	EXPECT_EQ(groups[0], std::make_tuple(std::string("600"), std::string("hunt"), std::string("102")));
+	EXPECT_EQ(groups[1], std::make_tuple(std::string("602"), std::string("ringall"), std::string("1011,103")));
+
+	ASSERT_EQ(post("/api/phones/remove", "extension=102"), 200);
+	EXPECT_EQ(std::get<0>(handler->getE911Config()), "");
+	EXPECT_FALSE(handler->isE911Configured()) << "nobody is left to alert";
+	EXPECT_EQ(handler->getRingGroups().size(), 1u);
+}
+
+TEST_F(EasyPhones, HangingUpAPhoneLeavesItConnectedAndAbleToDial911)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_NO_FATAL_FAILURE(doRegister("101"));
+	ASSERT_NO_FATAL_FAILURE(doRegister("102"));
+	(void)connectCall();
+	sent.clear();
+	EXPECT_EQ(post("/api/kill", "extension=101"), 200);
+	tick();
+	EXPECT_EQ(count("BYE sip:101@"), 1u) << dump();
+	EXPECT_EQ(count("BYE sip:102@"), 1u) << dump();
+	EXPECT_TRUE(handler->getActiveSessions().empty());
+	EXPECT_TRUE(isConnected("101"));
+	EXPECT_TRUE(isConnected("102"));
+
+	dial911("101");
+	EXPECT_EQ(count("SIP/2.0 403"), 0u) << dump();
+	EXPECT_EQ(anchorDialed(), "911") << dump();
+	ASSERT_TRUE(handler->hasLiveEmergencyCall());
+	const std::string r = http("POST", "/api/kill", "extension=101");
+	EXPECT_EQ(status(r), 409);
+	EXPECT_EQ(bodyOf(r), "{\"error\":\"extension is on an emergency call\"}");
+	EXPECT_TRUE(handler->hasLiveEmergencyCall());
+	EXPECT_TRUE(isConnected("101"));
+}
+
+TEST_F(EasyPhones, ACallOnHoldSaysSo)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_NO_FATAL_FAILURE(doRegister("101"));
+	ASSERT_NO_FATAL_FAILURE(doRegister("102"));
+	const std::string to = connectCall();
+	std::string hold = request("INVITE", "101", "102", 2, offer(kPhoneIp, "0\r\na=sendonly\r\n"));
+	const std::string bare = "To: <sip:102@server>";
+	hold.replace(hold.find(bare), bare.size(), "To: " + to);
+	sip(hold, kPhoneIp);
+	tick();
+	const std::string s = get("/api/status");
+	EXPECT_EQ(between(s, "\"sessions\":[", "]").find("Unknown"), std::string::npos) << s;
+	EXPECT_NE(between(s, "\"sessions\":[", "]").find("\"state\":\"Held\""), std::string::npos) << s << dump();
+}
+
+TEST_F(EasyPhones, ASwitchThatDidNotFitIsRefusedNotSwallowed)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	for (int i = 0; i < POCKETDIAL_MAX_CLIENTS; ++i)
+	{
+		const std::string ext = "extension=" + std::to_string(200 + i);
+		ASSERT_EQ(post("/api/dnd", ext + "&on=1"), 200);
+		ASSERT_EQ(post("/api/voicemail", ext + "&on=1"), 200);
+		ASSERT_EQ(post("/api/forward", ext + "&trigger=busy&target=102"), 200);
+	}
+	const std::string full = "{\"error\":\"no room for one more phone with this turned on, turn it off on another phone first\"}";
+	for (const auto& [path, body] : {std::pair<const char*, const char*>{"/api/dnd", "extension=101&on=1"},
+		{"/api/voicemail", "extension=101&on=1"}, {"/api/forward", "extension=101&trigger=always&target=102"},
+		{"/api/forward", "extension=101&trigger=timeout&target=30"}})
+	{
+		const std::string r = http("POST", path, body);
+		EXPECT_EQ(status(r), 409) << path << " " << body;
+		EXPECT_EQ(bodyOf(r), full) << path << " " << body;
+	}
+	// Changing or clearing one that is there, and clearing one that is not, still work.
+	for (const auto& [path, body] : {std::pair<const char*, const char*>{"/api/dnd", "extension=200&on=1"}, {"/api/dnd", "extension=101&on=0"},
+		{"/api/voicemail", "extension=200&on=1"}, {"/api/voicemail", "extension=101&on=0"},
+		{"/api/forward", "extension=200&trigger=always&target=103"}, {"/api/forward", "extension=101&trigger=always&target="}})
+		EXPECT_EQ(post(path, body), 200) << path << " " << body;
+	EXPECT_EQ(handler->getDndExtensions().size(), static_cast<size_t>(POCKETDIAL_MAX_CLIENTS));
+	EXPECT_EQ(handler->getVoicemailExtensions().size(), static_cast<size_t>(POCKETDIAL_MAX_CLIENTS));
+	EXPECT_EQ(handler->getForwards().size(), static_cast<size_t>(POCKETDIAL_MAX_CLIENTS));
 }
 
 TEST_F(EasyPhones, APhoneOnA911CallCannotBeRemovedOrRung)
@@ -595,6 +770,13 @@ TEST_F(EasyPhones, ASetupLinkGivesABrowserAPageAndLinphoneItsSettings)
 	EXPECT_NE(page.find("https://apps.apple.com/app/linphone/id360065638"), std::string::npos);
 	EXPECT_NE(page.find("https://play.google.com/store/apps/details?id=org.linphone"), std::string::npos);
 	EXPECT_EQ(page.find("<script"), std::string::npos);
+	for (const char* words : {
+		"<p>This makes this phone <b>Kitchen &lt;b&gt;</b>. Other phones dial <b>101</b> to reach it.</p>",
+		"<p>Already have it? Go to step 2. If the store won't open, you are on the box's own Wi-Fi, which has no internet. "
+		"Use your normal Wi-Fi or cell data to get the app, then join the box's Wi-Fi again and scan the code again.</p>",
+		"<p>Be on the same Wi-Fi as the box.</p>",
+		"<p>Nothing happened? Check that the Linphone app is installed, then tap the button again.</p>"})
+		EXPECT_NE(page.find(words), std::string::npos) << words;
 
 	const std::string xml = http("GET", path + ".xml");
 	EXPECT_EQ(status(xml), 200);
@@ -626,7 +808,8 @@ TEST_F(EasyPhones, ADeadSetupLinkSaysSoInPlainWords)
 	{
 		const std::string r = http("GET", dead);
 		EXPECT_EQ(status(r), 404) << dead;
-		EXPECT_NE(r.find("<h1>This code has run out</h1>"), std::string::npos) << dead;
+		EXPECT_NE(r.find("<h1>This code has run out</h1><p>This code is too old. On the Pocket-Dial page, tap the phone, "
+			"show its setup code, and scan the new one.</p>"), std::string::npos) << dead;
 	}
 }
 
@@ -724,16 +907,6 @@ TEST_F(EasyPhones, ABackupBringsPhonesBackAndAsksOnlyForPasswordsItAlsoBroughtBa
 	EXPECT_NE(plain.find("\"phones\":[[\"101\",\"Mom's \\\"den\\\"\",3,1,1],[\"102\",\"Garage\",5,0,0]],"), std::string::npos) << plain;
 	const std::string sealed = bodyOf(http("POST", "/api/config/export", "password=exportpass123"));
 	ASSERT_NE(sealed.find("\"secretsEnc\""), std::string::npos) << sealed;
-	const auto import = [this](const std::string& blob, const std::string& password) {
-		std::string enc;
-		for (const unsigned char c : blob)
-		{
-			char hex[4];
-			std::snprintf(hex, sizeof(hex), "%%%02X", c);
-			enc += hex;
-		}
-		return http("POST", "/api/config/import", "confirm=REPLACE" + (password.empty() ? "" : "&password=" + password) + "&blob=" + enc);
-	};
 	const auto wipe = [] {
 		ASSERT_TRUE(PhoneBook::clear());
 		ASSERT_TRUE(SipSecretStore::clearAll());
@@ -741,7 +914,7 @@ TEST_F(EasyPhones, ABackupBringsPhonesBackAndAsksOnlyForPasswordsItAlsoBroughtBa
 	};
 
 	wipe();
-	std::string r = import(plain, "");
+	std::string r = importFile(plain, "");
 	ASSERT_EQ(status(r), 200) << r;
 	EXPECT_NE(r.find("phones (2)"), std::string::npos) << r;
 	EXPECT_EQ(get("/api/phones"),
@@ -750,7 +923,7 @@ TEST_F(EasyPhones, ABackupBringsPhonesBackAndAsksOnlyForPasswordsItAlsoBroughtBa
 		<< "a readable file carries no password, so none may be asked for";
 
 	wipe();
-	r = import(sealed, "exportpass123");
+	r = importFile(sealed, "exportpass123");
 	ASSERT_EQ(status(r), 200) << r;
 	EXPECT_TRUE(SipSecretStore::hasSecret("101"));
 	EXPECT_TRUE(PhoneBook::needsPassword("101"));
@@ -758,4 +931,18 @@ TEST_F(EasyPhones, ABackupBringsPhonesBackAndAsksOnlyForPasswordsItAlsoBroughtBa
 	EXPECT_FALSE(PhoneBook::ringsOutside("102"));
 	PhoneBook::Phone p{};
 	EXPECT_FALSE(PhoneBook::find("300", p));
+}
+
+TEST_F(EasyPhones, ABackupMadeInSecureModeComesBackSecureWhenItsPhonesHavePasswords)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	ASSERT_EQ(post("/api/phones/password", "extension=101&password=correct+horse"), 200);
+	ASSERT_EQ(post("/api/registrar", "mode=secure"), 200);
+	const std::string sealed = bodyOf(http("POST", "/api/config/export", "password=exportpass123"));
+	ASSERT_TRUE(PhoneBook::clear());
+	ASSERT_TRUE(SipSecretStore::clearAll());
+	handler->setRegistrarMode(RequestsHandler::RegistrarMode::Learn);
+	const std::string r = importFile(sealed, "exportpass123");
+	ASSERT_EQ(status(r), 200) << r;
+	EXPECT_EQ(handler->getRegistrarMode(), RequestsHandler::RegistrarMode::Secure) << r;
 }

@@ -10328,6 +10328,7 @@ static const char* sessionStateToString(Session::State s)
 		case Session::State::Unavailable: return "Unavailable";
 		case Session::State::Cancel:      return "Cancel";
 		case Session::State::Bye:         return "Bye";
+		case Session::State::Held:        return "Held";
 		default:                          return "Unknown";
 	}
 }
@@ -10344,12 +10345,16 @@ std::vector<std::tuple<std::string, std::string, std::string, int>> RequestsHand
 	return _snapshot.sessions;
 }
 
-bool RequestsHandler::forceDisconnect(const std::string& extension)
+bool RequestsHandler::forceDisconnect(const std::string& extension) { return endCallsOf(extension, true); }
+
+bool RequestsHandler::hangUp(const std::string& extension) { return endCallsOf(extension, false); }
+
+bool RequestsHandler::endCallsOf(const std::string& extension, bool release)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
 	{
 		std::unique_lock<pd::TimedMutex> lock(_mutex);
-		queueLog("Admin: force-disconnecting extension " + extension);
+		queueLog((release ? "Admin: force-disconnecting extension " : "Admin: hanging up extension ") + extension);
 		// Issue #228: tear down every dialog this extension is on the way every
 		// other server-initiated teardown does — BYE the phones, THEN endCall().
 		//
@@ -10393,7 +10398,7 @@ bool RequestsHandler::forceDisconnect(const std::string& extension)
 			auto it = _sessions.find(callID);
 			if (it != _sessions.end() && pairHasEmergency(it->second))
 			{
-				queueLog("Admin: refused to force-disconnect extension " + extension +
+				queueLog("Admin: refused to end the calls of extension " + extension +
 				         ": it is on an emergency call", true);
 				localLogs = std::move(_logQueue);
 				_logQueue.clear();
@@ -10402,7 +10407,7 @@ bool RequestsHandler::forceDisconnect(const std::string& extension)
 				return false;
 			}
 		}
-		const std::string killReason = "extension " + extension + " was force-disconnected by admin";
+		const std::string killReason = "extension " + extension + " was " + (release ? "force-disconnected" : "hung up") + " by admin";
 		for (const auto& callID : involved)
 		{
 			auto it = _sessions.find(callID);
@@ -10475,7 +10480,7 @@ bool RequestsHandler::forceDisconnect(const std::string& extension)
 		// the number too.
 		for (auto& client : _clientPool)
 		{
-			if (client->getNumber() == extension)
+			if (release && client->getNumber() == extension)
 			{
 				client->release();
 				break;
@@ -10857,17 +10862,19 @@ RequestsHandler::AutoAssignState RequestsHandler::autoAssignState()
 	return s;
 }
 
-void RequestsHandler::setDnd(const std::string& extension, bool on)
+bool RequestsHandler::setDnd(const std::string& extension, bool on)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
+	bool stored = false;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
-		_cfg.setDndLocked(extension, on);
+		stored = _cfg.setDndLocked(extension, on);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
 
 	printLogs(localLogs);
+	return stored;
 }
 
 std::vector<std::string> RequestsHandler::getDndExtensions()
@@ -10876,17 +10883,19 @@ std::vector<std::string> RequestsHandler::getDndExtensions()
 	return _snapshot.dnd;
 }
 
-void RequestsHandler::setVoicemail(const std::string& extension, bool on)
+bool RequestsHandler::setVoicemail(const std::string& extension, bool on)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
+	bool stored = false;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
-		_cfg.setVoicemailEnabledLocked(extension, on);
+		stored = _cfg.setVoicemailEnabledLocked(extension, on);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
 
 	printLogs(localLogs);
+	return stored;
 }
 
 std::vector<std::string> RequestsHandler::getVoicemailExtensions()
@@ -10897,17 +10906,19 @@ std::vector<std::string> RequestsHandler::getVoicemailExtensions()
 
 // ── Call forwarding (CFU/CFB/CFNA) ───────────────────────────────────────────
 
-void RequestsHandler::setForward(const std::string& extension, const std::string& trigger, const std::string& target)
+bool RequestsHandler::setForward(const std::string& extension, const std::string& trigger, const std::string& target)
 {
 	std::vector<std::pair<bool, std::string>> localLogs;
+	bool stored = false;
 	{
 		std::lock_guard<pd::TimedMutex> lock(_mutex);
-		_cfg.setForwardLocked(extension, trigger, target);
+		stored = _cfg.setForwardLocked(extension, trigger, target);
 		localLogs = std::move(_logQueue);
 		_logQueue.clear();
 	}
 
 	printLogs(localLogs);
+	return stored;
 }
 
 bool RequestsHandler::setNoAnswerSeconds(const std::string& extension, int seconds)
@@ -11354,6 +11365,27 @@ void RequestsHandler::forgetExtensionDevices(const std::string& extension)
 		_logQueue.clear();
 	}
 	printLogs(localLogs);
+}
+
+bool RequestsHandler::forgetExtensionMemberships(const std::string& extension)
+{
+	std::vector<std::pair<bool, std::string>> localLogs;
+	bool ok = false;
+	{
+		std::lock_guard<pd::TimedMutex> lock(_mutex);
+		ok = _cfg.forgetExtensionLocked(extension);
+		refreshE911ConfiguredLocked();
+		localLogs = std::move(_logQueue);
+		_logQueue.clear();
+	}
+	printLogs(localLogs);
+	return ok;
+}
+
+bool RequestsHandler::isRingGroup(const std::string& extension)
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	return _cfg.findRingGroup(extension) != nullptr;
 }
 
 bool RequestsHandler::provesPassword(std::string_view extension) const

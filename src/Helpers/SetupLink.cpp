@@ -166,17 +166,17 @@ std::size_t writeSettings(char* buf, std::size_t cap, const Page& p)
 std::size_t writePage(char* buf, std::size_t cap, const Page& p)
 {
 	Writer w{buf, cap};
-	w.raw(kHead).raw("<h1>").text(p.name.empty() ? p.ext : p.name).raw("</h1><p>Make this cell phone extension <b>")
-		.text(p.ext).raw("</b>. It takes two steps.</p>"
+	w.raw(kHead).raw("<h1>").text(p.name.empty() ? p.ext : p.name).raw("</h1><p>This makes this phone <b>")
+		.text(p.name.empty() ? p.ext : p.name).raw("</b>. Other phones dial <b>").text(p.ext).raw("</b> to reach it.</p>"
 		"<h2>1. Get the free Linphone app</h2>"
-		"<p>This needs the internet. If you are on the box's own Wi-Fi, switch to your normal one to get the app, "
-		"then come back.</p>"
+		"<p>Already have it? Go to step 2. If the store won't open, you are on the box's own Wi-Fi, which has no internet. "
+		"Use your normal Wi-Fi or cell data to get the app, then join the box's Wi-Fi again and scan the code again.</p>"
 		"<a class=\"go get\" href=\"https://apps.apple.com/app/linphone/id360065638\">iPhone</a>"
 		"<a class=\"go get\" href=\"https://play.google.com/store/apps/details?id=org.linphone\">Android</a>"
-		"<h2>2. Set it up</h2><p>Be on the same network as the box.</p>"
+		"<h2>2. Set it up</h2><p>Be on the same Wi-Fi as the box.</p>"
 		"<a class=\"go\" href=\"linphone-config:http://").text(p.httpHost).raw("/p/").text(p.token)
 		.raw(".xml\">Set up this phone</a>"
-		"<p>Nothing happened? Open Linphone, choose to scan a QR code, and scan the same code again.</p>"
+		"<p>Nothing happened? Check that the Linphone app is installed, then tap the button again.</p>"
 		"<p>This page works for 15 minutes.</p>").raw(kTail);
 	return w.done();
 }
@@ -188,7 +188,7 @@ std::string_view gonePage()
 		"body{margin:0;padding:24px 16px;background:#cfe3ef;color:#152238;font:18px/1.5 system-ui,sans-serif}"
 		"main{max-width:440px;margin:0 auto;background:#fff;border-radius:28px;padding:28px 24px}"
 		"h1{font-size:30px;line-height:1.15;margin:0 0 8px}</style></head><body><main>"
-		"<h1>This code has run out</h1><p>A code works for 15 minutes. Open the phone's page on the box, "
-		"show a new code and scan that one.</p></main></body></html>";
+		"<h1>This code has run out</h1><p>This code is too old. On the Pocket-Dial page, tap the phone, "
+		"show its setup code, and scan the new one.</p></main></body></html>";
 }
 }
