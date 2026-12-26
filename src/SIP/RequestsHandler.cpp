@@ -15154,6 +15154,16 @@ RequestsHandler::EmergencyRoute RequestsHandler::emergencyRoute()
 	return emergencyRouteLocked();
 }
 
+RequestsHandler::AnchorLink RequestsHandler::anchorLink()
+{
+	std::lock_guard<pd::TimedMutex> lock(_mutex);
+	AnchorLink link;
+	if (_anchorClient == nullptr) return link;
+	link.up = _anchorClient->controlLinkUp();
+	link.loginRefused = _anchorClient->loginRefused();
+	return link;
+}
+
 RequestsHandler::EmergencyRoute RequestsHandler::emergencyRouteLocked() const
 {
 	// Only the 3CX anchor carries 911/933. A SIP trunk never does (desmo, 2026-10-08).

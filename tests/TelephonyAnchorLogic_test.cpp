@@ -1232,4 +1232,74 @@ TEST(InboundCallerForRing, ALabelTheEventCarriedIsUsedAsIsInOrOutOfTheWindow)
 	EXPECT_EQ(lookups, 0);
 }
 
+// One failed sign-in at boot must not leave the board without 3CX until someone restarts it.
+namespace
+{
+	constexpr std::int64_t kSec = 1000 * 1000;
+}
+
+TEST(AnchorStartRetry, AFailedStartIsTriedAgainOnceAfterItsWait)
+{
+	telephony::StartRetry r;
+	EXPECT_FALSE(r.takeDue(500 * kSec)) << "nothing has failed yet";
+	r.noteFailed(5 * kSec, false);
+	EXPECT_FALSE(r.takeDue(15 * kSec - 1)) << "too early";
+	EXPECT_TRUE(r.takeDue(15 * kSec));
+	EXPECT_FALSE(r.takeDue(16 * kSec)) << "one retry per failure";
+}
+
+TEST(AnchorStartRetry, TheWaitDoublesToAMinuteAndStaysThere)
+{
+	telephony::StartRetry r;
+	std::int64_t now = 0;
+	for (const std::int64_t wait : {10, 20, 40, 60, 60, 60})
+	{
+		r.cancel();   // a retry is a stop() and then a start()
+		r.noteFailed(now, false);
+		EXPECT_FALSE(r.takeDue(now + wait * kSec - 1)) << "wait " << wait;
+		now += wait * kSec;
+		EXPECT_TRUE(r.takeDue(now)) << "wait " << wait;
+	}
+	for (int i = 0; i < 100; ++i) r.noteFailed(now, false);
+	EXPECT_FALSE(r.takeDue(now + 60 * kSec - 1));
+	EXPECT_TRUE(r.takeDue(now + 60 * kSec)) << "a long outage never stops the retries";
+}
+
+TEST(AnchorStartRetry, ARefusedLoginWaitsFiveMinutes)
+{
+	telephony::StartRetry r;
+	r.noteFailed(0, true);
+	EXPECT_FALSE(r.takeDue(300 * kSec - 1)) << "3CX blocks an address that keeps sending a bad login";
+	EXPECT_TRUE(r.takeDue(300 * kSec));
+}
+
+TEST(AnchorStartRetry, AStartThatWorkedEndsTheRetriesAndResetsTheWait)
+{
+	telephony::StartRetry r;
+	r.noteFailed(0, false);
+	r.noteFailed(0, false);
+	r.noteStarted();
+	EXPECT_FALSE(r.takeDue(1000 * kSec));
+	r.noteFailed(1000 * kSec, false);
+	EXPECT_TRUE(r.takeDue(1010 * kSec)) << "the next outage starts from the short wait again";
+}
+
+TEST(AnchorStartRetry, AFailureReportedAgainWhileOneWaitsDoesNotPushTheRetryBack)
+{
+	// A refused WebSocket handshake is reported every 5 s: each report must not start the wait over.
+	telephony::StartRetry r;
+	for (std::int64_t at = 0; at < 10; at += 5) r.noteFailed(at * kSec, false);
+	EXPECT_TRUE(r.takeDue(10 * kSec));
+}
+
+TEST(AnchorStartRetry, AStoppedClientIsNotStartedAgain)
+{
+	telephony::StartRetry r;
+	r.noteFailed(0, false);
+	r.cancel();
+	EXPECT_FALSE(r.takeDue(1000 * kSec));
+	r.noteFailed(1000 * kSec, false);
+	EXPECT_TRUE(r.takeDue(1020 * kSec)) << "control: a later failure is retried";
+}
+
 }  // namespace

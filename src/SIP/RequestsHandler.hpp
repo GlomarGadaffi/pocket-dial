@@ -498,6 +498,9 @@ public:
 	// Takes _mutex, so it must NOT be called with _mutex already held.
 	enum class EmergencyRoute : uint8_t { None, Anchor };
 	EmergencyRoute emergencyRoute();
+	// #1180: the anchor's control channel, for the status page. Takes _mutex, like emergencyRoute().
+	struct AnchorLink { bool up = false; bool loginRefused = false; };
+	AnchorLink anchorLink();
 	// #652: true while any 911/933 session is live (Session::isEmergency(), #604).
 	// A reboot or factory reset checks this first. Takes _mutex, like emergencyRoute().
 	bool hasLiveEmergencyCall()

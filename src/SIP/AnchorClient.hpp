@@ -64,6 +64,13 @@ public:
 	// Status query
 	virtual bool isConnected() const = 0;
 
+	// #1180: for the status page. Is the control channel itself up? isConnected() is the gate for placing a call,
+	// and a client may keep that open while it reconnects.
+	virtual bool controlLinkUp() const { return isConnected(); }
+
+	// #1180: did the external system refuse our credentials when we last signed in?
+	virtual bool loginRefused() const { return false; }
+
 	// Originate an outbound call. If ownLegOut is non-null, on success it receives the
 	// participant id of the leg WE control so the caller can bind it to the session before
 	// any Answered event arrives — keeping call correlation correct under concurrency.

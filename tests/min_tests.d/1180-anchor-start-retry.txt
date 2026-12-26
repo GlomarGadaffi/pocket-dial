@@ -1,0 +1,3 @@
+# TelephonyAnchorLogic_test.cpp: AnchorStartRetry (6) + EmergencyRoute_test.cpp: AnchorLinkStatus (2). #1180.
+# tests/tools/test_anchor_start_retry.py: 7 unittest source checks, not gtest cases
+8

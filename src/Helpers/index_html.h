@@ -1510,18 +1510,28 @@ var b=$("e911-route-banner");
 if(!b||!d||typeof d.emergencyRoute==="undefined")return;
 b.style.display=d.emergencyRoute==="none"?"":"none";
 }
-var offReads=0;
+var offReads=0,downReads=0;
+function linkDownText(d){
+return d.anchorLoginRefused?"3CX refused the box’s login, so outside calls may not work, including 911. Check the 3CX login in Settings.":"The box has lost its link to 3CX, so outside calls may not work, including 911. It keeps trying by itself. If this stays, check the internet connection.";
+}
 function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
 var t=$("e911-banner-text");
 if(!t)return;
 if(t._def===undefined)t._def=t.textContent;
 var off=d.emergencyRoute===undefined;
 offReads=off?offReads+1:0;
-b.querySelector("a").hidden=off;
-b.setAttribute("role",off?"alert":"status");
+downReads=d.anchorConnected===false?downReads+1:0;
+var down=downReads>4;
+b.querySelector("a").hidden=off||down;
+b.setAttribute("role",off||down?"alert":"status");
 if(off){
 b.style.display=adminState.needsSetup||!adminState.known||offReads<2?"none":"";
 setText(t,"The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the box from Settings, Updates.");
+return;
+ }
+if(downReads){
+b.style.display=down?"":"none";
+if(down)setText(t,linkDownText(d));
 return;
  }
 setText(t,d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def);
@@ -1679,7 +1689,10 @@ var user=$("setup-user").value.trim(),pass=$("setup-pass").value,pin=$("setup-pi
 if(pass.length<8){setMsg("setup-msg","Use 8 or more characters.","");$("setup-pass").focus();return;}
 if(!user){setMsg("setup-msg","The username can’t be empty.","");return;}
 if(pin&&!/^[0-9]{4,16}$/.test(pin)){setMsg("setup-msg","The keypad PIN must be 4 to 16 digits.","");return;}
-if(/^(11|60|69|72|73|80)/.test(pin)){setMsg("setup-msg","The keypad PIN must not start with 11, 60, 69, 72, 73 or 80.","");return;}
+)html24";
+
+static const char PD_HTML_25[] =
+R"html25(if(/^(11|60|69|72|73|80)/.test(pin)){setMsg("setup-msg","The keypad PIN must not start with 11, 60, 69, 72, 73 or 80.","");return;}
 var b={username:user,password:pass},save=$("setup-save"),saved=false;
 if(pin)b.dtmfPin=pin;
 save.disabled=true;
@@ -1687,10 +1700,7 @@ setMsg("setup-msg","Saving…","");
 (adminState.loggedIn?Promise.resolve(true):adminSignIn("admin","admin","setup-msg","This box may already have a password. Reload this page and log in.")).then(ok=>{
 if(!ok)return null;
 return post("/api/admin/set-credential",b).then(()=>{saved=true;return fetchAdminStatus();}).then(()=>{
-)html24";
-
-static const char PD_HTML_25[] =
-R"html25(if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
+if(adminState.needsSetup)throw new Error("this page could not check it. Reload the page and log in with it.");
 $("setup-pass").value=$("setup-pin").value="";
 $("login-user").value=user;
 setMsg("setup-msg","","");
@@ -2561,6 +2571,7 @@ var d=sig.status.get(),o=sig.ota.get(),out=[];
 if(!sig.online.get())return ["The box isn’t answering."];
 if(!d)return out;
 if(!adminState.needsSetup&&d.emergencyRoute===undefined)out.push("The phone part isn’t running. No call works, including 911.");
+if(d.anchorConnected===false)out.push(linkDownText(d));
 if(d.resetReason!=="n/a"&&typeof d.largestFreeBlockInternal==="number"&&d.largestFreeBlockInternal<16384)out.push("Memory is running low. Restart the box when nobody is on a call.");
 if(d.l2Tx&&d.l2Tx.poolAvailable===0&&(d.l2Tx.poolAllocations||0)>0)out.push("Every sound buffer is in use. New calls may have no sound.");
 if(/_WDT$|PANIC/.test(d.resetReason||""))out.push("The box restarted itself after a fault ("+d.resetReason+").");
@@ -2582,8 +2593,8 @@ var d=sig.status.get();
 sig.admin.get();
 if(!d)return;
 var route=d.emergencyRoute,bad=healthNow(),rules=(d.dialplan||[]).length,groups=(d.groups||[]).length;
-setVal("set-911",route==="none"?"Not working":route==="anchor"?(d.e911Configured===false?"Nobody is told":"Line is set"):"Phones are off",route==="anchor"&&d.e911Configured!==false?"":"bad");
-setVal("set-line",route==="anchor"?"Set up":"");
+setVal("set-911",d.anchorConnected===false?"Not connected":route==="none"?"Not working":route==="anchor"?(d.e911Configured===false?"Nobody is told":"Line is set"):"Phones are off",route==="anchor"&&d.e911Configured!==false&&d.anchorConnected!==false?"":"bad");
+setVal("set-line",route!=="anchor"?"":d.anchorConnected===false?"Not connected":"Set up",d.anchorConnected===false?"bad":"");
 setVal("set-rules",canWrite()?rules?rules+(rules===1?" rule":" rules"):"None":"");
 setVal("set-groups",canWrite()&&groups?groups+(groups===1?" group":" groups"):"");
 setVal("set-version",String(d.version||"").split("-")[0]);
@@ -2641,7 +2652,7 @@ if(!d)return;
 var set=d.emergencyRoute==="anchor";
 $("sos-none").hidden=set;
 $("sos-title").textContent=set?"911 calls":"Make 911 work";
-$("sos-route").textContent=set?"A line is set. Only a 933 test shows it really works.":d.emergencyRoute===undefined?"The phone part isn’t running, so this can’t be checked.":"Not done. 911 and 933 are refused until it is.";
+$("sos-route").textContent=set&&d.anchorConnected===false?"The box has no link to 3CX right now, so 911 may not work from these phones. Use a cell phone.":set?"A line is set. Only a 933 test shows it really works.":d.emergencyRoute===undefined?"The phone part isn’t running, so this can’t be checked.":"Not done. 911 and 933 are refused until it is.";
 var m=phoneIndex(),on=(e911Kept||[]).filter(n=>m[n]&&m[n].reg).map(n=>phoneName(m[n]));
 $("sos-told").textContent=!d.e911Configured?"Not done. Nobody here is told.":on.length?"Set. These get an alert: "+on.join(", ")+".":e911Kept?"Nobody on your list is connected right now, so nobody would be told.":"Someone is chosen. Log in to see who.";
 }
@@ -2831,7 +2842,10 @@ setMsg("pnp-msg","Saved.","ok");
 if(mode==="provision"&&was!=="provision")ui.arm($("pnp-apply"),"Start answering",send);else send();
 }
 function devPnpLabel(){
-var b=$("pnp-apply"),on=$("pnp-mode").value==="provision"&&$("pnp-mode-cur").textContent!=="provision";
+)html29";
+
+static const char PD_HTML_30[] =
+R"html30(var b=$("pnp-apply"),on=$("pnp-mode").value==="provision"&&$("pnp-mode-cur").textContent!=="provision";
 ui.disarm(b);
 b.textContent=on?"Start answering":"Save";
 b.className=on?"btn":"btn btn-primary";
@@ -2839,10 +2853,7 @@ b.className=on?"btn":"btn btn-primary";
 $("pnp-mode").addEventListener("change",devPnpLabel);
 function devFetchZeroTouch(){
 if(!canWrite())return Promise.resolve();
-)html29";
-
-static const char PD_HTML_30[] =
-R"html30(return httpMethod("GET","/api/zero-touch",null)
+return httpMethod("GET","/api/zero-touch",null)
 .then(t=>{devRenderZeroTouch(devParse(t));})
 .catch(e=>{setMsg("zt-msg","Could not read this ("+e.message+").",msgCls(e));});
 }

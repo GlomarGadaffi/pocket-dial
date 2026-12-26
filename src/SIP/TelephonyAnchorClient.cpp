@@ -26,6 +26,16 @@ bool TelephonyAnchorClient::isConnected() const
 	return false;
 }
 
+bool TelephonyAnchorClient::controlLinkUp() const
+{
+	return false;
+}
+
+bool TelephonyAnchorClient::loginRefused() const
+{
+	return false;
+}
+
 bool TelephonyAnchorClient::isStreaming() const
 {
 	return false;
@@ -231,6 +241,7 @@ bool TelephonyAnchorClient::start()
 		ESP_LOGE(TAG, "Failed to retrieve OAuth token");
 		std::lock_guard<std::mutex> lock(_mutex);
 		_running = false;
+		_startRetry.noteFailed(esp_timer_get_time(), _loginRefused.load(std::memory_order_acquire));
 		return false;
 	}
 
@@ -240,6 +251,7 @@ bool TelephonyAnchorClient::start()
 		ESP_LOGE(TAG, "Failed to connect control WebSocket");
 		std::lock_guard<std::mutex> lock(_mutex);
 		_running = false;
+		_startRetry.noteFailed(esp_timer_get_time(), false);
 		return false;
 	}
 
@@ -282,6 +294,7 @@ void TelephonyAnchorClient::stop()
 
 void TelephonyAnchorClient::shutdownImpl()
 {
+	_startRetry.cancel();
 	{
 		std::lock_guard<std::mutex> lock(_mutex);
 		if (!_running)
@@ -321,6 +334,29 @@ void TelephonyAnchorClient::shutdownImpl()
 bool TelephonyAnchorClient::isConnected() const
 {
 	return _connected.load(std::memory_order_acquire);
+}
+
+// #1180: after a server close _connected stays true so a call is still tried (#1035), but the socket is down.
+bool TelephonyAnchorClient::controlLinkUp() const
+{
+	return _connected.load(std::memory_order_acquire) && _wsClose.isLoss();
+}
+
+bool TelephonyAnchorClient::loginRefused() const
+{
+	return _loginRefused.load(std::memory_order_acquire);
+}
+
+// #1180: a call being placed, holding a slot, or with its media up.
+bool TelephonyAnchorClient::anyCallUp()
+{
+	if (_outboundPending.load(std::memory_order_acquire) > 0) return true;
+	std::lock_guard<std::mutex> lock(_mutex);
+	for (const auto& s : _calls)
+	{
+		if (!s.participantId.empty() || s.postLive.load(std::memory_order_acquire)) return true;
+	}
+	return false;
 }
 
 bool TelephonyAnchorClient::isStreaming() const
@@ -1330,6 +1366,7 @@ bool TelephonyAnchorClient::fetchToken(telephony::TokenLane lane, bool waitForAr
 	const int64_t deadlineUs = lane != telephony::TokenLane::Ordinary ? issuedUs + telephony::kSosTokenBudgetUs : 0;
 
 	bool success = false;
+	bool refused = false;   // #1180
 	esp_err_t err = ESP_ERR_TIMEOUT;
 	if (armTokenOpTimeout(client, deadlineUs)) err = esp_http_client_open(client, static_cast<int>(req.bodyLen));
 	if (err == ESP_OK)
@@ -1437,6 +1474,7 @@ bool TelephonyAnchorClient::fetchToken(telephony::TokenLane lane, bool waitForAr
 			else
 			{
 				ESP_LOGE(TAG, "Token request returned HTTP %d", status);
+				refused = status == 400 || status == 401 || status == 403;
 			}
 		}
 		else
@@ -1451,6 +1489,7 @@ bool TelephonyAnchorClient::fetchToken(telephony::TokenLane lane, bool waitForAr
 	}
 
 	esp_http_client_cleanup(client);
+	_loginRefused.store(refused, std::memory_order_release);
 	if (!success) _tokenLanes.noteFetchFailed(lane);
 	return success;
 }
@@ -2370,6 +2409,13 @@ void TelephonyAnchorClient::tick()
 	if (pd::benchprobe::armedHint(pd::benchprobe::Fault::WsUpsert)) benchWsUpsert();
 #endif
 
+	// #1180: start() failed or 3CX refused the socket, and the wait is over. The restart below is a stop() and a
+	// start(), on tel_maint. It would end a call, so it waits until none is up.
+	if (!anyCallUp() && _startRetry.takeDue(esp_timer_get_time()))
+	{
+		_restartRequested.store(true, std::memory_order_release);
+	}
+
 	// Issue #65 (L-1): too many leaked GET sockets — spawn a one-shot worker to do a full
 	// stop()/start() reclaim OFF this task (stop()/start() block on TLS I/O). _restartInFlight
 	// is a one-shot gate so repeated ticks can't stack restart workers. Checked before the
@@ -3016,7 +3062,7 @@ void TelephonyAnchorClient::restartTaskTrampoline(void* arg)
 
 	if (!self->start())
 	{
-		ESP_LOGE(TAG, "anchor restart: start() failed — will retry on the next reconnect cycle");
+		ESP_LOGE(TAG, "anchor restart: start() failed, it will be tried again");
 	}
 	else
 	{
@@ -3942,6 +3988,7 @@ void TelephonyAnchorClient::handleWsEvent(int32_t eventId, void* eventData)
 			const bool afterClose = _wsClose.noteUp();   // #1035: not in the log call, which may compile out
 			ESP_LOGI(TAG, "Control channel: Websocket connected%s", afterClose ? " again after a server close" : "");
 			_connected.store(true, std::memory_order_release);
+			_startRetry.noteStarted();   // #1180: from here the client reconnects by itself
 			if (afterClose) recheckUnansweredCalls();
 			break;
 		}
@@ -3979,6 +4026,15 @@ void TelephonyAnchorClient::handleWsEvent(int32_t eventId, void* eventData)
 		// (DISCONNECTED fires once; ERROR fires every 5 s after, forever, once the token
 		// is stale). Same check as DISCONNECTED, for the same reason.
 		case WEBSOCKET_EVENT_ERROR:
+			// #1180: a refused handshake sends the same refused token every time, whether or not that token is
+			// near its expiry (another client signed in with this login, or a refresh came while the socket was
+			// down). Only a new client carries a new token.
+			if (_running.load(std::memory_order_acquire) &&
+			    (data->error_handle.esp_ws_handshake_status_code == 401 ||
+			     data->error_handle.esp_ws_handshake_status_code == 403))
+			{
+				_startRetry.noteFailed(esp_timer_get_time(), false);
+			}
 			if (_wsClose.isLoss()) requestRestartIfTokenStale();   // #336, #1035
 			break;
 
