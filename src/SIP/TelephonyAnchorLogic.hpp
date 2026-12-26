@@ -390,6 +390,58 @@ private:
 	std::atomic<std::uint32_t> _retriesEnded{0};
 };
 
+// #1180: when to start the client again after a failure it cannot recover from by itself: start() failed, or 3CX
+// refused the WebSocket handshake, whose token is fixed when the client is made. Without this, one failed sign-in
+// at boot left the board with no 3CX until a reboot. noteFailed() runs on the task that ran start() or on the
+// WebSocket task, noteStarted() on the WebSocket task once the socket is up, takeDue() on the SIP tick, cancel() on
+// the task that stops the client. cancel() keeps the failure count: a restart is a stop() and then a start(), so a count
+// cleared there would never let the wait grow.
+class StartRetry
+{
+public:
+	static constexpr std::int64_t kFirstWaitUs = 10LL * 1000 * 1000;
+	static constexpr std::int64_t kMaxWaitUs = 60LL * 1000 * 1000;
+	// 3CX blocks an address that keeps sending a bad login, so a refused login is tried less often.
+	static constexpr std::int64_t kRefusedWaitUs = 300LL * 1000 * 1000;
+
+	void noteStarted()
+	{
+		_failures.store(0, std::memory_order_relaxed);
+		_dueUs.store(0, std::memory_order_release);
+	}
+
+	// Ignored while a retry is already waiting: a refused handshake is reported again every few seconds.
+	void noteFailed(std::int64_t nowUs, bool loginRefused)
+	{
+		if (_dueUs.load(std::memory_order_acquire) != 0) return;
+		const std::uint32_t failures = _failures.load(std::memory_order_relaxed);
+		std::int64_t wait = kRefusedWaitUs;
+		if (!loginRefused)
+		{
+			wait = kFirstWaitUs << (failures < kMaxDoublings ? failures : kMaxDoublings);
+			if (wait > kMaxWaitUs) wait = kMaxWaitUs;
+		}
+		if (failures < kMaxDoublings) _failures.store(failures + 1, std::memory_order_relaxed);
+		_dueUs.store(nowUs + wait, std::memory_order_release);
+	}
+
+	void cancel() { _dueUs.store(0, std::memory_order_release); }
+
+	// True once per failure, when its wait is over.
+	bool takeDue(std::int64_t nowUs)
+	{
+		std::int64_t due = _dueUs.load(std::memory_order_acquire);
+		if (due == 0 || nowUs < due) return false;
+		return _dueUs.compare_exchange_strong(due, 0, std::memory_order_acq_rel);
+	}
+
+private:
+	static constexpr std::uint32_t kMaxDoublings = 3;
+
+	std::atomic<std::int64_t>  _dueUs{0};      // 0: nothing to retry
+	std::atomic<std::uint32_t> _failures{0};   // in a row
+};
+
 // #1035: the outbound calls to re-check when the control WebSocket is back. Telephony does not repeat a Connected
 // upsert, so an answer it sent while the socket was down is lost, and with it the caller's audio. Takes the
 // single-flight claim of every outbound slot not yet answered and copies its leg into legs; returns how many.

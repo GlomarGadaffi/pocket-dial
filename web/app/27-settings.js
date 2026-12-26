@@ -15,6 +15,7 @@ function healthNow(){
   if(!sig.online.get())return ["The box isn’t answering."];
   if(!d)return out;
   if(!adminState.needsSetup&&d.emergencyRoute===undefined)out.push("The phone part isn’t running. No call works, including 911.");
+  if(d.anchorConnected===false)out.push(linkDownText(d));
   if(d.resetReason!=="n/a"&&typeof d.largestFreeBlockInternal==="number"&&d.largestFreeBlockInternal<16384)out.push("Memory is running low. Restart the box when nobody is on a call.");
   if(d.l2Tx&&d.l2Tx.poolAvailable===0&&(d.l2Tx.poolAllocations||0)>0)out.push("Every sound buffer is in use. New calls may have no sound.");
   if(/_WDT$|PANIC/.test(d.resetReason||""))out.push("The box restarted itself after a fault ("+d.resetReason+").");
@@ -36,8 +37,8 @@ function setRender(){
   sig.admin.get();
   if(!d)return;
   var route=d.emergencyRoute,bad=healthNow(),rules=(d.dialplan||[]).length,groups=(d.groups||[]).length;
-  setVal("set-911",route==="none"?"Not working":route==="anchor"?(d.e911Configured===false?"Nobody is told":"Line is set"):"Phones are off",route==="anchor"&&d.e911Configured!==false?"":"bad");
-  setVal("set-line",route==="anchor"?"Set up":"");
+  setVal("set-911",d.anchorConnected===false?"Not connected":route==="none"?"Not working":route==="anchor"?(d.e911Configured===false?"Nobody is told":"Line is set"):"Phones are off",route==="anchor"&&d.e911Configured!==false&&d.anchorConnected!==false?"":"bad");
+  setVal("set-line",route!=="anchor"?"":d.anchorConnected===false?"Not connected":"Set up",d.anchorConnected===false?"bad":"");
   setVal("set-rules",canWrite()?rules?rules+(rules===1?" rule":" rules"):"None":"");
   setVal("set-groups",canWrite()&&groups?groups+(groups===1?" group":" groups"):"");
   setVal("set-version",String(d.version||"").split("-")[0]);

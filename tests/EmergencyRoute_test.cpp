@@ -696,6 +696,51 @@ TEST(EmergencyRoute, StatusReportsTheRouteWithoutASession)
 	AdminAuth::clearCredential();
 }
 
+TEST(AnchorLinkStatus, StatusSaysWhetherTheRealAnchorIsConnected)
+{
+	AdminAuth::clearCredential();
+	Bench b;
+	constexpr int kPort = 18290;
+	HttpServer server("127.0.0.1", kPort, nullptr);
+	server.attachHandler(b.handler.get());
+	server.start();
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+	EXPECT_EQ(httpGet(kPort, "/api/status").find("\"anchorConnected\""), std::string::npos)
+		<< "the loopback simulator is no link to report";
+
+	b.handler->setAnchorPlacesRealCallsForTest(true);
+	EXPECT_NE(httpGet(kPort, "/api/status").find("\"anchorConnected\":true"), std::string::npos);
+
+	b.handler->anchorClientForTest()->stop();
+	EXPECT_NE(httpGet(kPort, "/api/status").find("\"anchorConnected\":false"), std::string::npos)
+		<< "a board with no 3CX link must not look fine";
+	EXPECT_NE(httpGet(kPort, "/api/status").find("\"anchorLoginRefused\":false"), std::string::npos)
+		<< "the page needs to tell a refused login from a lost connection";
+	AdminAuth::clearCredential();
+}
+
+TEST(AnchorLinkStatus, TheDashboardSaysWhenTheLinkIsDown)
+{
+	// The page's JS is not host-executable; this pins the wiring.
+	std::string page;
+	for (const auto& part : CGA_INDEX_HTML_PARTS) page.append(part.data, part.size);
+
+	const size_t health = page.find("function healthNow(){");
+	ASSERT_NE(health, std::string::npos);
+	EXPECT_NE(page.substr(health, page.find("\n}\n", health) - health).find("d.anchorConnected===false"), std::string::npos)
+		<< "Settings must not say All good";
+	const size_t banner = page.find("function applyE911(d){");
+	ASSERT_NE(banner, std::string::npos);
+	const std::string applyE911 = page.substr(banner, page.find("\n}\n", banner) - banner);
+	const size_t lost = applyE911.find("d.anchorConnected===false");
+	EXPECT_NE(lost, std::string::npos) << "the banner on every page must say it";
+	const size_t quiet = applyE911.find("if(downReads){");
+	ASSERT_NE(quiet, std::string::npos) << "a link that is down must return before the next sentence";
+	EXPECT_LT(quiet, applyE911.find("A 911 call goes out through the 3CX anchor")) << applyE911;
+	EXPECT_NE(page.find("d.anchorLoginRefused"), std::string::npos) << "a refused login is not an internet fault";
+}
+
 TEST(EmergencyRoute, TheDashboardShowsTheBannerWhileTheRouteIsNone)
 {
 	// The page's JS is not host-executable; this pins the wiring instead: the

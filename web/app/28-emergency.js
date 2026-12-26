@@ -46,7 +46,7 @@ function renderEmergency(d){
   var set=d.emergencyRoute==="anchor";
   $("sos-none").hidden=set;
   $("sos-title").textContent=set?"911 calls":"Make 911 work";
-  $("sos-route").textContent=set?"A line is set. Only a 933 test shows it really works.":d.emergencyRoute===undefined?"The phone part isn’t running, so this can’t be checked.":"Not done. 911 and 933 are refused until it is.";
+  $("sos-route").textContent=set&&d.anchorConnected===false?"The box has no link to 3CX right now, so 911 may not work from these phones. Use a cell phone.":set?"A line is set. Only a 933 test shows it really works.":d.emergencyRoute===undefined?"The phone part isn’t running, so this can’t be checked.":"Not done. 911 and 933 are refused until it is.";
   /* A phone that is on the list but not connected gets nothing. */
   var m=phoneIndex(),on=(e911Kept||[]).filter(n=>m[n]&&m[n].reg).map(n=>phoneName(m[n]));
   $("sos-told").textContent=!d.e911Configured?"Not done. Nobody here is told.":on.length?"Set. These get an alert: "+on.join(", ")+".":e911Kept?"Nobody on your list is connected right now, so nobody would be told.":"Someone is chosen. Log in to see who.";

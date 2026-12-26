@@ -2611,6 +2611,8 @@ void HttpServer::sendApiStatus(int sock, bool authenticated)
 	uint64_t droppedRate = 0;
 	uint64_t keepalivesCrlf = 0;   // Issue #430: not drops
 	const char* emergencyRoute = nullptr;   // Issue #521; omitted with no engine
+	bool realAnchor = false;                // #1180
+	RequestsHandler::AnchorLink anchorLink;
 	uint64_t droppedNoPool = 0;    // Issue #443/#444: discarded before handle()
 	uint64_t droppedOversize = 0;
 	uint64_t recvErrors = 0;
@@ -2625,7 +2627,10 @@ void HttpServer::sendApiStatus(int sock, bool authenticated)
 		droppedInvalid = handler->getDroppedInvalid();
 		droppedRate = handler->getDroppedRate();
 		keepalivesCrlf = handler->getKeepalivesCrlf();
-		emergencyRoute = RequestsHandler::emergencyRouteName(handler->emergencyRoute());
+		const RequestsHandler::EmergencyRoute route = handler->emergencyRoute();
+		emergencyRoute = RequestsHandler::emergencyRouteName(route);
+		realAnchor = route == RequestsHandler::EmergencyRoute::Anchor;
+		if (realAnchor) anchorLink = handler->anchorLink();
 		const DropProbe& probe = handler->getDropProbe();
 		droppedNoPool = probe.count(DropProbe::Reason::NoPool);
 		droppedOversize = probe.count(DropProbe::Reason::Oversize);
@@ -2683,6 +2688,12 @@ void HttpServer::sendApiStatus(int sock, bool authenticated)
 	if (emergencyRoute != nullptr)
 	{
 		json.s("\"emergencyRoute\":\"").s(emergencyRoute).s("\",");
+	}
+	// #1180: a route that is set up and down looks like one that works without this. Absent with no real anchor.
+	if (realAnchor)
+	{
+		json.s("\"anchorConnected\":").b(anchorLink.up).s(",");
+		json.s("\"anchorLoginRefused\":").b(anchorLink.loginRefused).s(",");
 	}
 	// #1073: which telephony slots are enabled without an acceptance of the limitations. Behind the
 	// session like the rest of the slot table; the lock-free mirror, since this is polled every second.

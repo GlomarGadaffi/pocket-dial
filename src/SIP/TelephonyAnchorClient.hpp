@@ -43,6 +43,8 @@ public:
 	bool start() override;
 	void stop() override;
 	bool isConnected() const override;
+	bool controlLinkUp() const override;   // #1180
+	bool loginRefused() const override;
 	bool isStreaming() const;
 	bool makeCall(const std::string& destination, std::string* ownLegOut = nullptr) override;
 	bool ownLegRemovedSinceNamed(const std::string& ownLeg) override;   // #1095
@@ -366,6 +368,9 @@ private:
 	std::atomic<int>  _leakedGetClients{0};
 	std::atomic<bool> _restartRequested{false};
 	std::atomic<bool> _restartInFlight{false};
+	telephony::StartRetry _startRetry;       // #1180: a start() that failed is tried again
+	bool anyCallUp();                        // #1180: a restart would end or refuse a call
+	std::atomic<bool> _loginRefused{false};  // #1180: 3CX refused the credentials in the last token request
 	// How many leaked GET sockets we tolerate before forcing a reclaiming restart. The
 	// pool is 16 and the anchor itself needs 3 persistent sockets + SIP/dashboard/SSH,
 	// so a handful of leaks is the safe ceiling before sockets start starving.

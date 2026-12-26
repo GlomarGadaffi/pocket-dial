@@ -396,7 +396,11 @@ function applyEmergencyRoute(d){
 /* #450: an absent field shows nothing; hidden while emergencyRoute is "none" (the route banner covers it).
    No emergencyRoute at all means the SIP engine is not running: say so, except during setup, where the
    setup banner does. */
-var offReads=0;
+var offReads=0,downReads=0;
+/* #1180: why the 3CX link is down, for the banner and Settings. */
+function linkDownText(d){
+ return d.anchorLoginRefused?"3CX refused the box’s login, so outside calls may not work, including 911. Check the 3CX login in Settings.":"The box has lost its link to 3CX, so outside calls may not work, including 911. It keeps trying by itself. If this stays, check the internet connection.";
+}
 function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured==="undefined")return;b.style.display=(d.e911Configured||d.emergencyRoute==="none")?"none":"";
  /* #792: anchor route names 3CX; other routes restore the default sentence. */
  var t=$("e911-banner-text");
@@ -405,11 +409,19 @@ function applyE911(d){var b=$("e911-banner");if(!b||!d||typeof d.e911Configured=
  /* Two reads in a row, and only once it is known that setup is done: at start-up this is true for a moment. */
  var off=d.emergencyRoute===undefined;
  offReads=off?offReads+1:0;
- b.querySelector("a").hidden=off;
- b.setAttribute("role",off?"alert":"status");
+ /* #1180: the 3CX link takes a few seconds to come up after a restart. */
+ downReads=d.anchorConnected===false?downReads+1:0;
+ var down=downReads>4;
+ b.querySelector("a").hidden=off||down;
+ b.setAttribute("role",off||down?"alert":"status");
  if(off){
   b.style.display=adminState.needsSetup||!adminState.known||offReads<2?"none":"";
   setText(t,"The phone engine is not running. No call works, including 911. If this stays for more than a minute, restart the box from Settings, Updates.");
+  return;
+ }
+ if(downReads){
+  b.style.display=down?"":"none";
+  if(down)setText(t,linkDownText(d));
   return;
  }
  setText(t,d.emergencyRoute==="anchor"?"A 911 call goes out through the 3CX anchor, whose own E911 setup applies. Nobody here is told when someone dials it.":t._def);
